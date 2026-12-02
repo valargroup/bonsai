@@ -40,7 +40,7 @@ private theorem avg_add (s : ℕ) (f g : ℕ → ℚ) (n : ℕ) :
   | zero => rfl
   | succ s ih => simp only [avg, ih]; ring
 
-private theorem avg_mul (s : ℕ) (c : ℚ) (f : ℕ → ℚ) (n : ℕ) :
+theorem avg_scale (s : ℕ) (c : ℚ) (f : ℕ → ℚ) (n : ℕ) :
     avg s (fun x => c * f x) n = c * avg s f n := by
   induction s generalizing n with
   | zero => rfl
@@ -82,7 +82,7 @@ private theorem factorial_moment (s k : ℕ) :
       simp [falling, avg_const]
     | succ j =>
       rw [avg, avg_shift s _ 0]
-      simp only [falling_step, avg_add, avg_mul, ih, pow_succ]
+      simp only [falling_step, avg_add, avg_scale, ih, pow_succ]
       ring
 
 private theorem moment (s k : ℕ) :
@@ -94,7 +94,7 @@ private theorem moment (s k : ℕ) :
     exact_mod_cast Nat.pow_eq_sum_stirlingSecond_mul_descFactorial n k
   simp_rw [expand]
   rw [avg_sum]
-  simp only [avg_mul, factorial_moment]
+  simp only [avg_scale, factorial_moment]
 
 /-- Exact single-candidate probability in the independent-view occupancy model.
 The extra factor is the probability that the candidate's eight grinding bits pass. -/
@@ -118,7 +118,7 @@ theorem freshCoverage_le (s : ℕ) : freshCoverage s ≤ bound s := by
     norm_num at h ⊢
     linarith
   refine (avg_mono s cover 0).trans ?_
-  rw [avg_mul, moment]
+  rw [avg_scale, moment]
   apply mul_le_mul_of_nonneg_left _ (by norm_num)
   apply sum_le_sum
   intro j _
