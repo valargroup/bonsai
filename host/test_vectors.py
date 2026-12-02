@@ -40,7 +40,7 @@ class Vectors(unittest.TestCase):
             self.assertEqual(binding_digest(pk, message).hex(), case["buff_digest"])
             prf = hmac.digest(raw_prf, b"ZPQ-SHA2-160/key/v1" + bytes([0, 1]), "sha512")[:NODE_BYTES]
             expected = []
-            for height in range(9, 18):
+            for height in range(9, 16):
                 transcript = pk[:NODE_BYTES] + b"ZPQ-SHA2-160/pruned-node/v3" + address(2, 0, 2, 0, height, 1)
                 expected.append(hmac.digest(prf, transcript, "sha512")[:NODE_BYTES].hex())
             self.assertEqual(expected, case["omitted_siblings"])

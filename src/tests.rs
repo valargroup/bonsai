@@ -187,7 +187,7 @@ fn cases() -> Vec<Case> {
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
             name,
-            "Signed with a counter whose digits do not add up to 234 in one hypertree layer \
+            "Signed with a counter whose digits do not add up to 236 in one hypertree layer \
              (0 is the bottom layer). Every hash in the signature is consistent and it \
              recovers the right root, so only the digit-sum rule rejects it.",
             &public_key,
@@ -327,7 +327,7 @@ fn json(cases: &[Case]) -> String {
             ));
             if !custody {
                 let end = SIGNATURE_BYTES - 48;
-                let siblings: Vec<_> = case.signature[end - 9 * N..end]
+                let siblings: Vec<_> = case.signature[end - 7 * N..end]
                     .chunks_exact(N)
                     .map(hex)
                     .collect();
@@ -386,7 +386,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
             let message = fixture_message(i);
             let signature = custody.sign(&message);
             let info = trace(&public_key, &message, &signature);
-            (info.hypertree_index >= 1 << 31).then_some((message, signature))
+            (info.hypertree_index >= 1 << 29).then_some((message, signature))
         })
         .unwrap();
     assert!(verify(&public_key, &message, &signature));
@@ -395,7 +395,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     assert_eq!(serial.sign(&message), signature);
     cases.push(Case {
         name: "custody-high-position",
-        comment: "Full top tree, position bit 31 set.",
+        comment: "Full top tree, position bit 29 set.",
         valid: true,
         public_key: public_key.to_vec(),
         message,

@@ -3,16 +3,16 @@ use crate::address::{Address, ForsTree, WotsHash};
 use hmac::{Hmac, Mac};
 use hybrid_array::{Array, ArraySize};
 use sha2::{Digest, Sha256, Sha512};
-use typenum::{U18, U20, U54};
+use typenum::{U19, U20, U54};
 mod fixed_sha512;
 mod lower_cache;
 mod thumb2;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
-const HEIGHTS: [u8; 3] = [7, 7, 18];
-const TOTAL_HEIGHT: u32 = 32;
+const HEIGHTS: [u8; 3] = [7, 7, 16];
+const TOTAL_HEIGHT: u32 = 30;
 const LIVE_HEIGHT: usize = 9;
-const FORS_TREES: usize = 18;
+const FORS_TREES: usize = 19;
 const FORS_HEIGHT: u32 = 10;
 const TOP_HEIGHT: usize = HEIGHTS[HEIGHTS.len() - 1] as usize;
 const TOP_LEAVES: u32 = 1 << LIVE_HEIGHT;
@@ -20,7 +20,7 @@ const TOP_PATH_BYTES: usize = TOP_HEIGHT * N;
 /// 54 base-8 digits and no checksum chains: the digits must add up to a fixed sum.
 const WOTS_CHAINS: usize = 54;
 const WOTS_STEPS: u32 = 7;
-const WOTS_DIGIT_SUM: u32 = 234;
+const WOTS_DIGIT_SUM: u32 = 236;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
@@ -126,7 +126,7 @@ pub struct Stream {
     randomizer: Node,
     digest: [u8; 31],
     address: u32,
-    roots: Array<Node, U18>,
+    roots: Array<Node, U19>,
     message: Node,
     top_path: [u8; TOP_PATH_BYTES],
     top_path_received: usize,
@@ -314,7 +314,7 @@ impl Key {
         prefix.update(self.pk_seed.as_slice());
         prefix.update(address.compressed());
         prefix.update(message.as_slice());
-        // Counters from zero: about one in 1,971 gives digits with the required sum.
+        // Counters from zero: about one in 2,778 gives digits with the required sum.
         let (counter, digits) = (0..=u32::MAX).find_map(|counter| {
             let counter = counter.to_be_bytes();
             let digits = wots_digits(&prefix.clone().chain_update(counter).finalize());

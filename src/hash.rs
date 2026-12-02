@@ -127,7 +127,7 @@ pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
     /// A signature is valid only if these bits are zero.
     pub grind: u32,
-    /// Index of the FORS key among the `2^32` bottom leaves.
+    /// Index of the FORS key among the `2^30` bottom leaves.
     pub index: u32,
 }
 

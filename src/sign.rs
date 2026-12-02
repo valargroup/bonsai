@@ -170,7 +170,7 @@ impl SigningKey {
         unreachable!("randomizer counter exhausted")
     }
 
-    /// Appends eighteen FORS proofs and returns the FORS public key.
+    /// Appends nineteen FORS proofs and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut Vec<u8>) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
