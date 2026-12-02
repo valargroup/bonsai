@@ -78,6 +78,10 @@ impl Signer {
         self.session.as_ref().map(|(key, _)| key.public_key())
     }
 
+    pub fn upper_siblings(&self) -> Option<[u8; 9 * N]> {
+        Some(self.session.as_ref()?.0.upper_siblings())
+    }
+
     pub fn start(&mut self, iteration: u32) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;

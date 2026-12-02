@@ -1,8 +1,9 @@
+import hmac
 import json
 import unittest
 from pathlib import Path
 
-from verify import verify
+from verify import NODE_BYTES, address, binding_digest, verify
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -20,11 +21,26 @@ class Vectors(unittest.TestCase):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         self.assertTrue(any(case["valid"] for case in cases))
         self.assertTrue(any(not case["valid"] for case in cases))
-        # Cases that are right in every respect but one rule: see src/tests.rs.
-        for rule in ("grinding-bits-not-zero", "digit-sum-wrong-in-layer-0"):
+        # Keep the boundary cases in the published vector set.
+        for rule in ("wrong-inner-message", "custody-high-position", "pruned-sibling-changed",
+                     *(f"digit-sum-wrong-in-layer-{n}" for n in range(3))):
             self.assertIn(rule, [case["name"] for case in cases])
         for case in cases:
             with self.subTest(case=case["name"]):
                 accepted = verify(*(bytes.fromhex(case[field])
                                     for field in ("public_key", "message", "signature")))
                 self.assertEqual(accepted, case["valid"])
+
+    def test_pruned_nodes_follow_the_specification(self):
+        cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
+        for case in cases:
+            if case.get("mode") != "regular":
+                continue
+            pk, message, raw_prf = (bytes.fromhex(case[k]) for k in ("public_key", "message", "sk_prf"))
+            self.assertEqual(binding_digest(pk, message).hex(), case["buff_digest"])
+            prf = hmac.digest(raw_prf, b"ZPQ-SHA2-160/key/v1" + bytes([0, 1]), "sha512")[:NODE_BYTES]
+            expected = []
+            for height in range(9, 18):
+                transcript = pk[:NODE_BYTES] + b"ZPQ-SHA2-160/pruned-node/v3" + address(2, 0, 2, 0, height, 1)
+                expected.append(hmac.digest(prf, transcript, "sha512")[:NODE_BYTES].hex())
+            self.assertEqual(expected, case["omitted_siblings"])
