@@ -4,8 +4,8 @@
 
 | Quantity | Model | Observed | Limit |
 | --- | ---: | ---: | ---: |
-| Nano S Plus, regular key setup | 21.6 s | Pending | 30 s |
-| Nano S Plus, regular signing p90 | 23.83 s | Pending | 25 s |
+| Nano S Plus, regular key setup | 21.6 s | 20.88 s | 30 s |
+| Nano S Plus, regular signing p90 | 23.83 s | 22.81 s | 25 s |
 | Four x86-64 vCPUs, fresh custody setup | 1.09 s | 3.05 s median of three | 10 s |
 | Four x86-64 vCPUs, custody signing p90 | 27.5 ms | 100.84 ms across 90 signatures | 1 s |
 | Verifier work relative to the historical baseline | 0.896× | | |
@@ -24,7 +24,9 @@ All three trials met both limits. Each trial's nearest-rank p90 is the 27th sort
 
 ### Physical Nano S Plus
 
-The selected fixture has reproduced all ten reference signatures on Speculos, including the 320-byte top authentication path sent across two commands. A physical run is pending.
+On December 2, 2026, a physical Ledger Nano S Plus signed messages 130 through 159 over USB after one fresh setup with an empty companion cache. Setup took **20.88 s**, 9.12 s below the 30 s limit. The nearest-rank signing p90 was **22.81 s**, 2.19 s below the 25 s limit. The median was 21.81 s and individual times ranged from 16.31 to 24.44 s. Setup and signing include USB exchanges and host work through the last device response. The companion retained its cache between messages. [Raw Nano S Plus samples](ledger-timings.csv)
+
+The device ran the firmware from `e83a656`, with Ledger application hash `fba987253a7717cb1e2dbeb8250b1de448b21a3075d4788f7cff9b129cb716ff`. All 30 signatures passed independent verification. The first ten matched the published vectors byte for byte and the SHA-256 digests of all 30 matched the separate Speculos run. The 320-byte top authentication path crossed USB in two fragments for every signature.
 
 ## Why this layout
 
