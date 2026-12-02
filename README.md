@@ -2,7 +2,7 @@
 
 An experimental post-quantum signature scheme proposed for Zcash transparent outputs. The name stands for Zcash post-quantum, SHA-2, 160-bit hashes.
 
-A public key is **40 bytes** and a signature is **7,920 bytes**, including a 48-byte SHA-384 binding between the public key and the message. A hardware wallet prepares 512 one-time keys. A custody signer prepares 262,144 to support a longer signing lifetime. Both produce signatures for the same verifier.
+A public key is **40 bytes** and a signature is **8,100 bytes**, including a 48-byte SHA-384 binding between the public key and the message. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.
 
 **Status: research.** There is no security proof for this parameter set and no outside review. The only keys in this repository are public test keys. Do not protect anything of value with it.
 
@@ -32,11 +32,11 @@ assert!(zpq_sha2_160::verify(&key.public_key(), b"message", &signature));
 | | |
 | --- | --- |
 | Hash width | 160 bits, SHA-256 and SHA-512 truncated |
-| FORS | 18 trees of height 10, zero grinding bits |
-| Hypertree | 3 layers of heights 18, 7, 7 from the top |
-| One-time signatures | 54 chains of 7 steps, digits adding up to 234, no checksum chains |
+| FORS | 19 trees of height 10, zero grinding bits |
+| Hypertree | 3 layers of heights 16, 7, 7 from the top |
+| One-time signatures | 54 chains of 7 steps, digits adding up to 236, no checksum chains |
 | Signature binding | SHA-384 over a scheme label, public key and message |
-| Modeled FORS lifetime at 160 classical bits | About 2^21.5 signatures for a regular key and 2^28.8 for a custody key |
+| Modeled FORS lifetime at 160 classical bits | About 2^22.29 signatures for a regular key and 2^28.21 for a custody key |
 
 ## Tests
 

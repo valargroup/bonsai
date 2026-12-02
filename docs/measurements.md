@@ -2,23 +2,35 @@
 
 ## Selected profile
 
-| Quantity | Model for the selected profile | Acceptance limit |
+| Quantity | Model | Observed | Limit |
+| --- | ---: | ---: | ---: |
+| Nano S Plus, regular key setup | 21.6 s | Pending | 30 s |
+| Nano S Plus, regular signing p90 | 23.83 s | Pending | 25 s |
+| Four x86-64 vCPUs, fresh custody setup | 1.09 s | 3.05 s median of three | 10 s |
+| Four x86-64 vCPUs, custody signing p90 | 27.5 ms | 100.84 ms across 90 signatures | 1 s |
+| Verifier work relative to the historical baseline | 0.896× | | |
+
+### Native x86-64 custody measurements
+
+Each trial started a fresh process pinned to four vCPUs (4–7) on a shared eight-vCPU Linux KVM host, DO-Premium-Intel without SHA-NI. The release binary was built with Rust 1.87.0 for Linux x86-64. The timed implementation is preserved in `e83a656`. The measured executable's SHA-256 was `c7d556fa80f0364ac4affa9751fec4c02a4e0d87af1a5c86cb99a243c32fbebc`. Each setup built all 65,536 leaves. Each trial then signed the same 30 messages with the tree resident and verified every signature outside the timer. [Raw custody samples](custody-timings.csv)
+
+| Trial | Setup | Signing p90 |
 | --- | ---: | ---: |
-| Nano S Plus, regular key setup | 21.6 s | 30 s |
-| Nano S Plus, regular signing p90 | 23.8 s | 25 s |
-| Four x86-64 vCPUs, custody setup | 4.4 s | 10 s |
-| x86-64, custody signing p90 with the top tree in memory | about 25 ms | 1 s |
-| Verifier work, relative to the previous layout | 0.885× | ranking criterion |
+| A | 4.410 s | 91.27 ms |
+| B | 2.988 s | 90.66 ms |
+| C | 3.046 s | 102.48 ms |
 
-**Native x86-64 custody run.** Fresh setup took **15.41 s**, exceeding the 10 s limit. The nearest-rank signing p90 was **89.6 ms**, within the 1 s limit. All thirty signatures verified. The release binary was built from `696d3f2460ed9cdc044174fa7fa90e5c4a5c2b15` with Rust 1.87 and run directly on Linux under KVM on a DO-Premium-Intel CPU without SHA-NI. The VM exposed eight vCPUs and CPU affinity restricted the process to four (4–7). The host was shared. The signing run reused the prepared top tree. [Raw custody timings](custody-timings.csv)
+All three trials met both limits. Each trial's nearest-rank p90 is the 27th sorted signature time. The pooled p90 is the 81st of 90.
 
-**Physical Nano S Plus.** A device was unavailable for the selected-profile measurement. The emulator checks the 360-byte authentication path, cache behavior and exact signatures. Its elapsed time does not measure device performance.
+### Physical Nano S Plus
+
+The selected fixture has reproduced all ten reference signatures on Speculos, including the 320-byte top authentication path sent across two commands. A physical run is pending.
 
 ## Why this layout
 
-The search found 81 passing layouts and 14 layouts on the frontier when comparing size, verifier work, regular signing lifetime and regular signing p90. The smallest frontier layout is 7,900 bytes. The selected 7,920-byte layout leaves a predicted 1.2 seconds of signing margin at the chosen digit sum. Its 48-byte binding is included in that size. [Parameter study](https://pq-transparent.valargroup.dev/)
+The selected frontier layout uses a 16-level top tree and two 7-level lower trees. Compared with the earlier 7,920-byte candidate, it adds 180 bytes per signature and reduces the custody top tree from 262,144 leaves to 65,536. The earlier candidate took 15.41 s to set up on four vCPUs. The new profile also raises the modeled regular 160-bit FORS lifetime from 2^21.5 to 2^22.29 signatures. At digit sum 236 the model predicts 1.17 s of regular signing margin. [Parameter study](https://pq-transparent.valargroup.dev/)
 
-The regular timing model uses 0.66 s fixed cost, 0.56 ms per FORS leaf, 42.2 ms per one-time key and 1.14 ms per randomizer attempt. The counter cost of 0.1 ms is assumed. Nine pruned bits imply 512 randomizer trials on average. The exact digit distribution gives roughly 1,971 trials per WOTS counter. The study uses a 2.3× p90 multiplier for randomizer trials and a layer-dependent multiplier for total counter trials, calibrated to the historical 19.68 s observation. Drift reached 0.58 s at high try counts.
+The regular timing model uses 0.66 s fixed cost, 0.56 ms per FORS leaf, 42.2 ms per one-time key and 1.14 ms per randomizer attempt. The counter cost of 0.1 ms is assumed. Seven pruned bits imply 128 randomizer trials on average. The exact digit distribution gives roughly 2,778 trials per layer. The study uses a 2.3× p90 multiplier for randomizer trials and a layer-dependent multiplier for total counter trials, calibrated to the historical 19.68 s observation. Drift reached 0.58 s at high try counts.
 
 Custody setup assumes 50 µs per one-time key and three effective cores on four vCPUs. The verifier comparison counts compression blocks with SHA-512 weighted 1.7. It omits the single outer digest and the pruning placeholders. Signing lifetime estimates and their scope are in the [security notes](security.md).
 
@@ -33,4 +45,4 @@ The earlier physical Nano S Plus build took **21.14 s** to set up and **19.68 s 
 
 ## Conformance vectors
 
-The Rust reference signer generates the [binary fixtures and labeled vectors](../vectors/). The independent Python verifier checks both modes. Speculos reproduces the regular fixture byte for byte. The custody fixture exercises position bit 31. The reference tests compare serial and parallel custody setup and signing on identical inputs.
+The Rust reference signer generates the [binary fixtures and labeled vectors](../vectors/). The independent Python verifier checks both modes. Speculos reproduces the regular fixture byte for byte. The custody fixture exercises position bit 29. The reference tests compare serial and parallel custody setup and signing on identical inputs.
