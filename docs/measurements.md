@@ -10,6 +10,8 @@
 | x86-64, custody signing p90 with the top tree in memory | about 25 ms | 1 s |
 | Verifier work, relative to the previous layout | 0.885× | ranking criterion |
 
+**Native x86-64 custody run.** Fresh setup took **15.41 s**, exceeding the 10 s limit. The nearest-rank signing p90 was **89.6 ms**, within the 1 s limit. All thirty signatures verified. The release binary was built from `696d3f2460ed9cdc044174fa7fa90e5c4a5c2b15` with Rust 1.87 and run directly on Linux under KVM on a DO-Premium-Intel CPU without SHA-NI. The VM exposed eight vCPUs and CPU affinity restricted the process to four (4–7). The host was shared. The signing run reused the prepared top tree. [Raw custody timings](custody-timings.csv)
+
 **Physical Nano S Plus.** A device was unavailable for the selected-profile measurement. The emulator checks the 360-byte authentication path, cache behavior and exact signatures. Its elapsed time does not measure device performance.
 
 ## Why this layout
