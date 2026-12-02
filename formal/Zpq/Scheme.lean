@@ -40,12 +40,18 @@ structure View where
   index : Nat
   deriving BEq, Repr
 
+def unpackView (d : Nat) : View :=
+  ⟨(List.range 16).map (fun i => d / 2^(181 - 9*(i+1)) % 512),
+    d / 2^29 % 256, d % 2^29⟩
+
+def parseDigest (outer : Bytes) := unpackView (number outer / 2^(512-181))
+
+def innerInput (r pk msg : Bytes) := r ++ pk ++ label ++ msg
+def outerInput (r pk inner : Bytes) := r ++ pk.take 20 ++ inner ++ zeros 4
+
 def digest [Monad m] (h : Hashes m) (r pk msg : Bytes) : m View := do
-  let inner ← h.sha512 (r ++ pk ++ label ++ msg)
-  let outer ← h.sha512 (r ++ pk.take 20 ++ inner ++ zeros 4)
-  let d := number outer / 2^(512-181)
-  return ⟨(List.range 16).map (fun i => d / 2^(181 - 9*(i+1)) % 512),
-          d / 2^29 % 256, d % 2^29⟩
+  let inner ← h.sha512 (innerInput r pk msg)
+  return parseDigest (← h.sha512 (outerInput r pk inner))
 
 /-- A fixed-width base-8 representation, least significant digit first. -/
 def octal : Nat → Nat → List Nat

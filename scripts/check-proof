@@ -17,10 +17,10 @@ case "$(lean --version)" in
   *) echo "Expected Lean $expected" >&2; exit 1 ;;
 esac
 lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
-lake build Zpq.Paths Zpq.FixedSum Zpq.Grinding Statement vectors
+lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement vectors
 lake env lean -DwarningAsError=true Audit.lean
 lake exe vectors ../vectors
-echo 'Checked the independent-view FORS bound, adaptive encoding-hit bound, and path lemmas.'
+echo 'Checked FORS coverage, signer grinding with replay, adaptive encoding hits, and path lemmas.'
 if [[ ${1:-} != --components ]]; then
   # Type-check the exact game against the public proved bound, including at the
   # lifetime budget. An empty source file cannot satisfy this gate.

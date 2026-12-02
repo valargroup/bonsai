@@ -92,6 +92,16 @@ signing and final verification. The signer tries the first passing counter for F
 verifying byte pair that the signer never returned, including a fresh signature
 on a previously signed message. The top-level reduction for this game remains open.
 
+For the signer’s first passing randomizer, the [grinding theorem](../formal/Zpq/SignerGrinding.lean)
+starts from any shared oracle table. For any event on the selected FORS leaves and index,
+write `a` for its probability under independent uniform 144-bit and 29-bit fields.
+The probability that the signer returns a view in that event is at most
+`(1 - (255/256)^(2^32))*a + Pr[outer input already queried before search stops]`.
+The proof includes the signer's HMAC calls, the inner digest call, and exhaustion.
+It obtains the independent fields by [decoding a fresh 64-byte reply](../formal/Zpq/DigestLaw.lean).
+A lifetime bound still needs to handle repeat requests and bound reuse of earlier
+hash inputs when signing a new message.
+
 In that adaptive game, eliminating fresh adversary hash replies whose first
 20 bytes equal a WOTS encoding digest recovered from an earlier signed pair adds
 at most `4*s*q/2^160` to the remaining forgery probability. Four layers give at

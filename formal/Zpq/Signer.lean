@@ -27,10 +27,21 @@ def firstAccepted [Monad m] (draw : Nat → m α) (score : α → Nat) (target :
     if score candidate == target then return some candidate
     firstAccepted draw score target fuel (counter+1)
 
-def findRandomizer [Monad m] (h : Hashes m) (secret pk msg : Bytes) :=
+def randomizerInput [Monad m] (h : Hashes m) (secret pk msg : Bytes) (counter : Nat) :
+    m (Bytes × Bytes) := do
+  let r ← randomizer h secret (pk.take 20) msg counter
+  let inner ← h.sha512 (innerInput r pk msg)
+  return (r, outerInput r pk inner)
+
+def randomizerSearch [Monad m] (h : Hashes m) (prepare : Nat → m (Bytes × Bytes))
+    (fuel start : Nat) : m (Option (Bytes × View)) :=
   firstAccepted (m := m) (fun counter => do
-    let r ← randomizer h secret (pk.take 20) msg counter
-    return (r, ← digest h r pk msg)) (fun candidate => candidate.2.grind) 0 (2^32) 0
+    let (r, input) ← prepare counter
+    return (r, parseDigest (← h.sha512 input)))
+    (fun candidate => candidate.2.grind) 0 fuel start
+
+def findRandomizer [Monad m] (h : Hashes m) (secret pk msg : Bytes) :=
+  randomizerSearch h (randomizerInput h secret pk msg) (2^32) 0
 
 /-- Compute the node with local index i at height h. -/
 def subtree [Monad m] (leaf : Nat → m Bytes) (parent : Nat → Nat → Bytes → m Bytes) :
