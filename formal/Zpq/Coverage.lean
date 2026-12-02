@@ -104,6 +104,15 @@ def freshCoverage (s : ℕ) : ℚ :=
 def bound (s : ℕ) : ℚ :=
   (1 / 2^152 : ℚ) * ∑ j ∈ range 17, (Nat.stirlingSecond 16 j : ℚ) * ((s : ℚ)*p)^j
 
+theorem bound_mono {s n : ℕ} (h : s ≤ n) : bound s ≤ bound n := by
+  unfold bound
+  apply mul_le_mul_of_nonneg_left _ (by norm_num)
+  apply Finset.sum_le_sum
+  intro j _
+  apply mul_le_mul_of_nonneg_left _ (by positivity)
+  apply pow_le_pow_left₀ (by positivity)
+  exact mul_le_mul_of_nonneg_right (by exact_mod_cast h) (by norm_num [p])
+
 theorem freshCoverage_le (s : ℕ) : freshCoverage s ≤ bound s := by
   have leaf (n : ℕ) : 1 - (511/512 : ℚ)^n ≤ (n : ℚ)/512 := by
     have h := one_add_mul_le_pow (show (-2 : ℚ) ≤ -1/512 by norm_num) n

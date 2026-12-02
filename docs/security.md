@@ -71,7 +71,7 @@ With Lean installed through elan and Python 3 on the path, run
 command is `./scripts/check-proof`. It requires an additional end theorem.
 
 [The numerical theorem](../formal/Statement.lean) bounds one fresh candidate in
-the independent-view model. With 2^26 independently sampled signing views, the
+the independent-view model. With at most 2^26 independently sampled signing views, the
 probability that an independent digest passes grinding and selects only exposed
 FORS secrets is below 2^-135, averaged over all signing histories. This is a
 different statistic from the 999-in-1,000 per-key estimate above.

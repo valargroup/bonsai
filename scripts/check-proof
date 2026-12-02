@@ -24,7 +24,7 @@ echo 'Checked the independent-view FORS bound and the component lemmas.'
 if [[ ${1:-} != --components ]]; then
   # Type-check the exact game against the public proved bound, including at the
   # lifetime budget. An empty source file cannot satisfy this gate.
-  lake env lean -DwarningAsError=true --stdin <<'LEAN'
+  if ! lake env lean -DwarningAsError=true --stdin <<'LEAN'
 import Statement
 import Zpq.Game
 example : Zpq.Game.StronglyUnforgeable Zpq.forgeryBound := Zpq.stronglyUnforgeable
@@ -35,4 +35,8 @@ example (q : Nat) (a : Zpq.Bytes → Zpq.Game.Strategy (2^26) q) :
 #guard_msgs in
 #print axioms Zpq.stronglyUnforgeable
 LEAN
+  then
+    echo "Whole-scheme acceptance failed: the adaptive forgery bound did not check." >&2
+    exit 1
+  fi
 fi
