@@ -44,8 +44,13 @@ private def field [FromJson α] (val : Json) (name : String) : IO α :=
 private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
   let j ← IO.ofExcept <| Json.parse (← IO.FS.readFile (dir / "kat.json"))
   let cases : Array Json ← field j "cases"
-  unless cases.any (fun c => (c.getObjValAs? String "name").toOption == some "grinding-bits-not-zero") do
-    throw (IO.userError "missing grinding-only negative vector")
+  let required := "grinding-bits-not-zero" ::
+    (List.range 4).map (fun layer => s!"digit-sum-wrong-in-layer-{layer}")
+  for name in required do
+    unless cases.any (fun c =>
+      (c.getObjValAs? String "name").toOption == some name &&
+      (c.getObjValAs? Bool "valid").toOption == some false) do
+      throw (IO.userError s!"missing negative vector {name}")
   for c in cases do
     let name : String ← field c "name"
     let pk ← fromHex (← field c "public_key")

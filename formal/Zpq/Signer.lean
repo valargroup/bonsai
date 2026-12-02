@@ -19,18 +19,18 @@ def randomizer [Monad m] (h : Hashes m) (secret seed msg : Bytes) (counter : Nat
   return (← h.sha512 (block.map (· ^^^ 0x5c) ++ inner)).take 20
 
 /-- Try the first candidate, then the rest. None represents the Rust exhaustion panic. -/
-def firstAccepted [Monad m] (draw : Nat → m (Bytes × View)) :
-    Nat → Nat → m (Option (Bytes × View))
+def firstAccepted [Monad m] (draw : Nat → m α) (score : α → Nat) (target : Nat) :
+    Nat → Nat → m (Option α)
   | 0, _ => pure none
   | fuel+1, counter => do
     let candidate ← draw counter
-    if candidate.2.grind == 0 then return some candidate
-    firstAccepted draw fuel (counter+1)
+    if score candidate == target then return some candidate
+    firstAccepted draw score target fuel (counter+1)
 
 def findRandomizer [Monad m] (h : Hashes m) (secret pk msg : Bytes) :=
   firstAccepted (m := m) (fun counter => do
     let r ← randomizer h secret (pk.take 20) msg counter
-    return (r, ← digest h r pk msg)) (2^32) 0
+    return (r, ← digest h r pk msg)) (fun candidate => candidate.2.grind) 0 (2^32) 0
 
 /-- Compute the node with local index i at height h. -/
 def subtree [Monad m] (leaf : Nat → m Bytes) (parent : Nat → Nat → Bytes → m Bytes) :
@@ -55,7 +55,7 @@ def wotsEndpoints [Monad m] (h : Hashes m) (secret seed : Bytes) (layer tree lea
     chain h seed layer tree leaf i 0 stop start
 
 def treeLeaf [Monad m] (h : Hashes m) (secret seed : Bytes) (layer tree index : Nat) : m Bytes := do
-  let ends ← wotsEndpoints h secret seed layer tree index (List.replicate 57 7)
+  let ends ← wotsEndpoints h secret seed layer tree index (List.replicate 54 7)
   t h seed (address layer tree 1 index 0 0) ends.flatten
 
 def treeParent [Monad m] (h : Hashes m) (seed : Bytes) (layer tree height i : Nat) :=
@@ -90,11 +90,16 @@ def sign [Monad m] (h : Hashes m) (secret prf pk msg : Bytes) : m (Option Bytes)
   for (height, layer) in heights.zipIdx do
     let leaf := index % 2^height
     let tree := index / 2^height
-    let chains ← wotsEndpoints h secret seed layer tree leaf (digits value)
+    let some (counter, encoded) ← firstAccepted (fun i => do
+      let counter := be 4 i
+      return (counter, ← encodeWots h seed layer tree leaf value counter))
+      (fun candidate => candidate.2.sum) 229 (2^32) 0 | return none
+    let chains ← wotsEndpoints h secret seed layer tree leaf encoded
     let path ← openTree (treeLeaf h secret seed layer tree) (treeParent h seed layer tree) height leaf
-    let layerSig := chains.flatten ++ path
+    let layerSig := counter ++ chains.flatten ++ path
     out := out ++ layerSig
-    value ← layerRoot h seed layer height index value layerSig
+    let some root ← layerRoot h seed layer height index value layerSig | return none
+    value := root
     index := tree
   return some out
 

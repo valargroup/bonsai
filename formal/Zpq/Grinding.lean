@@ -7,23 +7,23 @@ public import Mathlib.Tactic
 
 namespace Zpq
 
-private theorem first_zero (f : Nat → Bytes × View) (start : Nat) :
-    firstAccepted (m := Id) f 0 start = none := rfl
+private theorem first_zero (f : Nat → α) (score : α → Nat) (target : Nat) (start : Nat) :
+    firstAccepted (m := Id) f score target 0 start = none := rfl
 
-private theorem first_succ (f : Nat → Bytes × View) (fuel start : Nat) :
-    firstAccepted (m := Id) f (fuel+1) start =
-      (if (f start).2.grind == 0 then some (f start)
-       else firstAccepted (m := Id) f fuel (start+1)) := rfl
+private theorem first_succ (f : Nat → α) (score : α → Nat) (target : Nat) (fuel start : Nat) :
+    firstAccepted (m := Id) f score target (fuel+1) start =
+      (if score (f start) == target then some (f start)
+       else firstAccepted (m := Id) f score target fuel (start+1)) := rfl
 
-theorem firstAccepted_none (f : Nat → Bytes × View) (fuel start : Nat) :
-    firstAccepted (m := Id) f fuel start = none ↔
-      ∀ i < fuel, (f (start+i)).2.grind ≠ 0 := by
+theorem firstAccepted_none (f : Nat → α) (score : α → Nat) (target : Nat) (fuel start : Nat) :
+    firstAccepted (m := Id) f score target fuel start = none ↔
+      ∀ i < fuel, score (f (start+i)) ≠ target := by
   induction fuel generalizing start with
   | zero => simp [first_zero]
   | succ fuel ih =>
     rw [first_succ]
     simp only [beq_iff_eq]
-    by_cases hit : (f start).2.grind = 0
+    by_cases hit : score (f start) = target
     · simp [hit]
       exact ⟨0, by omega, by simpa using hit⟩
     · simp only [hit, ↓reduceIte, ih]
@@ -35,16 +35,16 @@ theorem firstAccepted_none (f : Nat → Bytes × View) (fuel start : Nat) :
       · intro h i hi
         simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h (i+1) (by omega)
 
-theorem firstAccepted_some (f : Nat → Bytes × View) (fuel start : Nat) (out : Bytes × View) :
-    firstAccepted (m := Id) f fuel start = some out ↔
-      ∃ i < fuel, f (start+i) = out ∧ out.2.grind = 0 ∧
-        ∀ j < i, (f (start+j)).2.grind ≠ 0 := by
+theorem firstAccepted_some (f : Nat → α) (score : α → Nat) (target : Nat) (fuel start : Nat) (out : α) :
+    firstAccepted (m := Id) f score target fuel start = some out ↔
+      ∃ i < fuel, f (start+i) = out ∧ score out = target ∧
+        ∀ j < i, score (f (start+j)) ≠ target := by
   induction fuel generalizing start with
   | zero => simp [first_zero]
   | succ fuel ih =>
     rw [first_succ]
     simp only [beq_iff_eq]
-    by_cases hit : (f start).2.grind = 0
+    by_cases hit : score (f start) = target
     · simp only [hit, ↓reduceIte]
       constructor
       · intro equalOptions

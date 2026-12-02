@@ -1,6 +1,6 @@
 import Statement
 import Zpq.Game
-import Zpq.Checksum
+import Zpq.FixedSum
 import Zpq.Grinding
 
 open Lean in

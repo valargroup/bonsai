@@ -18,7 +18,7 @@ Two things bound the cost of a forgery: the width of the hashes, and how often o
 
 The quantum column halves the exponent, which is what Grover's search gives when nothing limits circuit depth. It is a rough guide, not an analysis.
 
-A key that stays within 2^26 signatures therefore keeps at least 132 bits against a classical attacker. A key that signs a few thousand times is limited only by the 160-bit hashes.
+The FORS model estimates 132 bits of classical work at 2^26 signatures per key. For a few thousand signatures, the table assigns the larger work factor to FORS reuse.
 
 ## The signature budget
 
@@ -64,7 +64,7 @@ These points concern a device that holds a real key. They do not affect verifier
 
 ZPQ-SHA2-160 signatures are larger than both because nodes are 160 bits wide and because its base-8 chains were chosen to keep signing fast on a hardware wallet.
 
-## Machine-checked results for the checksum profile
+## Machine-checked results for the fixed-sum profile
 
 With Lean installed through elan and Python 3 on the path, run
 `./scripts/check-proof --components` from the repository root. The full acceptance
@@ -88,7 +88,7 @@ finite sum using rational arithmetic.
 independent random functions of the entire byte input, with 32- and 64-byte
 outputs. HMAC uses the same SHA-512 oracle. One adversary call to either function
 costs one query regardless of input length. The challenger pays for key generation,
-signing and final verification. A signer panic aborts the game. A win requires a
+signing and final verification. The signer tries the first passing counter for FORS and for each fixed-sum one-time signature. Exhaustion of either search aborts the game. A win requires a
 verifying byte pair that the signer never returned, including a fresh signature
 on a previously signed message. The top-level reduction for this game remains open.
 
