@@ -98,7 +98,7 @@ def sign [Monad m] (h : Hashes m) (secret prf pk msg : Bytes) : m (Option Bytes)
     let path ← openTree (treeLeaf h secret seed layer tree) (treeParent h seed layer tree) height leaf
     let layerSig := counter ++ chains.flatten ++ path
     out := out ++ layerSig
-    let some root ← layerRoot h seed layer height index value layerSig | return none
+    let some (_, root) ← readLayer h seed layer height index value layerSig | return none
     value := root
     index := tree
   return some out

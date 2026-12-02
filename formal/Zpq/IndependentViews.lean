@@ -15,7 +15,7 @@ def hit (bits : Nat) (target : Fin (2^bits)) (yes no : Coins Bool) : Coins Bool 
 private theorem hit_probability (bits : Nat) (target : Fin (2^bits)) (yes no : Coins Bool) :
     probability (hit bits target yes no) =
       probability yes / 2^bits + (1 - 1/(2:ℚ)^bits)*probability no := by
-  simp only [hit, probability]
+  simp only [hit, probability_draw]
   have split (x : Fin (2^bits)) :
       probability (if x = target then yes else no) =
         (if x = target then probability yes - probability no else 0) + probability no := by
@@ -34,7 +34,7 @@ def leaf (target : Fin 512) (cont : Coins Bool) : Nat → Coins Bool
 private theorem leaf_probability (target : Fin 512) (cont : Coins Bool) (n : Nat) :
     probability (leaf target cont n) = (1-(511/512:ℚ)^n)*probability cont := by
   induction n with
-  | zero => simp [leaf, probability]
+  | zero => simp [leaf]
   | succ n ih => rw [leaf, hit_probability, ih, pow_succ]; ring
 
 /-- Independently check every target tree at the same set of n key hits. -/
@@ -45,7 +45,7 @@ def forest (n : Nat) : List (Fin 512) → Coins Bool
 private theorem forest_probability (n : Nat) (targets : List (Fin 512)) :
     probability (forest n targets) = (1-(511/512:ℚ)^n)^targets.length := by
   induction targets with
-  | nil => simp [forest, probability]
+  | nil => simp [forest]
   | cons x xs ih => rw [forest, leaf_probability, ih, List.length_cons, pow_succ']
 
 /-- Draw s independent key indices; at the end sample the leaf coordinates of
@@ -71,7 +71,7 @@ theorem probability_eq_freshCoverage (key : Fin (2^29)) (targets : Fin 16 → Fi
     probability (hit 8 0 (disclosures key (List.ofFn targets) s 0) (.result false)) =
       Coverage.freshCoverage s := by
   rw [hit_probability, disclosure_probability, Coverage.freshCoverage, Coverage.avg_scale]
-  norm_num [probability, div_eq_inv_mul]
+  norm_num [div_eq_inv_mul]
 
 end Zpq.IndependentViews
 end

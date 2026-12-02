@@ -1,6 +1,7 @@
 module
 
 public import Zpq.IndependentViews
+public import Zpq.WotsTargets
 
 @[expose] public section
 
@@ -24,6 +25,19 @@ theorem independentDraws_at_design_budget {s : Nat} (budget : s ≤ 2^26)
       (1 : ℚ) / 2^135 := by
   rw [IndependentViews.probability_eq_freshCoverage]
   exact freshCoverage_at_design_budget budget
+
+/-- At the design lifetime, excluding fresh adversary SHA replies that match a
+previously recorded WOTS encoding costs at most q/2^132. The first term on the
+right is the remaining strong-forgery probability in the actual byte game. -/
+theorem encodingHits_at_design_budget {s q : Nat} (budget : s ≤ 2^26)
+    (a : Bytes → Game.Strategy s q) :
+    Game.probability (Game.experiment a) ≤
+      Game.probability (Game.withoutEncodingHits s a) + (q : ℚ) / 2^132 := by
+  apply (Game.encodingHitReduction a).trans
+  apply add_le_add (le_refl _)
+  have hs : (s : ℚ) ≤ 2^26 := by exact_mod_cast budget
+  calc (q : ℚ) * (4*s) / 2^160 ≤ (q : ℚ) * (4*2^26) / 2^160 := by gcongr
+       _ = _ := by ring
 
 end Zpq
 

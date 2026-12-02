@@ -92,6 +92,20 @@ signing and final verification. The signer tries the first passing counter for F
 verifying byte pair that the signer never returned, including a fresh signature
 on a previously signed message. The top-level reduction for this game remains open.
 
+In that adaptive game, eliminating fresh adversary hash replies whose first
+20 bytes equal a WOTS encoding digest recovered from an earlier signed pair adds
+at most `4*s*q/2^160` to the remaining forgery probability. Four layers give at
+most four targets per signature. At the design budget this term is at most
+`q/2^132`. The [checked inequality](../formal/Statement.lean) retains the win
+probability after those events are excluded. It still includes prequeries,
+replayed hash inputs, verification queries, and other ways of reaching the root.
+
+For two Merkle openings at the same index reaching the same root, Lean traces
+any difference in a consumed sibling or starting node to an equal truncated
+SHA-512 result on unequal payloads at the same address. The corresponding
+result holds for SHA-256 chains with the same starting step and number of steps.
+These [path lemmas](../formal/Zpq/Paths.lean) are deterministic.
+
 The [executable scheme](../formal/Zpq/Scheme.lean) and
 [signer](../formal/Zpq/Signer.lean) run with Python's standard SHA-2 functions for
 vector checks. Agreement on vectors gives conformance evidence for those cases.

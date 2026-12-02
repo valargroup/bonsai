@@ -58,10 +58,14 @@ def digits (encoded : Bytes) : List Nat :=
 def wotsLabel : Bytes := "ZPQ-SHA2-160/WOTS/v1".toUTF8.data.toList
 
 /-- The same SHA-256 oracle also supplies the addressed chain steps. -/
+def wotsDigest [Monad m] (h : Hashes m) (seed : Bytes) (layer tree leaf : Nat)
+    (value counter : Bytes) : m Bytes := do
+  let addr := address layer tree 0 leaf 0 0
+  return (← h.sha256 (wotsLabel ++ seed ++ addr ++ value ++ counter)).take 20
+
 def encodeWots [Monad m] (h : Hashes m) (seed : Bytes) (layer tree leaf : Nat)
     (value counter : Bytes) : m (List Nat) := do
-  let addr := address layer tree 0 leaf 0 0
-  return digits ((← h.sha256 (wotsLabel ++ seed ++ addr ++ value ++ counter)).take 20)
+  return digits (← wotsDigest h seed layer tree leaf value counter)
 
 def chain [Monad m] (h : Hashes m) (seed : Bytes) (layer tree leaf i start count : Nat)
     (value : Bytes) : m Bytes :=
@@ -86,31 +90,40 @@ def forsRoot [Monad m] (h : Hashes m) (seed : Bytes) (v : View) (proof : Bytes) 
     ascend h seed addr value index 9 (part.drop 20)
   t h seed (address 0 tree 4 leaf 0 0) roots.flatten
 
-def layerRoot [Monad m] (h : Hashes m) (seed : Bytes) (layer height index : Nat)
-    (value sig : Bytes) : m (Option Bytes) := do
+def readLayer [Monad m] (h : Hashes m) (seed : Bytes) (layer height index : Nat)
+    (value sig : Bytes) : m (Option (Bytes × Bytes)) := do
   let tree := index / 2^height
   let leaf := index % 2^height
-  let encoded ← encodeWots h seed layer tree leaf value (sig.take 4)
+  let hashed ← wotsDigest h seed layer tree leaf value (sig.take 4)
+  let encoded := digits hashed
   if encoded.sum != 229 then return none
   let endpoints ← encoded.zipIdx.mapM fun (digit, i) =>
     chain h seed layer tree leaf i digit (7-digit) ((sig.drop (4 + 20*i)).take 20)
   let bot ← t h seed (address layer tree 1 leaf 0 0) endpoints.flatten
-  return some (← ascend h seed (address layer tree 2 0) bot leaf height (sig.drop 1084))
+  return some (hashed, ← ascend h seed (address layer tree 2 0) bot leaf height (sig.drop 1084))
 
-def verify [Monad m] (h : Hashes m) (pk msg sig : Bytes) : m Bool := do
-  if pk.length != 40 || sig.length != 8136 then return false
+/-- Verify the signature and return the truncated encoding hash actually used in
+each of its four layers. Failure to parse, grind, encode or match the root yields none. -/
+def verifiedEncodings [Monad m] (h : Hashes m) (pk msg sig : Bytes) : m (Option (List Bytes)) := do
+  if pk.length != 40 || sig.length != 8136 then return none
   let v ← digest h (sig.take 20) pk msg
-  if v.grind != 0 then return false
+  if v.grind != 0 then return none
   let seed := pk.take 20
   let mut value ← forsRoot h seed v (sig.drop 20)
   let mut remaining := sig.drop 3220
   let mut index := v.index
+  let mut encodings := []
   for (height, layer) in heights.zipIdx do
-    let some root ← layerRoot h seed layer height index value remaining | return false
+    let some (encoding, root) ← readLayer h seed layer height index value remaining | return none
+    encodings := encoding :: encodings
     value := root
     remaining := remaining.drop (1084 + 20*height)
     index := index / 2^height
-  return remaining.isEmpty && value == pk.drop 20
+  if remaining.isEmpty && value == pk.drop 20 then return some encodings.reverse
+  return none
+
+def verify [Monad m] (h : Hashes m) (pk msg sig : Bytes) : m Bool := do
+  return (← verifiedEncodings h pk msg sig).isSome
 
 end Zpq
 
