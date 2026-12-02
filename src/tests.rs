@@ -5,7 +5,7 @@
 use crate::hash::{fold_path, message_digest, Hashes, Position, Reader};
 use crate::params::{
     FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
-    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::{fors, verify, wots, KeyMode, SigningKey};
 use sha2::{Digest, Sha256};
@@ -83,7 +83,7 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
     let layer_roots = core::array::from_fn(|layer| {
         let key = Position::new(layer, index);
         let counter = signature.take(WOTS_COUNTER_BYTES);
-        let digits = wots::digits(&hashes, key, &signed, counter);
+        let (_, digits) = wots::digits(&hashes, key, &signed, counter);
         counters[layer] = u32::from_be_bytes(counter.try_into().unwrap());
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
@@ -187,12 +187,29 @@ fn cases() -> Vec<Case> {
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
             name,
-            "Signed with a counter whose digits do not add up to 236 in one hypertree layer \
+            "Signed with a counter whose digits do not add up to 232 in one hypertree layer \
              (0 is the bottom layer). Every hash in the signature is consistent and it \
              recovers the right root, so only the digit-sum rule rejects it.",
             &public_key,
             &message,
-            &signer.sign_with(&message, |at, sum| (sum == WOTS_DIGIT_SUM) != (at == layer)),
+            &signer.sign_with(&message, |at, clear, sum| {
+                clear && ((sum == WOTS_DIGIT_SUM) != (at == layer))
+            }),
+        );
+    }
+
+    for (layer, name) in ["high-bit-bottom", "high-bit-middle", "high-bit-top"]
+        .into_iter()
+        .enumerate()
+    {
+        invalid(
+            name,
+            "All digits sum to 232, but the leading digest bit is set in this layer.",
+            &public_key,
+            &message,
+            &signer.sign_with(&message, |at, clear, sum| {
+                sum == WOTS_DIGIT_SUM && (clear != (at == layer))
+            }),
         );
     }
 
@@ -386,7 +403,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
             let message = fixture_message(i);
             let signature = custody.sign(&message);
             let info = trace(&public_key, &message, &signature);
-            (info.hypertree_index >= 1 << 29).then_some((message, signature))
+            (info.hypertree_index >= 1 << 31).then_some((message, signature))
         })
         .unwrap();
     assert!(verify(&public_key, &message, &signature));
@@ -395,7 +412,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     assert_eq!(serial.sign(&message), signature);
     cases.push(Case {
         name: "custody-high-position",
-        comment: "Full top tree, position bit 29 set.",
+        comment: "Full top tree, position bit 31 set.",
         valid: true,
         public_key: public_key.to_vec(),
         message,
@@ -479,13 +496,22 @@ fn signs_and_verifies_messages_of_many_lengths() {
 }
 
 #[test]
-fn digits_are_base_8_and_the_last_ends_in_two_zero_bits() {
-    let hashes = Hashes::new(&[7; N]);
+fn digits_skip_exactly_the_leading_bit() {
+    let seed = [7; N];
+    let hashes = Hashes::new(&seed);
     let key = Position::new(1, 12345);
     for counter in 0..64u32 {
-        let digits = wots::digits(&hashes, key, &[9; N], &counter.to_be_bytes());
-        assert!(digits.iter().all(|&digit| digit <= WOTS_MAX_DIGIT));
-        // 54 digits hold 162 bits and the hash supplies 160.
-        assert_eq!(digits[WOTS_CHAINS - 1] & 3, 0);
+        let c = counter.to_be_bytes();
+        let (clear, digits) = wots::digits(&hashes, key, &[9; N], &c);
+        let digest = Sha256::new()
+            .chain_update(crate::params::WOTS_LABEL)
+            .chain_update(seed)
+            .chain_update(key.address(crate::hash::Kind::WotsChain, [key.leaf, 0, 0]))
+            .chain_update([9; N])
+            .chain_update(c)
+            .finalize();
+        assert_eq!(clear, digest[0] & 0x80 == 0);
+        assert_eq!(digits[0], (digest[0] as u32 >> 4) & 7);
+        assert_eq!(digits[WOTS_CHAINS - 1], digest[N - 1] as u32 & 7);
     }
 }

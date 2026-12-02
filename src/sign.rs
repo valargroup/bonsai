@@ -32,7 +32,7 @@ pub enum KeyMode {
 fn derive_secret(mut input: Node, mode: KeyMode, role: u8) -> Node {
     let mut mac = Hmac::<Sha512>::new_from_slice(&input).unwrap();
     input.zeroize();
-    mac.update(b"ZPQ-SHA2-160/key/v1");
+    mac.update(b"ZPQ-SHA2-160/7860/key/v1");
     mac.update(&[mode as u8, role]);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -78,29 +78,8 @@ impl SigningKey {
             top: Vec::new(),
         };
         let top = Position::new(TOP_LAYER, 0);
-        let height = if mode == KeyMode::Regular {
-            LIVE_HEIGHT
-        } else {
-            HEIGHTS[TOP_LAYER]
-        };
-        let leaves = key.leaves(
-            top,
-            height,
-            if mode == KeyMode::Custody { workers } else { 1 },
-        );
-        key.top = merkle_levels(&key.hashes, leaves, |h, i| top.tree_node(h, i));
-        for h in height..HEIGHTS[TOP_LAYER] {
-            let address = top.tree_node(h as u32, 1);
-            let mut mac = Hmac::<Sha512>::new_from_slice(&key.sk_prf).unwrap();
-            mac.update(&pk_seed);
-            mac.update(b"ZPQ-SHA2-160/pruned-node/v3");
-            mac.update(&address);
-            let pair = key.top.last_mut().unwrap();
-            pair.push(mac.finalize().into_bytes()[..N].try_into().unwrap());
-            let parent = key.hashes.t(top.tree_node(h as u32 + 1, 0), pair);
-            key.top.push(vec![parent]);
-        }
         key.public_key[..N].copy_from_slice(&pk_seed);
+        key.top = key.tree(top, if mode == KeyMode::Custody { workers } else { 1 });
         key.public_key[N..].copy_from_slice(root(&key.top));
         key
     }
@@ -114,14 +93,14 @@ impl SigningKey {
     /// Signs the exact `message` bytes.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
-        self.sign_with(message, |_layer, sum| sum == WOTS_DIGIT_SUM)
+        self.sign_with(message, |_layer, clear, sum| clear && sum == WOTS_DIGIT_SUM)
     }
 
     /// Tests can select a counter with the wrong digit sum in exactly one layer.
     pub(crate) fn sign_with(
         &self,
         message: &[u8],
-        sum_ok: impl Fn(usize, u32) -> bool,
+        sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
         let binding = binding_digest(&self.public_key, message);
         let (randomizer, digest) = self.randomizer(&binding);
@@ -132,12 +111,17 @@ impl SigningKey {
         let mut index = digest.index;
         for layer in 0..HEIGHTS.len() {
             let key = Position::new(layer, index);
-            self.wots_sign(key, &signed, |sum| sum_ok(layer, sum), &mut out);
+            self.wots_sign(
+                key,
+                &signed,
+                |clear, sum| sum_ok(layer, clear, sum),
+                &mut out,
+            );
             let rebuilt;
             let levels = if layer == TOP_LAYER {
                 &self.top
             } else {
-                rebuilt = self.tree(key);
+                rebuilt = self.tree(key, 1);
                 &rebuilt
             };
             out.extend(sibling_path(levels, key.leaf).flatten());
@@ -162,7 +146,8 @@ impl SigningKey {
             let digest = message_digest(&randomizer, &self.public_key, message);
             let live_bits = TOTAL_HEIGHT - HEIGHTS[TOP_LAYER] + LIVE_HEIGHT;
             if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index >> live_bits == 0)
+                && (self.mode == KeyMode::Custody
+                    || (digest.index >> live_bits == 0 && digest.index & 0x8080 == 0))
             {
                 return (randomizer, digest);
             }
@@ -170,7 +155,7 @@ impl SigningKey {
         unreachable!("randomizer counter exhausted")
     }
 
-    /// Appends nineteen FORS proofs and returns the FORS public key.
+    /// Appends eighteen FORS proofs and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut Vec<u8>) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
@@ -213,14 +198,14 @@ impl SigningKey {
         &self,
         key: Position,
         message: &Node,
-        sum_ok: impl Fn(u32) -> bool,
+        sum_ok: impl Fn(bool, u32) -> bool,
         out: &mut Vec<u8>,
     ) {
         let (counter, digits) = (0..=u32::MAX)
             .find_map(|counter| {
                 let counter = counter.to_be_bytes();
-                let digits = wots::digits(&self.hashes, key, message, &counter);
-                sum_ok(wots::digit_sum(&digits)).then_some((counter, digits))
+                let (clear, digits) = wots::digits(&self.hashes, key, message, &counter);
+                sum_ok(clear, wots::digit_sum(&digits)).then_some((counter, digits))
             })
             .expect("one-time counter exhausted");
         out.extend(counter);
@@ -230,12 +215,28 @@ impl SigningKey {
         }
     }
 
-    /// Builds the whole hypertree tree that contains `key`.
-    fn tree(&self, key: Position) -> Levels {
-        let leaves = self.leaves(key, HEIGHTS[key.layer], 1);
-        merkle_levels(&self.hashes, leaves, |height, index| {
-            key.tree_node(height, index)
-        })
+    /// Build the live part of this tree, then fold in each omitted right sibling.
+    fn tree(&self, key: Position, workers: usize) -> Levels {
+        let full = HEIGHTS[key.layer];
+        let live = match self.mode {
+            KeyMode::Regular if key.layer == TOP_LAYER => LIVE_HEIGHT,
+            KeyMode::Regular => full - 1,
+            KeyMode::Custody => full,
+        };
+        let mut levels = merkle_levels(&self.hashes, self.leaves(key, live, workers), |h, i| {
+            key.tree_node(h, i)
+        });
+        for h in live..full {
+            let mut mac = Hmac::<Sha512>::new_from_slice(&self.sk_prf).unwrap();
+            mac.update(&self.public_key[..N]);
+            mac.update(b"ZPQ-SHA2-160/pruned-node/v3");
+            mac.update(&key.tree_node(h as u32, 1));
+            let pair = levels.last_mut().unwrap();
+            pair.push(mac.finalize().into_bytes()[..N].try_into().unwrap());
+            let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
+            levels.push(vec![parent]);
+        }
+        levels
     }
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];

@@ -3,24 +3,24 @@ use crate::address::{Address, ForsTree, WotsHash};
 use hmac::{Hmac, Mac};
 use hybrid_array::{Array, ArraySize};
 use sha2::{Digest, Sha256, Sha512};
-use typenum::{U19, U20, U54};
+use typenum::{U18, U20, U53};
 mod fixed_sha512;
 mod lower_cache;
 mod thumb2;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
-const HEIGHTS: [u8; 3] = [7, 7, 16];
-const TOTAL_HEIGHT: u32 = 30;
+const HEIGHTS: [u8; 3] = [8, 8, 16];
+const TOTAL_HEIGHT: u32 = 32;
 const LIVE_HEIGHT: usize = 9;
-const FORS_TREES: usize = 19;
+const FORS_TREES: usize = 18;
 const FORS_HEIGHT: u32 = 10;
 const TOP_HEIGHT: usize = HEIGHTS[HEIGHTS.len() - 1] as usize;
 const TOP_LEAVES: u32 = 1 << LIVE_HEIGHT;
 const TOP_PATH_BYTES: usize = TOP_HEIGHT * N;
-/// 54 base-8 digits and no checksum chains: the digits must add up to a fixed sum.
-const WOTS_CHAINS: usize = 54;
+/// 53 base-8 digits and no checksum chains: the digits must add up to a fixed sum.
+const WOTS_CHAINS: usize = 53;
 const WOTS_STEPS: u32 = 7;
-const WOTS_DIGIT_SUM: u32 = 236;
+const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
@@ -29,13 +29,12 @@ const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 
 /// The digit of every chain, read from the first 160 bits of a digit hash.
 fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
-    let mut bytes = digest[..N].iter();
-    let mut buffer = 0u32;
-    let mut held = 0;
+    let mut bytes = digest[1..N].iter();
+    let mut buffer = u32::from(digest[0] & 0x7f);
+    let mut held = 7;
     core::array::from_fn(|_| {
         if held < 3 {
-            // 160 bits do not fill 54 three-bit digits: the last digit ends in two zero bits.
-            buffer = (buffer << 8) | u32::from(bytes.next().copied().unwrap_or(0));
+            buffer = (buffer << 8) | u32::from(*bytes.next().unwrap());
             held += 8;
         }
         held -= 3;
@@ -126,7 +125,7 @@ pub struct Stream {
     randomizer: Node,
     digest: [u8; 31],
     address: u32,
-    roots: Array<Node, U19>,
+    roots: Array<Node, U18>,
     message: Node,
     top_path: [u8; TOP_PATH_BYTES],
     top_path_received: usize,
@@ -149,7 +148,7 @@ pub struct KeySetup {
 /// Regular mode (0), followed by the secret role (0 for tree secrets, 1 for randomizers).
 fn regular_seed(input: &[u8; N], role: u8) -> Node {
     let mut h = Hmac::<Sha512>::new_from_slice(input).unwrap();
-    h.update(b"ZPQ-SHA2-160/key/v1");
+    h.update(b"ZPQ-SHA2-160/7860/key/v1");
     h.update(&[0, role]);
     Array(h.finalize().into_bytes()[..N].try_into().unwrap())
 }
@@ -201,9 +200,13 @@ impl KeySetup {
             }
             if height == LIVE_HEIGHT {
                 for h in LIVE_HEIGHT..TOP_HEIGHT {
-                    node =
-                        self.key
-                            .parent(&address, h as u32 + 1, 0, &node, &self.key.surrogate(h));
+                    node = self.key.parent(
+                        &address,
+                        h as u32 + 1,
+                        0,
+                        &node,
+                        &self.key.surrogate(&address, h),
+                    );
                 }
                 self.key.root = node;
             } else {
@@ -225,8 +228,8 @@ impl KeySetup {
 }
 
 impl Key {
-    fn surrogate(&self, height: usize) -> Node {
-        let mut address = tree_address(self.top_layer(), 0).tree_adrs();
+    fn surrogate(&self, tree: &WotsHash, height: usize) -> Node {
+        let mut address = tree.tree_adrs();
         address.tree_height.set(height as u32);
         address.tree_index.set(1);
         let mut mac = Hmac::<Sha512>::new_from_slice(&self.sk_prf).unwrap();
@@ -239,7 +242,9 @@ impl Key {
     pub fn upper_siblings(&self) -> [u8; (TOP_HEIGHT - LIVE_HEIGHT) * N] {
         let mut out = [0; (TOP_HEIGHT - LIVE_HEIGHT) * N];
         for (i, slot) in out.chunks_exact_mut(N).enumerate() {
-            slot.copy_from_slice(&self.surrogate(LIVE_HEIGHT + i));
+            slot.copy_from_slice(
+                &self.surrogate(&tree_address(self.top_layer(), 0), LIVE_HEIGHT + i),
+            );
         }
         out
     }
@@ -267,7 +272,9 @@ impl Key {
             let randomizer = hmac.candidate(counter.to_be_bytes());
             let digest = hash.digest(&randomizer);
             let address = bits(&digest, fors_bits, TOTAL_HEIGHT as usize);
-            if address >> (TOTAL_HEIGHT - (TOP_HEIGHT - LIVE_HEIGHT) as u32) != 0 {
+            if address >> (TOTAL_HEIGHT - (TOP_HEIGHT - LIVE_HEIGHT) as u32) != 0
+                || address & 0x8080 != 0
+            {
                 continue;
             }
             return Some(Stream {
@@ -297,7 +304,7 @@ impl Key {
     fn wots_public_key(&self, address: &WotsHash) -> Node {
         let mut chain_address = address.clone();
         let mut seed_address = address.prf_adrs();
-        let endpoints = Array::<Node, U54>::from_fn(|chain| {
+        let endpoints = Array::<Node, U53>::from_fn(|chain| {
             let index = chain as u32;
             chain_address.chain_adrs.set(index);
             seed_address.chain_adrs.set(index);
@@ -314,16 +321,20 @@ impl Key {
         prefix.update(self.pk_seed.as_slice());
         prefix.update(address.compressed());
         prefix.update(message.as_slice());
-        // Counters from zero: about one in 2,778 gives digits with the required sum.
+        // Counters from zero: about one in 4,140 gives digits with the required sum.
         let (counter, digits) = (0..=u32::MAX).find_map(|counter| {
             let counter = counter.to_be_bytes();
-            let digits = wots_digits(&prefix.clone().chain_update(counter).finalize());
+            let hash = prefix.clone().chain_update(counter).finalize();
+            if hash[0] & 0x80 != 0 {
+                return None;
+            }
+            let digits = wots_digits(&hash);
             (digits.iter().sum::<u32>() == WOTS_DIGIT_SUM).then_some((counter, digits))
         })?;
         out[..WOTS_COUNTER_BYTES].copy_from_slice(&counter);
         let mut chain_address = address.clone();
         let mut seed_address = address.prf_adrs();
-        let endpoints = Array::<Node, U54>::from_fn(|chain| {
+        let endpoints = Array::<Node, U53>::from_fn(|chain| {
             chain_address.chain_adrs.set(chain as u32);
             seed_address.chain_adrs.set(chain as u32);
             let seed = self.hash.prf_sk(&self.sk_seed, &seed_address);
@@ -338,6 +349,9 @@ impl Key {
     }
 
     fn xmss_node(&self, address: &WotsHash, height: u32, index: u32) -> Node {
+        if height == 7 && index == 1 {
+            return self.surrogate(address, 7);
+        }
         if height == 0 {
             let mut leaf = address.clone();
             leaf.key_pair_adrs.set(index);

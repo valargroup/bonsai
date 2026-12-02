@@ -3,16 +3,16 @@ import hashlib
 import struct
 
 NODE_BYTES = 20
-HEIGHTS = (16, 7, 7)  # Top first.
+HEIGHTS = (16, 8, 8)  # Top first.
 MESSAGE_LABEL = b"ZPQ-SHA2-160/FORS/v1"
 WOTS_LABEL = b"ZPQ-SHA2-160/WOTS/v1"
-WOTS_CHAINS = 54        # Base-8 digits of a 160-bit hash, padded with two zero bits.
-WOTS_DIGIT_SUM = 236    # Required sum of those digits, which replaces a checksum.
+WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.
+WOTS_DIGIT_SUM = 232    # Required sum of those digits, which replaces a checksum.
 WOTS_COUNTER_BYTES = 4
 WOTS_BYTES = WOTS_COUNTER_BYTES + WOTS_CHAINS * NODE_BYTES
-SIGNATURE_BYTES = 8100
+SIGNATURE_BYTES = 7860
 FORS_HEIGHT = 10
-FORS_TREES = 19
+FORS_TREES = 18
 BUFF_BYTES = 48
 
 def address(layer, tree, kind, first=0, second=0, third=0):
@@ -56,7 +56,8 @@ def wots_digits(pk_seed, layer, tree, leaf, node, counter):
     """Base-8 digits, most significant first, of the hash of a signed node and a counter."""
     data = WOTS_LABEL + pk_seed + address(layer, tree, 0, leaf) + node + counter
     value = int.from_bytes(hashlib.sha256(data).digest()[:NODE_BYTES], "big")
-    value <<= WOTS_CHAINS * 3 - NODE_BYTES * 8
+    if value >> (3 * WOTS_CHAINS):
+        return None
     return [(value >> (i * 3)) & 7 for i in reversed(range(WOTS_CHAINS))]
 
 
@@ -99,7 +100,7 @@ def verify(public_key, message, signature):
         counter = signature[at:at + WOTS_COUNTER_BYTES]
         at += WOTS_COUNTER_BYTES
         digits = wots_digits(pk_seed, layer, tree, leaf, value, counter)
-        if sum(digits) != WOTS_DIGIT_SUM:
+        if digits is None or sum(digits) != WOTS_DIGIT_SUM:
             return False
         endpoints = []
         for chain_index, digit in enumerate(digits):

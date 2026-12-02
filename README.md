@@ -1,5 +1,7 @@
 # ZPQ-SHA2-160
 
+**Local 7,860-byte timing trial.** This checkout tests 16,8,8 layers, 18 height-ten FORS trees and 53 chains. A counter is accepted when the leading bit of the 20-byte digit hash is zero and its remaining 53 base-eight digits sum to 232. Regular keys prune 7,1,1 bits from the top down and derive every omitted right sibling using its layer, tree, height and index. The fixture uses the trial-specific key label `ZPQ-SHA2-160/7860/key/v1`. The reference profile documented below is the 8,100-byte comparison build.
+
 An experimental post-quantum signature scheme proposed for Zcash transparent outputs. The name stands for Zcash post-quantum, SHA-2, 160-bit hashes.
 
 A public key is **40 bytes** and a signature is **8,100 bytes**, including a 48-byte SHA-384 binding between the public key and the message. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.

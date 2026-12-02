@@ -94,7 +94,7 @@ impl Signer {
         Some(index)
     }
 
-    pub fn fill_cache(&mut self, layer: u8) -> Option<([u8; 7 * N + 32], usize)> {
+    pub fn fill_cache(&mut self, layer: u8) -> Option<([u8; 8 * N + 32], usize)> {
         if self.sent != self.piece_len {
             return None;
         }
