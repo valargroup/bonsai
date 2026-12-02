@@ -1,0 +1,13 @@
+import Statement
+import Zpq.Game
+import Zpq.Checksum
+import Zpq.Grinding
+
+open Lean in
+run_cmd do
+  let approved := [``propext, ``Classical.choice, ``Quot.sound]
+  for decl in [``Zpq.freshCoverage_at_design_budget, ``Zpq.Coverage.freshCoverage_le,
+      ``Zpq.digits_antichain, ``Zpq.firstAccepted_some, ``Zpq.firstAccepted_none,
+      ``Zpq.iidFirstMass_exact, ``Zpq.Game.StronglyUnforgeable] do
+    let extra := (← collectAxioms decl).filter (!approved.contains ·)
+    unless extra.isEmpty do throwError "{decl} depends on unapproved axioms {extra}"

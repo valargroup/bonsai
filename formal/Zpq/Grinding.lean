@@ -1,0 +1,91 @@
+module
+
+public import Zpq.Signer
+public import Mathlib.Tactic
+
+@[expose] public section
+
+namespace Zpq
+
+private theorem first_zero (f : Nat → Bytes × View) (start : Nat) :
+    firstAccepted (m := Id) f 0 start = none := rfl
+
+private theorem first_succ (f : Nat → Bytes × View) (fuel start : Nat) :
+    firstAccepted (m := Id) f (fuel+1) start =
+      (if (f start).2.grind == 0 then some (f start)
+       else firstAccepted (m := Id) f fuel (start+1)) := rfl
+
+theorem firstAccepted_none (f : Nat → Bytes × View) (fuel start : Nat) :
+    firstAccepted (m := Id) f fuel start = none ↔
+      ∀ i < fuel, (f (start+i)).2.grind ≠ 0 := by
+  induction fuel generalizing start with
+  | zero => simp [first_zero]
+  | succ fuel ih =>
+    rw [first_succ]
+    simp only [beq_iff_eq]
+    by_cases hit : (f start).2.grind = 0
+    · simp [hit]
+      exact ⟨0, by omega, by simpa using hit⟩
+    · simp only [hit, ↓reduceIte, ih]
+      constructor
+      · intro h i hi
+        cases i with
+        | zero => simpa using hit
+        | succ i => simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h i (by omega)
+      · intro h i hi
+        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h (i+1) (by omega)
+
+theorem firstAccepted_some (f : Nat → Bytes × View) (fuel start : Nat) (out : Bytes × View) :
+    firstAccepted (m := Id) f fuel start = some out ↔
+      ∃ i < fuel, f (start+i) = out ∧ out.2.grind = 0 ∧
+        ∀ j < i, (f (start+j)).2.grind ≠ 0 := by
+  induction fuel generalizing start with
+  | zero => simp [first_zero]
+  | succ fuel ih =>
+    rw [first_succ]
+    simp only [beq_iff_eq]
+    by_cases hit : (f start).2.grind = 0
+    · simp only [hit, ↓reduceIte]
+      constructor
+      · intro equalOptions
+        have eq := Option.some.inj equalOptions
+        exact ⟨0, by omega, by simpa using eq, eq ▸ hit, by omega⟩
+      · rintro ⟨i, _, eq, _, previous⟩
+        have : i = 0 := by
+          by_contra! hn
+          exact previous 0 (by omega) (by simpa using hit)
+        apply congrArg some
+        simpa [this] using eq
+    · simp only [hit, ↓reduceIte, ih]
+      constructor
+      · rintro ⟨i, hi, eq, good, previous⟩
+        refine ⟨i+1, by omega, ?_, good, ?_⟩
+        · simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using eq
+        intro j hj
+        cases j with
+        | zero => simpa using hit
+        | succ j => simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using previous j (by omega)
+      · rintro ⟨i, hi, eq, good, previous⟩
+        cases i with
+        | zero => exact False.elim (hit (by simpa [← eq] using good))
+        | succ i =>
+          refine ⟨i, by omega, ?_, good, ?_⟩
+          · simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using eq
+          intro j hj
+          simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using previous (j+1) (by omega)
+
+/-- Subprobability of returning a view in an event of conditional mass a on a
+fresh independent passing draw. Exhaustion contributes no returned view. -/
+def iidFirstMass (a : ℚ) : Nat → ℚ
+  | 0 => 0
+  | n+1 => a/256 + (255/256) * iidFirstMass a n
+
+theorem iidFirstMass_exact (a : ℚ) (n : Nat) :
+    iidFirstMass a n = (1 - (255/256)^n) * a := by
+  induction n with
+  | zero => simp [iidFirstMass]
+  | succ n ih => rw [iidFirstMass, ih, pow_succ]; ring
+
+end Zpq
+
+end

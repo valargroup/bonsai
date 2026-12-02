@@ -58,3 +58,16 @@ jobs:
       - name: Emulator log
         if: failure()
         run: tail -n 100 emulator.log
+
+  formal:
+    name: Lean component proofs and byte vectors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: formal
+          auto-config: "false"
+          use-mathlib-cache: "false"
+          use-github-cache: "false"
+      - run: ./scripts/check-proof --components

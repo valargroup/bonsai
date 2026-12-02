@@ -63,3 +63,36 @@ These points concern a device that holds a real key. They do not affect verifier
 - Kudinov and Nick, Hash-based Signature Schemes for Bitcoin, [ePrint 2025/2203](https://eprint.iacr.org/2025/2203), study SPHINCS+ variants with limited signature counts for Bitcoin and report signatures of roughly 3.4 to 4.0 KB at 128-bit hashes.
 
 ZPQ-SHA2-160 signatures are larger than both because nodes are 160 bits wide and because its base-8 chains were chosen to keep signing fast on a hardware wallet.
+
+## Machine-checked results for the checksum profile
+
+With Lean installed through elan and Python 3 on the path, run
+`./scripts/check-proof --components` from the repository root. The full acceptance
+command is `./scripts/check-proof`. It requires an additional end theorem.
+
+[The numerical theorem](../formal/Statement.lean) bounds one fresh candidate in
+the independent-view model. With 2^26 independently sampled signing views, the
+probability that an independent digest passes grinding and selects only exposed
+FORS secrets is below 2^-135, averaged over all signing histories. This is a
+different statistic from the 999-in-1,000 per-key estimate above.
+
+For a fixed candidate key, each fresh signing view hits it with probability
+2^-29. Given n hits, each target leaf was revealed with probability
+1 - (511/512)^n. The sixteen trees have independent leaf choices. The proof
+bounds the sixteenth moment of the hit count using its binomial factorial
+moments, and includes the candidate's eight grinding bits. Lean checks the
+finite sum using rational arithmetic.
+
+[The strong-unforgeability game](../formal/Zpq/Game.lean) samples three independent
+20-byte seeds and gives the adversary the public key. SHA-256 and SHA-512 are two
+independent random functions of the entire byte input, with 32- and 64-byte
+outputs. HMAC uses the same SHA-512 oracle. One adversary call to either function
+costs one query regardless of input length. The challenger pays for key generation,
+signing and final verification. A signer panic aborts the game. A win requires a
+verifying byte pair that the signer never returned, including a fresh signature
+on a previously signed message. The top-level reduction for this game remains open.
+
+The [executable scheme](../formal/Zpq/Scheme.lean) and
+[signer](../formal/Zpq/Signer.lean) run with Python's standard SHA-2 functions for
+vector checks. Agreement on vectors gives conformance evidence for those cases.
+A proof of equivalence to the Rust implementation would be additional work.

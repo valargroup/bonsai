@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../formal"
+case "${1:-}" in
+  --components|'') ;;
+  *) echo 'usage: scripts/check-proof [--components]' >&2; exit 2 ;;
+esac
+if ! command -v lake >/dev/null; then
+  echo 'Install Lean with elan, then rerun. formal/lean-toolchain selects the version.' >&2
+  exit 1
+fi
+# Elan reads lean-toolchain in this directory. Check direct toolchain installations too.
+toolchain=$(cat lean-toolchain)
+expected=${toolchain##*:v}
+case "$(lean --version)" in
+  "Lean (version $expected,"*) ;;
+  *) echo "Expected Lean $expected" >&2; exit 1 ;;
+esac
+lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
+lake build Zpq.Game Zpq.Checksum Zpq.Grinding Statement vectors
+lake env lean -DwarningAsError=true Audit.lean
+lake exe vectors ../vectors
+echo 'Checked the independent-view FORS bound and the component lemmas.'
+if [[ ${1:-} != --components ]]; then
+  # Type-check the exact game against the public proved bound, including at the
+  # lifetime budget. An empty source file cannot satisfy this gate.
+  lake env lean -DwarningAsError=true --stdin <<'LEAN'
+import Statement
+import Zpq.Game
+example : Zpq.Game.StronglyUnforgeable Zpq.forgeryBound := Zpq.stronglyUnforgeable
+example (q : Nat) (a : Zpq.Bytes → Zpq.Game.Strategy (2^26) q) :
+    Zpq.Game.probability (Zpq.Game.experiment a) ≤ Zpq.forgeryBound (2^26) q :=
+  Zpq.stronglyUnforgeable (2^26) q a
+/-- info: 'Zpq.stronglyUnforgeable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Zpq.stronglyUnforgeable
+LEAN
+fi
