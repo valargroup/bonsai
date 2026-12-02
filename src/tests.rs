@@ -67,6 +67,8 @@ struct Trace {
     counters: [u32; HEIGHTS.len()],
     /// The sum of the digits that each counter gives.
     digit_sums: [u32; HEIGHTS.len()],
+    leading_zero: [bool; HEIGHTS.len()],
+    omitted_siblings: Vec<String>,
     layer_roots: [[u8; N]; HEIGHTS.len()],
 }
 
@@ -79,15 +81,20 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
     let mut signed = fors_public_key;
     let mut index = digest.index;
     let mut counters = [0; HEIGHTS.len()];
+    let mut leading_zero = [false; HEIGHTS.len()];
+    let mut omitted_siblings = Vec::new();
     let mut digit_sums = [0; HEIGHTS.len()];
     let layer_roots = core::array::from_fn(|layer| {
         let key = Position::new(layer, index);
         let counter = signature.take(WOTS_COUNTER_BYTES);
-        let (_, digits) = wots::digits(&hashes, key, &signed, counter);
+        let (clear, digits) = wots::digits(&hashes, key, &signed, counter);
+        leading_zero[layer] = clear;
         counters[layer] = u32::from_be_bytes(counter.try_into().unwrap());
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
         let path = signature.take(HEIGHTS[layer] * N);
+        let live_height = [7, 7, 9][layer];
+        omitted_siblings.extend(path[live_height * N..].chunks_exact(N).map(hex));
         signed = fold_path(&hashes, leaf, key.leaf, path, |height, index| {
             key.tree_node(height, index)
         });
@@ -100,6 +107,8 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
         fors_public_key,
         counters,
         digit_sums,
+        leading_zero,
+        omitted_siblings,
         layer_roots,
     }
 }
@@ -343,14 +352,9 @@ fn json(cases: &[Case]) -> String {
                 format!("\"{}\"", if custody { "custody" } else { "regular" }),
             ));
             if !custody {
-                let end = SIGNATURE_BYTES - 48;
-                let siblings: Vec<_> = case.signature[end - 7 * N..end]
-                    .chunks_exact(N)
-                    .map(hex)
-                    .collect();
                 fields.push((
                     "omitted_siblings",
-                    format!("[\"{}\"]", siblings.join("\", \"")),
+                    format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
                 ));
             }
             fields.push((
@@ -470,9 +474,18 @@ fn each_rule_case_breaks_only_its_rule() {
 
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         let trace = trace_of(name);
+        assert!(trace.leading_zero.iter().all(|&clear| clear));
         for (at, sum) in trace.digit_sums.into_iter().enumerate() {
             assert_eq!(sum == WOTS_DIGIT_SUM, at != layer, "{name}, layer {at}");
         }
+    }
+    for (layer, name) in ["high-bit-bottom", "high-bit-middle", "high-bit-top"]
+        .into_iter()
+        .enumerate()
+    {
+        let trace = trace_of(name);
+        assert_eq!(trace.digit_sums, [WOTS_DIGIT_SUM; HEIGHTS.len()]);
+        assert_eq!(trace.leading_zero, core::array::from_fn(|at| at != layer));
     }
 }
 

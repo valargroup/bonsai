@@ -4,25 +4,25 @@ This research profile targets 160-bit classical hash preimage resistance. Its tw
 
 ## Signing lifetime
 
-| Signer | Possible FORS positions | Required lifetime at 160 bits | Modeled FORS bits at required lifetime | Modeled crossing |
-| --- | ---: | ---: | ---: | ---: |
-| Regular, seven bits pruned | 2^23 | 2^21 signatures | 168.2 | 2^22.29 |
-| Custody, full top tree | 2^30 | 2^28 signatures | 161.2 | 2^28.21 |
+| Signer | Possible FORS positions | Required lifetime | Modeled signatures at the 160-bit crossing |
+| --- | ---: | ---: | ---: |
+| Regular, 7, 1 and 1 bits pruned | 2^23 | 2^21 | 2^21.48 |
+| Custody, all layers unpruned | 2^32 | 2^28 | 2^28.78 |
 
-Signing exposes one of 1,024 secrets in each of nineteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. [Parameter study](https://pq-transparent.valargroup.dev/)
+Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. [Parameter study](https://pq-transparent.valargroup.dev/)
 
 ## Key separation and message binding
 
-Mode and role enter the HMAC derivation of each secret seed, so restoring the same inputs in different modes yields distinct one-time secrets. During regular setup the signer commits to seven right sibling values under a separate HMAC label. The device checks the complete path against its own root before it releases any signature bytes. The pruning model motivates the size of the live subtree. A security reduction for these particular derived siblings remains open.
+Mode and role enter the HMAC derivation of each secret seed, so restoring the same inputs in different modes yields distinct one-time secrets. The profile label separates these secrets from the earlier 8,100-byte construction. Regular setup commits to seven derived right siblings in the top tree. Each lower tree uses one derived right sibling. Their HMAC inputs include the layer, tree number, node height and index. The device checks the complete path against its own root before it releases any signature bytes. The pruning model motivates the size of the live subtree. A security reduction for these particular derived siblings remains open.
 
 The signer computes the SHA-384 commitment to the public key and message, signs that commitment and appends it. Verification checks both the commitment and the inner signature. Binding to a different key or message through the same commitment requires a hash collision. The 48-byte digest and the 20-byte tree nodes serve different purposes. [BUFF construction](https://eprint.iacr.org/2020/1525)
 
 ## Assumptions and limits
 
 - The tree hashes require pseudorandom secret derivation and second-preimage resistance across addressed targets. The raw 160-bit preimage exponent alone does not bound the complete construction.
-- The HMAC-derived randomizer is assumed unpredictable to a chosen-message adversary. Regular signing accepts one in 128 positions on average. Custody accepts its first position. Ordinary FORS grinding is zero in both modes.
-- Every valid one-time signature has digit sum 236. Raising one digit requires lowering another, which requires a chain preimage. The digit hash shares an address type with a chain step, with distinct input lengths and prefixes. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
-- Quantum, multi-key and whole-scheme bounds remain open. Earlier work on the previous layout does not establish a bound for this construction.
+- The HMAC-derived randomizer is assumed unpredictable to a chosen-message adversary. Regular signing accepts one in 512 positions on average. Custody accepts its first position. Ordinary FORS grinding is zero in both modes.
+- Every valid one-time signature requires a zero leading digit-hash bit and digit sum 232 across the remaining 53 digits. Raising one digit requires lowering another, which requires a chain preimage. The digit hash shares an address type with a chain step, with distinct input lengths and prefixes. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
+- Quantum, multi-key and whole-scheme bounds remain open. The [existing Lean proof PR](https://github.com/valargroup/pq-transparent-hash-scheme/pull/5) concerns an earlier profile. The leading-bit rule, fixed sum and pruning at all three layers require analysis for this construction.
 
 ## Signing devices
 

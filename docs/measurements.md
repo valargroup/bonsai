@@ -1,40 +1,37 @@
 # Measurements and vectors
 
-## Selected profile
+Both signing modes met their setup and signing limits on the measured hardware. The physical device and native x86-64 runs used the implementation in [9458f21](https://github.com/valargroup/pq-transparent-hash-scheme/commit/9458f2141fbdc5d24b4e9a4176b19fbad6adae25).
 
-| Quantity | Model | Observed | Limit |
+| Quantity | Prediction | Measured | Limit |
 | --- | ---: | ---: | ---: |
-| Nano S Plus, regular key setup | 21.6 s | 20.88 s | 30 s |
-| Nano S Plus, regular signing p90 | 23.83 s | 22.81 s | 25 s |
-| Four x86-64 vCPUs, fresh custody setup | 1.09 s | 3.05 s median of three | 10 s |
-| Four x86-64 vCPUs, custody signing p90 | 27.5 ms | 100.84 ms across 90 signatures | 1 s |
-| Verifier work relative to the historical baseline | 0.896× | | |
-
-### Native x86-64 custody measurements
-
-Each trial started a fresh process pinned to four vCPUs (4–7) on a shared eight-vCPU Linux KVM host, DO-Premium-Intel without SHA-NI. The release binary was built with Rust 1.87.0 for Linux x86-64. The timed implementation is preserved in `e83a656`. The measured executable's SHA-256 was `c7d556fa80f0364ac4affa9751fec4c02a4e0d87af1a5c86cb99a243c32fbebc`. Each setup built all 65,536 leaves. Each trial then signed the same 30 messages with the tree resident and verified every signature outside the timer. [Raw custody samples](custody-timings.csv)
-
-| Trial | Setup | Signing p90 |
-| --- | ---: | ---: |
-| A | 4.410 s | 91.27 ms |
-| B | 2.988 s | 90.66 ms |
-| C | 3.046 s | 102.48 ms |
-
-All three trials met both limits. Each trial's nearest-rank p90 is the 27th sorted signature time. The pooled p90 is the 81st of 90.
+| Nano S Plus, fresh regular setup | 21.2 s | 20.33 s | 30 s |
+| Nano S Plus, regular signing p90 | 24.8 s | 23.96 s (30 signatures) | 25 s |
+| Four x86-64 vCPUs without SHA-NI, fresh custody setup | 3.3 s (scaled) | 3.13 s (median of three) | 10 s |
+| Four x86-64 vCPUs, custody signing | About 100 ms per signature | 142.66 ms p90 (90 signatures) | 1 s |
 
 ### Physical Nano S Plus
 
-On December 2, 2026, a physical Ledger Nano S Plus signed messages 130 through 159 over USB after one fresh setup with an empty companion cache. Setup took **20.88 s**, 9.12 s below the 30 s limit. The nearest-rank signing p90 was **22.81 s**, 2.19 s below the 25 s limit. The median was 21.81 s and individual times ranged from 16.31 to 24.44 s. Setup and signing include USB exchanges and host work through the last device response. The companion retained its cache between messages. [Raw Nano S Plus samples](ledger-timings.csv)
+On December 2, 2026, the device completed fresh setup over USB in 20.326222 s with an empty companion cache. It then signed messages 130 through 159 with that cache retained. Median signing was 22.24 s. Nearest-rank p90 was 23.957255 s, the 27th sorted observation and 1.04 s below the limit. One signature exceeded 25 s. The range was 15.76–26.21 s. Timings include USB exchanges and host work through the last response, before independent verification. [Raw Ledger samples](ledger-timings.csv)
 
-The device ran the firmware from `e83a656`, with Ledger application hash `fba987253a7717cb1e2dbeb8250b1de448b21a3075d4788f7cff9b129cb716ff`. All 30 signatures passed independent verification. The first ten matched the published vectors byte for byte and the SHA-256 digests of all 30 matched the separate Speculos run. The 320-byte top authentication path crossed USB in two fragments for every signature.
+All 30 signatures verified. The first ten matched the Rust fixtures byte for byte, and the SHA-256 digests of all 30 matched the separate Speculos run. The 320-byte top path crossed USB in two fragments. The Ledger application hash was `a3746593ab5810418d4bed620473bd83a0674d3f58a11fe2ce68333d7e6195fe`. A separate run stopped after 11 signatures when USB disconnected. Its samples are preserved separately and excluded from these figures. [Full benchmark archive](https://pq-transparent.valargroup.dev/7860-benchmark.zip)
+
+### Native x86-64 custody measurements
+
+Each trial started a fresh process on a Linux x86-64 KVM host reporting DO-Premium-Intel, pinned to CPUs 4–7 of eight vCPUs. The guest exposed no SHA-NI. The Rust 1.87.0 release executable had SHA-256 `7a4c51e0aeaca5ceb4c49646a27de5bc80d63766f1153ae9970daf63bfcfbe5d`. Each process built all 65,536 top leaves, retained the tree in memory and signed 30 messages, with verification outside the timer. Each trial met both limits. Across all three, the 81st sorted time was 142.661 ms. The scaled setup estimate for a SHA-NI host is 1.0 s. This trial measured only the host without SHA-NI. [Raw custody samples](custody-timings.csv)
+
+| Trial | Fresh setup | Signing p90 |
+| --- | ---: | ---: |
+| A | 3.116904 s | 139.036 ms |
+| B | 3.134631 s | 138.548 ms |
+| C | 3.137836 s | 142.816 ms |
 
 ## Why this layout
 
-The selected frontier layout uses a 16-level top tree and two 7-level lower trees. Compared with the earlier 7,920-byte candidate, it adds 180 bytes per signature and reduces the custody top tree from 262,144 leaves to 65,536. The earlier candidate took 15.41 s to set up on four vCPUs. The new profile also raises the modeled regular 160-bit FORS lifetime from 2^21.5 to 2^22.29 signatures. At digit sum 236 the model predicts 1.17 s of regular signing margin. [Parameter study](https://pq-transparent.valargroup.dev/)
+The selected construction saves 240 bytes per signature compared with the previous 8,100-byte profile. It removes one 220-byte FORS proof and one 20-byte chain value from each of three layers, and adds two 20-byte authentication siblings. Modeled verifier work is 0.870× the historical 9,6,7,7 baseline, compared with 0.896× for the previous profile. This is a weighted hash-block count. A verifier performs 139 chain steps and one digit hash per layer. [Parameter study and measured profiles](https://pq-transparent.valargroup.dev/#profiles)
 
-The regular timing model uses 0.66 s fixed cost, 0.56 ms per FORS leaf, 42.2 ms per one-time key and 1.14 ms per randomizer attempt. The counter cost of 0.1 ms is assumed. Seven pruned bits imply 128 randomizer trials on average. The exact digit distribution gives roughly 2,778 trials per layer. The study uses a 2.3× p90 multiplier for randomizer trials and a layer-dependent multiplier for total counter trials, calibrated to the historical 19.68 s observation. Drift reached 0.58 s at high try counts.
+The smaller signature costs signing time. The previous physical Ledger run had a 22.81 s p90. In interleaved custody trials on the same host, the 8,100-byte control took 3.176 s for median setup and 99.281 ms for signing p90. The modeled regular FORS lifetime decreases from 2^22.29 to 2^21.48 signatures at 160 bits, and the custody lifetime increases from 2^28.21 to 2^28.78. Both still meet their respective floors. [Earlier device measurement](https://github.com/valargroup/pq-transparent-hash-scheme/blob/81eae72e4e5d87b24aa9a31623c21b15b8c20d9e/docs/measurements.md) · [Security model](security.md)
 
-Custody setup assumes 50 µs per one-time key and three effective cores on four vCPUs. The verifier comparison counts compression blocks with SHA-512 weighted 1.7. It omits the single outer digest and the pruning placeholders. Signing lifetime estimates and their scope are in the [security notes](security.md).
+Regular pruning leaves 512 top leaves and 128 leaves in each selected lower tree. It takes 512 randomizer candidates on average. Requiring a zero leading bit and digit sum 232 gives about 4,141 counter trials per layer. The 24.8 s prediction includes an assumed 0.1 ms per counter trial. The benchmark archive includes the observed counter and randomizer counts.
 
 ## Reproduction
 
@@ -47,4 +44,4 @@ The earlier physical Nano S Plus build took **21.14 s** to set up and **19.68 s 
 
 ## Conformance vectors
 
-The Rust reference signer generates the [binary fixtures and labeled vectors](../vectors/). The independent Python verifier checks both modes. Speculos reproduces the regular fixture byte for byte. The custody fixture exercises position bit 29. The reference tests compare serial and parallel custody setup and signing on identical inputs.
+The Rust reference signer generates the [binary fixtures and labeled vectors](../vectors/). The independent Python verifier checks both modes. Speculos reproduces the regular fixture byte for byte. The custody fixture exercises position bit 31. The reference tests compare serial and parallel custody setup and signing on identical inputs.
