@@ -86,6 +86,16 @@ No proof covers the whole scheme. The table lists each component, what it needs 
 - Each key's public seed is uniformly random and belongs to no other key ([specification, section 4](spec.md#4-key-generation)). Keys that share a seed share every hash function and so pool their second-preimage targets. Nothing in a public key or signature shows whether its seed was chosen this way.
 - Multi-key and whole-scheme bounds remain open, and the quantum figures above are generic. The leading-bit rule, fixed sum and pruning at all three layers require analysis for this construction.
 
+## Machine-checked component bounds
+
+The [Lean statements](../formal/Statement.lean) bound the chance that one fresh, uniformly random digest uses only previously disclosed FORS secrets. The probability is below 2⁻¹⁶⁰ at up to 2²¹ regular signatures or 2²⁸ custody signatures in the independent-view experiment. Each signature chooses a live position uniformly and opens one uniform leaf in each of eighteen trees. A fresh regular candidate first has to select a live position, with probability 1/512. Conditional on a live position the signer samples from 2²³ positions. For custody both draws range over 2³² positions. These are averages over signing histories.
+
+The [first-accepted-position theorem](../formal/Zpq/SignerGrinding.lean) concerns the executable signer in a classical random-oracle game. It bounds the chance of returning a view in a given event by the independent first-passing probability plus the probability of encountering a previously queried outer SHA-512 input before the search stops. The fresh pass rate is 1/512 for regular keys and one for custody keys. Bounding replay across a signing lifetime remains open.
+
+The [encoding-match theorem](../formal/Zpq/WotsTargets.lean) bounds the extra winning probability from fresh adversary hash replies whose first 20 bytes match a prior signature’s encoding hash. The cost is at most 3·s·q / 2¹⁶⁰ for s signing requests and q adversary hash queries, in either mode. The three SHA algorithms have independent tables in this idealized game. The [fixed-sum lemma](../formal/Zpq/FixedSum.lean) uses both the zero leading bit and the digit sum to prove that two passing encodings comparable by forward chain steps must coincide. Merkle and chain path lemmas identify hash collisions when distinct inputs converge. Bounding the remaining adaptive forgery probability, including the role of derived siblings and message binding, is open.
+
+Run `scripts/check-proof --components` to build the proofs, audit their axiom dependencies and check the byte model against the committed vectors. The default invocation additionally requires a whole-scheme theorem for both modes.
+
 ## Signing devices
 
 These points concern a device that holds a real key. They do not affect verifiers.
