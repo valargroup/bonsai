@@ -71,7 +71,7 @@ pub(super) struct HmacBlocks {
 }
 
 impl HmacBlocks {
-    pub(super) fn new(key: &Key, msg: &[u8; 48]) -> Self {
+    pub(super) fn new(key: &Key, msg: &[u8; BUFF_BYTES]) -> Self {
         let mut ipad = Aligned([0x36; 128]);
         let mut opad = Aligned([0x5c; 128]);
         for (i, &byte) in key.sk_prf.0.iter().enumerate() {
@@ -79,10 +79,10 @@ impl HmacBlocks {
             opad.0[i] ^= byte;
         }
         let offset = N + MESSAGE_LABEL.len();
-        let mut counter = padded(offset + 48 + 4, 128);
+        let mut counter = padded(offset + BUFF_BYTES + 4, 128);
         counter.0[..N].copy_from_slice(key.pk_seed.as_ref());
         counter.0[N..offset].copy_from_slice(MESSAGE_LABEL);
-        counter.0[offset..offset + 48].copy_from_slice(msg);
+        counter.0[offset..offset + BUFF_BYTES].copy_from_slice(msg);
         Self {
             inner: compress(initial(), &ipad),
             outer: compress(initial(), &opad),
@@ -92,7 +92,7 @@ impl HmacBlocks {
     }
 
     pub(super) fn candidate(&mut self, value: [u8; 4]) -> Node {
-        let offset = N + MESSAGE_LABEL.len() + 48;
+        let offset = N + MESSAGE_LABEL.len() + BUFF_BYTES;
         self.counter.0[offset..offset + 4].copy_from_slice(&value);
         self.digest.0[..64].copy_from_slice(&compress(self.inner.clone(), &self.counter).0);
         Array(
@@ -103,47 +103,56 @@ impl HmacBlocks {
     }
 }
 
-/// The message hash. Its first block holds the whole 128-byte input; the padding
-/// marker and length occupy the second block, so its schedule is a constant.
+/// The message hash. Its 144-byte input spans two blocks. Only the first holds the
+/// randomizer; the second holds the end of the binding and the padding, so its message
+/// schedule is computed once per signature and reused for every randomizer.
 pub(super) struct PublicBlocks {
     message: Block,
+    rounds: [u64; 80],
     mgf: Block,
 }
 
-/// Bytes hashed by the inner message hash: randomizer, public key, label, message.
-const PUBLIC_BYTES: usize = 3 * N + MESSAGE_LABEL.len() + 48;
+/// Bytes hashed by the inner message hash: randomizer, public key, label, binding.
+const PUBLIC_BYTES: usize = 3 * N + MESSAGE_LABEL.len() + BUFF_BYTES;
+/// Binding bytes in the first block of the inner message hash.
+const FIRST_BLOCK_BUFF: usize = 128 - (3 * N + MESSAGE_LABEL.len());
+const _: () = assert!(PUBLIC_BYTES > 128 && PUBLIC_BYTES - 128 + 17 <= 128);
 
 impl PublicBlocks {
-    pub(super) fn new(key: &Key, msg: &[u8; 48]) -> Self {
+    pub(super) fn new(key: &Key, msg: &[u8; BUFF_BYTES]) -> Self {
         let offset = 3 * N + MESSAGE_LABEL.len();
         let mut message = Aligned([0; 128]);
         message.0[N..2 * N].copy_from_slice(key.pk_seed.as_ref());
         message.0[2 * N..3 * N].copy_from_slice(&key.root);
         message.0[3 * N..offset].copy_from_slice(MESSAGE_LABEL);
-        message.0[offset..PUBLIC_BYTES].copy_from_slice(msg);
-        debug_assert_eq!(PUBLIC_BYTES, 128);
+        message.0[offset..].copy_from_slice(&msg[..FIRST_BLOCK_BUFF]);
+        let mut last = padded(PUBLIC_BYTES - 128, 128);
+        last.0[..PUBLIC_BYTES - 128].copy_from_slice(&msg[FIRST_BLOCK_BUFF..]);
         let mut mgf = padded(2 * N + 64 + 4, 0);
         mgf.0[N..2 * N].copy_from_slice(key.pk_seed.as_ref());
-        Self { message, mgf }
+        Self {
+            message,
+            rounds: schedule(&last),
+            mgf,
+        }
     }
 
     pub(super) fn digest(&mut self, r: &Node) -> [u8; 31] {
         self.message.0[..N].copy_from_slice(r);
         self.mgf.0[..N].copy_from_slice(r);
-        let inner = finish_constant_block(compress(initial(), &self.message));
+        let inner = finish_block(compress(initial(), &self.message), &self.rounds);
         self.mgf.0[2 * N..2 * N + 64].copy_from_slice(&inner.0);
         compress(initial(), &self.mgf).0[..31].try_into().unwrap()
     }
 }
 
-const fn public_final_schedule() -> [u64; 80] {
+/// The message schedule of one block with the round constants added, for [`finish_block`].
+fn schedule(block: &Block) -> [u64; 80] {
     let mut words = [0u64; 80];
-    // The inner input fills exactly one block.
-    assert!(PUBLIC_BYTES == 128);
-    words[0] = 1 << 63;
-    words[15] = (PUBLIC_BYTES * 8) as u64;
-    let mut i = 16;
-    while i < 80 {
+    for (word, bytes) in words.iter_mut().zip(block.0.chunks_exact(8)) {
+        *word = u64::from_be_bytes(bytes.try_into().unwrap());
+    }
+    for i in 16..80 {
         let x = words[i - 15];
         let y = words[i - 2];
         let s0 = x.rotate_right(1) ^ x.rotate_right(8) ^ (x >> 7);
@@ -152,23 +161,19 @@ const fn public_final_schedule() -> [u64; 80] {
             .wrapping_add(s0)
             .wrapping_add(words[i - 7])
             .wrapping_add(s1);
-        i += 1;
     }
-    i = 0;
-    while i < 80 {
-        words[i] = words[i].wrapping_add(CONSTANTS[i]);
-        i += 1;
+    for (word, constant) in words.iter_mut().zip(CONSTANTS) {
+        *word = word.wrapping_add(constant);
     }
     words
 }
 
-static PUBLIC_ROUNDS: [u64; 80] = public_final_schedule();
-
-fn finish_constant_block(input: State) -> State {
+/// Compresses a block whose [`schedule`] is already known.
+fn finish_block(input: State, rounds: &[u64; 80]) -> State {
     let old: [u64; 8] =
         core::array::from_fn(|i| u64::from_be_bytes(input.0[i * 8..i * 8 + 8].try_into().unwrap()));
     let mut v = old;
-    for word in PUBLIC_ROUNDS.iter().copied() {
+    for word in rounds.iter().copied() {
         let [a, b, c, d, e, f, g, h] = v;
         let s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41);
         let t1 = h

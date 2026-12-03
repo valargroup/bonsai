@@ -1,6 +1,6 @@
 # Bonsai specification
 
-Bonsai (ZPQ-SHA2-160) is an experimental hash-based signature scheme proposed for Zcash transparent outputs. It uses the FORS and XMSS constructions of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final), fixed-sum one-time signatures and an outer SHA-384 signature binding. The [security notes](security.md) describe the assumptions and modeled signing budgets.
+Bonsai (ZPQ-SHA2-160) is an experimental hash-based signature scheme proposed for Zcash transparent outputs. It uses the FORS and XMSS constructions of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final), fixed-sum one-time signatures and an outer SHA-512 signature binding. The [security notes](security.md) describe the assumptions and modeled signing budgets.
 
 ## 1. Structure
 
@@ -21,11 +21,11 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Counter per layer | 4 bytes, big-endian |
 | Inner message label | ASCII `ZPQ-SHA2-160/FORS/v1` |
 | Digit label | ASCII `ZPQ-SHA2-160/WOTS/v1` |
-| Binding label | ASCII `ZPQ-SHA2-160/BUFF/v1` |
+| Binding label | ASCII `ZPQ-SHA2-160/BUFF/v2` |
 | Derived sibling label | ASCII `ZPQ-SHA2-160/pruned-node/v3` |
 | Key label | ASCII `ZPQ-SHA2-160/key/v2` |
 | Public key | 40 bytes |
-| Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 + 48 = 7,860 bytes |
+| Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 + 64 = 7,876 bytes |
 
 All ASCII labels in this specification are literal bytes without a terminator.
 
@@ -49,7 +49,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 
 - **F**(A, X) = first20(SHA-256(S || 44 zero bytes || A || X)), for a 20-byte X.
 - **T**(A, X) = first20(SHA-512(S || 108 zero bytes || A || X)), for X of any whole number of nodes. A Merkle parent is T over its left child followed by its right child. A node with an even index is a left child.
-- **Binding.** For caller-supplied message bytes M, B = SHA-384(ASCII `ZPQ-SHA2-160/BUFF/v1` || public key || M). B is always 48 bytes. It is the sole message input to inner signing and is appended to the signature.
+- **Binding.** For caller-supplied message bytes M, B = SHA-512(ASCII `ZPQ-SHA2-160/BUFF/v2` || public key || M). B is always 64 bytes. It is the sole message input to inner signing and is appended to the signature.
 - **Message digest.** I = SHA-512(R || public key || inner message label || B), then D = SHA-512(R || S || I || four zero bytes). Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
 - **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(SHA-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
@@ -82,13 +82,13 @@ P is 171 bytes. Every integer is be32, and every label is be32 of its length fol
 | 52 | 4 | Required digit sum | 232 |
 | 56 | 4 | Leading digit-hash bits required to be zero | 1 |
 | 60 | 4 | Counter bytes | 4 |
-| 64 | 4 | Binding bytes | 48 |
+| 64 | 4 | Binding bytes | 64 |
 | 68 | 24 | Inner message label, length 20 | `ZPQ-SHA2-160/FORS/v1` |
 | 92 | 24 | Digit label, length 20 | `ZPQ-SHA2-160/WOTS/v1` |
-| 116 | 24 | Binding label, length 20 | `ZPQ-SHA2-160/BUFF/v1` |
+| 116 | 24 | Binding label, length 20 | `ZPQ-SHA2-160/BUFF/v2` |
 | 140 | 31 | Derived sibling label, length 27 | `ZPQ-SHA2-160/pruned-node/v3` |
 
-SHA-512(P) is `6633aeae9bf857524b6fa4c9f93673e032141b362974e56620390aedc9e7f545a0ea9b3548dc5d2d638aaaac2f396e6b9bb2bc26d53098994f31b4e5ac48c560`.
+SHA-512(P) is `3f2e5da79ac2e8ce643fd7bcecddb7643d6c2c0681b7ad5eab8b77a79f56aab4ebc556577e6df01e7acfac84ab23f4f31f7b9cb1f759f5c923262743db54f00d`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. A change to the construction that P does not describe, such as the hash functions, the address layout or how digits are read, MUST change the key label.
 
@@ -122,7 +122,7 @@ Signing is deterministic. A verifier cannot tell which counters the signer skipp
 
 Given a public key, a message M and a signature:
 
-1. Require exactly 40 public-key bytes and 7,860 signature bytes. Recompute B from the supplied key and exact message. Reject if it differs from the final 48 bytes.
+1. Require exactly 40 public-key bytes and 7,876 signature bytes. Recompute B from the supplied key and exact message. Reject if it differs from the final 64 bytes.
 2. Compute D using the first 20 bytes as R and B as the inner message. Extract all eighteen indices and the full unsigned position J.
 3. Recover each FORS root. Hash its secret into a leaf with type 3 at height 0. At each subsequent height, use the low bit of the current absolute index to order the node and its sibling, shift the index right and hash the pair with T at the parent address. Compress the eighteen roots with type 4 to obtain V.
 4. At each XMSS layer read the counter, derive the digits of V and reject unless the leading bit of G is zero and the digits sum to 232. Advance the supplied chains from their digits through step 7 and hash their endpoints with T at type 1. Fold the authentication path into that leaf with T at type 2. Pass the resulting V and the tree number to the next layer.
@@ -142,11 +142,11 @@ Offsets are zero-based and end-exclusive. There are no headers, length prefixes,
 | 6268–6428 | Layer 1 path, eight siblings |
 | 6428–7492 | Layer 2 counter and chain values |
 | 7492–7812 | Layer 2 path, sixteen siblings |
-| 7812–7860 | SHA-384 binding B |
+| 7812–7876 | SHA-512 binding B |
 
 ## 8. Relationship to FIPS 205
 
-The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree and requires zero ordinary grinding bits. Regular-key pruning, mode-separated seeds, deterministic randomizer search and the SHA-384 BUFF wrapper are specified above. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf) · [BUFF](https://eprint.iacr.org/2020/1525)
+The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree and requires zero ordinary grinding bits. Regular-key pruning, mode-separated seeds, deterministic randomizer search and the SHA-512 BUFF wrapper are specified above. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf) · [BUFF](https://eprint.iacr.org/2020/1525)
 
 ## 9. Test vectors
 

@@ -4,7 +4,7 @@
 //! test fails if they differ.
 use crate::hash::{fold_path, message_digest, Hashes, Position, Reader};
 use crate::params::{
-    FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    BUFF_BYTES, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
@@ -182,7 +182,8 @@ fn cases() -> Vec<Case> {
     };
 
     let mut wrong_inner = signer.sign(b"another message");
-    wrong_inner[SIGNATURE_BYTES - 48..].copy_from_slice(&signature[SIGNATURE_BYTES - 48..]);
+    wrong_inner[SIGNATURE_BYTES - BUFF_BYTES..]
+        .copy_from_slice(&signature[SIGNATURE_BYTES - BUFF_BYTES..]);
     invalid(
         "wrong-inner-message",
         "Correct binding trailer with an inner signature over a different digest.",
@@ -195,7 +196,7 @@ fn cases() -> Vec<Case> {
         "All inner fields present, with the binding omitted.",
         &public_key,
         &message,
-        &signature[..SIGNATURE_BYTES - 48],
+        &signature[..SIGNATURE_BYTES - BUFF_BYTES],
     );
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
@@ -454,7 +455,10 @@ fn json(cases: &[Case]) -> String {
             }
             fields.push((
                 "buff_digest",
-                format!("\"{}\"", hex(&case.signature[SIGNATURE_BYTES - 48..])),
+                format!(
+                    "\"{}\"",
+                    hex(&case.signature[SIGNATURE_BYTES - BUFF_BYTES..])
+                ),
             ));
             let (derived_sk_seed, derived_sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
             fields.extend([
@@ -620,7 +624,7 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_seeds());
     let public_key = signer.public_key();
-    // The 60-byte binding prefix puts 51/52 and 67/68 on SHA-384 padding and block edges.
+    // The 60-byte binding prefix puts 51/52 and 67/68 on SHA-512 padding and block edges.
     for length in [0, 1, 31, 32, 36, 47, 48, 49, 51, 52, 67, 68, 111, 112, 300] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
         let signature = signer.sign(&message);
@@ -668,8 +672,8 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Sha512::digest(PARAMETER_BLOCK)),
-        "6633aeae9bf857524b6fa4c9f93673e032141b362974e56620390aedc9e7f545\
-         a0ea9b3548dc5d2d638aaaac2f396e6b9bb2bc26d53098994f31b4e5ac48c560"
+        "3f2e5da79ac2e8ce643fd7bcecddb7643d6c2c0681b7ad5eab8b77a79f56aab4\
+         ebc556577e6df01e7acfac84ab23f4f31f7b9cb1f759f5c923262743db54f00d"
     );
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();

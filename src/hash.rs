@@ -3,7 +3,7 @@ use crate::params::{
     BUFF_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
     TOTAL_HEIGHT,
 };
-use sha2::{Digest, Sha256, Sha384, Sha512};
+use sha2::{Digest, Sha256, Sha512};
 
 pub(crate) type Node = [u8; N];
 pub(crate) type Address = [u8; 22];
@@ -136,7 +136,7 @@ pub(crate) fn binding_digest(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
 ) -> [u8; crate::params::BUFF_BYTES] {
-    Sha384::new()
+    Sha512::new()
         .chain_update(BUFF_LABEL)
         .chain_update(public_key)
         .chain_update(message)

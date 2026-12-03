@@ -6,7 +6,7 @@ use crate::{fors, wots};
 /// Returns whether `signature` is a valid signature of the exact `message` bytes under
 /// `public_key`.
 ///
-/// A public key is 40 bytes and a signature 7,860 bytes. Any other length is rejected.
+/// A public key is 40 bytes and a signature 7,876 bytes. Any other length is rejected.
 /// Verification never panics and its cost does not depend on the message length beyond
 /// hashing it once.
 #[must_use]

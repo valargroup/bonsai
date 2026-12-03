@@ -4,7 +4,7 @@
 
 Bonsai is an experimental post-quantum signature scheme for Zcash transparent outputs. Its technical identifier is `ZPQ-SHA2-160`. [Explore the construction and parameter choices](https://bonsai.valargroup.dev/#why).
 
-A public key is **40 bytes** and a signature is **7,860 bytes**, including a 48-byte SHA-384 binding between the public key and the message. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.
+A public key is **40 bytes** and a signature is **7,876 bytes**, including a 64-byte SHA-512 binding between the public key and the message. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.
 
 **Status: research.** There is no security proof for this parameter set and no outside review. The only keys in this repository are public test keys. Do not protect anything of value with it.
 
@@ -37,7 +37,7 @@ assert!(zpq_sha2_160::verify(&key.public_key(), b"message", &signature));
 | FORS | 18 trees of height 10, zero grinding bits |
 | Hypertree | 3 layers of heights 16, 8, 8 from the top |
 | One-time signatures | 53 chains of 7 steps, leading digest bit zero, digit sum 232, no checksum chains |
-| Signature binding | SHA-384 over a scheme label, public key and message |
+| Signature binding | SHA-512 over a scheme label, public key and message |
 | Modeled FORS lifetime at 160 classical bits | About 2^21.48 signatures for a regular key and 2^28.78 for a custody key |
 
 On a physical Nano S Plus, regular setup took 20.33 s and signing took 23.96 s at p90 (30 signatures). On four x86-64 vCPUs without SHA-NI, custody setup took 3.13 s at the median and signing took 142.66 ms at p90 (90 signatures). Both runs used the previous key derivation at commit 9458f21 and have not been repeated since the derivation changed. [Measurements and raw samples](docs/measurements.md)
