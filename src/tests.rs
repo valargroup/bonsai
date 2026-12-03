@@ -389,11 +389,11 @@ fn smallest_counters(
 /// the public seed, the message label, the binding, the message, then the counter.
 fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: u32) -> [u8; N] {
     let mut transcript = public_key[..N].to_vec();
-    transcript.extend(b"ZPQ-SHA2-160/FORS/v2");
+    transcript.extend(b"ZPQ-SHA2-160/FORS/v3");
     transcript.extend(binding_digest(public_key.try_into().unwrap(), message));
     transcript.extend(message);
     transcript.extend(counter.to_be_bytes());
-    assert_eq!(transcript.len(), 108 + message.len());
+    assert_eq!(transcript.len(), 92 + message.len());
     let mut mac = Hmac::<Sha512>::new_from_slice(sk_prf).unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -670,12 +670,9 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_seeds());
     let public_key = signer.public_key();
-    // Each length puts one SHA-512 input that holds the message on a padding or block edge: the
-    // binding (60 bytes before the message) at 51/52 and 67/68, the randomizer HMAC (232 bytes
-    // around it) at 3/4, 19/20 and 131/132, and the first digest stage (144 before it) at 95/96
-    // and 111/112.
+    // Exercise SHA-384/SHA-512 padding and block boundaries in all three message-dependent inputs.
     for length in [
-        0, 1, 3, 4, 19, 20, 31, 32, 36, 47, 48, 49, 51, 52, 67, 68, 95, 96, 111, 112, 131, 132, 300,
+        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 51, 52, 67, 68, 110, 111, 126, 127, 147, 148, 300,
     ] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
         let signature = signer.sign(&message);
@@ -723,8 +720,8 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Sha512::digest(PARAMETER_BLOCK)),
-        "83a9c0338b29739a5504231c2870abafc08015fdad14c6f4805aea2dd0670557\
-         850c5fa5a909c79b9696bed772e94e676294ac988abca2e5c8dfd582d9c0dcdc"
+        "6a8283f093c792baaba8867d0c0f0c849e478c1496081c6926d6f7a8c99f5eb4\
+         a8cdd757abf28f651259bb28570b4263acce19efb81c2af52d1f46a081eb6fb8"
     );
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
@@ -733,7 +730,7 @@ fn key_derivation_binds_the_published_parameter_block() {
         for (role, secret) in [(0, derived.0), (1, derived.1)] {
             // The HMAC key and message exactly as the specification lays them out.
             let key = [first, second].concat();
-            let mut message = b"ZPQ-SHA2-160/key/v2".to_vec();
+            let mut message = b"ZPQ-SHA2-160/key/v3".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Sha512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
@@ -820,23 +817,24 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
     }
 }
 
-/// The three SHA-512 inputs of the message hash, built byte for byte as the specification lays
+/// The three hash inputs of the message hash, built byte for byte as the specification lays
 /// them out. Each starts with a 20-byte label, the binding's differs from the other two, and the
-/// digest's input is always 128 bytes while the first stage's is at least 144.
+/// digest's input is always 128 bytes while the first stage's is at least 129.
 #[test]
 fn message_hashes_follow_the_specified_layout() {
     let public_key: [u8; PUBLIC_KEY_BYTES] = core::array::from_fn(|i| i as u8);
     let randomizer = [0xa5; N];
     for message in [&b""[..], b"short", &[0x77; 300]] {
-        let binding_input = [b"ZPQ-SHA2-160/BUFF/v2", &public_key[..], message].concat();
-        let binding: [u8; BUFF_BYTES] = Sha512::digest(&binding_input).into();
+        let binding_input = [b"ZPQ-SHA2-160/BUFF/v1", &public_key[..], message].concat();
+        let binding: [u8; BUFF_BYTES] = sha2::Sha384::digest(&binding_input).into();
         assert_eq!(binding, binding_digest(&public_key, message));
 
         let inner_input = [
-            b"ZPQ-SHA2-160/FORS/v2",
+            b"ZPQ-SHA2-160/FORS/v3",
             &randomizer[..],
             &public_key[..],
             &binding[..],
+            &[0],
             message,
         ]
         .concat();
@@ -847,7 +845,7 @@ fn message_hashes_follow_the_specified_layout() {
         );
 
         let digest_input = [
-            b"ZPQ-SHA2-160/FORS/v2",
+            b"ZPQ-SHA2-160/FORS/v3",
             &randomizer[..],
             &public_key[..N],
             &inner[..],
@@ -861,29 +859,12 @@ fn message_hashes_follow_the_specified_layout() {
         );
 
         assert_eq!(binding_input.len(), 60 + message.len());
-        assert_eq!(inner_input.len(), 144 + message.len());
+        assert_eq!(inner_input.len(), 129 + message.len());
         assert_eq!(digest_input.len(), 128);
         assert_eq!(&binding_input[..20], BUFF_LABEL);
         assert_eq!(&inner_input[..20], MESSAGE_LABEL);
         assert_eq!(&digest_input[..20], MESSAGE_LABEL);
         assert_ne!(BUFF_LABEL, MESSAGE_LABEL);
-    }
-}
-
-/// A signer may pick any randomizer, and the binding label is as long as a randomizer. When the
-/// first stage of the digest began with the randomizer, the randomizer set to the binding label
-/// and the message set to the message label followed by 64 bytes X gave the binding and the first
-/// stage over X the same input. With the label first, no randomizer can do that.
-#[test]
-fn a_chosen_randomizer_cannot_make_the_first_stage_repeat_the_binding() {
-    let public_key: [u8; PUBLIC_KEY_BYTES] = core::array::from_fn(|i| (3 * i) as u8);
-    let randomizer: [u8; N] = BUFF_LABEL.try_into().unwrap();
-    let tail = [0x5a; BUFF_BYTES];
-    let message = [MESSAGE_LABEL, &tail[..]].concat();
-    let binding = binding_digest(&public_key, &message);
-    for rest in [&b""[..], &message[..], &tail[..]] {
-        assert_ne!(binding, inner_hash(&randomizer, &public_key, &tail, rest));
-        assert_ne!(binding, message_hash(&randomizer, &public_key, &tail, rest));
     }
 }
 

@@ -17,7 +17,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v3"
-KEY_LABEL = b"ZPQ-SHA2-160/key/v2"
+KEY_LABEL = b"ZPQ-SHA2-160/key/v3"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -172,12 +172,13 @@ class Vectors(unittest.TestCase):
         self.assertNotEqual(message_hash(randomizer, pk, binding, b"pay 1 to A"),
                             message_hash(randomizer, pk, binding, b"pay 9 to B"))
 
-    def test_a_chosen_randomizer_cannot_repeat_the_binding_input(self):
-        """With the randomizer set to the binding label, the first digest stage over the message
-        label and 64 bytes once had the binding's input. The label now comes first."""
-        pk = bytes(range(0, 120, 3))
-        tail = bytes([0x5a]) * BUFF_BYTES
-        message = MESSAGE_LABEL + tail
-        first_stage = hashlib.sha512(MESSAGE_LABEL + BUFF_LABEL + pk + tail + message).digest()
-        self.assertNotEqual(binding_digest(pk, message), first_stage)
-        self.assertNotEqual(BUFF_LABEL + pk + message, MESSAGE_LABEL + BUFF_LABEL + pk + tail)
+    def test_binding_and_empty_message_digest_layout(self):
+        pk = bytes(range(40))
+        randomizer = bytes(range(20))
+        binding = hashlib.sha384(b"ZPQ-SHA2-160/BUFF/v1" + pk).digest()
+        self.assertEqual(binding_digest(pk, b""), binding)
+        label = b"ZPQ-SHA2-160/FORS/v3"
+        first = label + randomizer + pk + binding + bytes(1)
+        second = label + randomizer + pk[:20] + hashlib.sha512(first).digest() + bytes(4)
+        self.assertEqual((len(first), len(second)), (129, 128))
+        self.assertEqual(message_hash(randomizer, pk, binding, b""), hashlib.sha512(second).digest())

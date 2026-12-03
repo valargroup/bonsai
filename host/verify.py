@@ -4,17 +4,17 @@ import struct
 
 NODE_BYTES = 20
 HEIGHTS = (16, 8, 8)  # Top first.
-MESSAGE_LABEL = b"ZPQ-SHA2-160/FORS/v2"
+MESSAGE_LABEL = b"ZPQ-SHA2-160/FORS/v3"
 WOTS_LABEL = b"ZPQ-SHA2-160/WOTS/v1"
-BUFF_LABEL = b"ZPQ-SHA2-160/BUFF/v2"
+BUFF_LABEL = b"ZPQ-SHA2-160/BUFF/v1"
 WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.
 WOTS_DIGIT_SUM = 232    # Required sum of those digits, which replaces a checksum.
 WOTS_COUNTER_BYTES = 4
 WOTS_BYTES = WOTS_COUNTER_BYTES + WOTS_CHAINS * NODE_BYTES
-SIGNATURE_BYTES = 7876
+SIGNATURE_BYTES = 7860
 FORS_HEIGHT = 10
 FORS_TREES = 18
-BUFF_BYTES = 64
+BUFF_BYTES = 48
 
 def address(layer, tree, kind, first=0, second=0, third=0):
     return struct.pack(">BQBIII", layer, tree, kind, first, second, third)
@@ -38,12 +38,12 @@ def tree_hashes(seed_bytes):
 
 
 def binding_digest(public_key, message):
-    return hashlib.sha512(BUFF_LABEL + public_key + message).digest()
+    return hashlib.sha384(BUFF_LABEL + public_key + message).digest()
 
 
 def message_hash(randomizer, public_key, binding, message):
     """D, after the first stage I. Both start with the message label; only I takes the message."""
-    first_stage = hashlib.sha512(MESSAGE_LABEL + randomizer + public_key + binding + message).digest()
+    first_stage = hashlib.sha512(MESSAGE_LABEL + randomizer + public_key + binding + bytes(1) + message).digest()
     return hashlib.sha512(MESSAGE_LABEL + randomizer + public_key[:NODE_BYTES] + first_stage
                           + bytes(4)).digest()
 

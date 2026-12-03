@@ -32,17 +32,17 @@ const WOTS_STEPS: u32 = 7;
 const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
-const BUFF_BYTES: usize = 64;
+const BUFF_BYTES: usize = 48;
 /// Bytes of every message the fixture signs.
 const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
-const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v2";
+const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v3";
 const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
-const BUFF_LABEL: &[u8] = b"ZPQ-SHA2-160/BUFF/v2";
+const BUFF_LABEL: &[u8] = b"ZPQ-SHA2-160/BUFF/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v3";
 /// Label of the secret seed derivation. Its version changes with any change to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v2";
+const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v3";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -142,10 +142,10 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x40\
-    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v2\
+    \x00\x00\x00\x30\
+    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v3\
     \x00\x00\x00\x14ZPQ-SHA2-160/WOTS/v1\
-    \x00\x00\x00\x14ZPQ-SHA2-160/BUFF/v2\
+    \x00\x00\x00\x14ZPQ-SHA2-160/BUFF/v1\
     \x00\x00\x00\x1bZPQ-SHA2-160/pruned-node/v3";
 
 struct BlockWriter {
@@ -423,7 +423,7 @@ impl Key {
 
     /// Searches randomizers from counter zero for a position in the live subtree.
     pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
-        let buff = sha2::Sha512::new()
+        let buff = sha2::Sha384::new()
             .chain_update(BUFF_LABEL)
             .chain_update(self.public_key())
             .chain_update(message)

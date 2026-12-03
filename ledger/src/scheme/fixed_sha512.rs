@@ -65,15 +65,13 @@ fn padded(length: usize, prior: usize) -> Block {
 
 /// Bytes of the HMAC message before the message itself: public seed, label, binding.
 const HMAC_PREFIX: usize = N + MESSAGE_LABEL.len() + BUFF_BYTES;
-/// Message bytes that fit in the first block of the HMAC message.
-const HMAC_FIRST_MESSAGE: usize = 128 - HMAC_PREFIX;
-/// Bytes of the HMAC message in its second block: the rest of the message, then the counter.
-const HMAC_LAST: usize = MESSAGE_BYTES - HMAC_FIRST_MESSAGE + 4;
-const _: () = assert!(HMAC_PREFIX < 128 && HMAC_LAST + 17 <= 128);
+const COUNTER_OFFSET: usize = HMAC_PREFIX + MESSAGE_BYTES;
+const _: () = assert!(COUNTER_OFFSET + 4 == 128);
 
-/// The randomizer HMAC. Its message (public seed, label, binding, message, counter) spans two
-/// blocks after the key block. Only the second holds the counter, so the state after the first
-/// is computed once per signature and each candidate costs one inner and one outer compression.
+/// The fixture message and counter exactly fill one block after the HMAC key block.
+/// Its padding block has a constant schedule, including the length of the key block.
+static HMAC_PADDING_ROUNDS: [u64; 80] = padding_rounds(256);
+
 pub(super) struct HmacBlocks {
     inner: State,
     outer: State,
@@ -97,20 +95,22 @@ impl HmacBlocks {
         first.0[..N].copy_from_slice(key.pk_seed.as_ref());
         first.0[N..N + MESSAGE_LABEL.len()].copy_from_slice(MESSAGE_LABEL);
         first.0[N + MESSAGE_LABEL.len()..HMAC_PREFIX].copy_from_slice(binding);
-        first.0[HMAC_PREFIX..].copy_from_slice(&message[..HMAC_FIRST_MESSAGE]);
-        let mut counter = padded(HMAC_LAST, 256);
-        counter.0[..HMAC_LAST - 4].copy_from_slice(&message[HMAC_FIRST_MESSAGE..]);
+        first.0[HMAC_PREFIX..COUNTER_OFFSET].copy_from_slice(message);
         Self {
-            inner: compress(compress(initial(), &ipad), &first),
+            inner: compress(initial(), &ipad),
             outer: compress(initial(), &opad),
-            counter,
+            counter: first,
             digest: padded(64, 128),
         }
     }
 
     pub(super) fn candidate(&mut self, value: [u8; 4]) -> Node {
-        self.counter.0[HMAC_LAST - 4..HMAC_LAST].copy_from_slice(&value);
-        self.digest.0[..64].copy_from_slice(&compress(self.inner.clone(), &self.counter).0);
+        self.counter.0[COUNTER_OFFSET..].copy_from_slice(&value);
+        let inner = finish_block(
+            compress(self.inner.clone(), &self.counter),
+            &HMAC_PADDING_ROUNDS,
+        );
+        self.digest.0[..64].copy_from_slice(&inner.0);
         Array(
             compress(self.outer.clone(), &self.digest).0[..N]
                 .try_into()
@@ -119,17 +119,15 @@ impl HmacBlocks {
     }
 }
 
-/// Bytes of the first digest stage: label, randomizer, public key, binding, message.
-const FIRST_STAGE_BYTES: usize = MESSAGE_LABEL.len() + 3 * N + BUFF_BYTES + MESSAGE_BYTES;
-/// Binding bytes in the first block of the first digest stage.
-const FIRST_BLOCK_BUFF: usize = 128 - (MESSAGE_LABEL.len() + 3 * N);
+/// Bytes of the first digest stage: label, randomizer, public key, binding, separator, message.
+const FIRST_STAGE_BYTES: usize = MESSAGE_LABEL.len() + 3 * N + BUFF_BYTES + 1 + MESSAGE_BYTES;
 /// Bytes of the second digest stage: label, randomizer, public seed, first stage, four zeros.
 const SECOND_STAGE_BYTES: usize = MESSAGE_LABEL.len() + 2 * N + 64 + 4;
 const _: () = assert!(FIRST_STAGE_BYTES > 128 && FIRST_STAGE_BYTES - 128 + 17 <= 128);
 const _: () = assert!(SECOND_STAGE_BYTES == 128);
 
 /// The message digest. Both stages span two blocks, and only the first block of each holds the
-/// randomizer. The first stage's second block holds the end of the binding, the message and the
+/// randomizer. The first stage's second block holds the separator, the message and the
 /// padding, so its message schedule is computed once per signature. The second stage fills one
 /// block exactly, so its second block is padding alone and its schedule is a constant.
 pub(super) struct PublicBlocks {
@@ -149,11 +147,10 @@ impl PublicBlocks {
         first.0[..label].copy_from_slice(MESSAGE_LABEL);
         first.0[label + N..label + 2 * N].copy_from_slice(key.pk_seed.as_ref());
         first.0[label + 2 * N..label + 3 * N].copy_from_slice(&key.root);
-        first.0[label + 3 * N..].copy_from_slice(&binding[..FIRST_BLOCK_BUFF]);
-        let tail = BUFF_BYTES - FIRST_BLOCK_BUFF;
+        first.0[label + 3 * N..].copy_from_slice(binding);
         let mut last = padded(FIRST_STAGE_BYTES - 128, 128);
-        last.0[..tail].copy_from_slice(&binding[FIRST_BLOCK_BUFF..]);
-        last.0[tail..tail + MESSAGE_BYTES].copy_from_slice(message);
+        // Byte zero separates the two digest stages even for an empty message.
+        last.0[1..1 + MESSAGE_BYTES].copy_from_slice(message);
         let mut second = Aligned([0; 128]);
         second.0[..label].copy_from_slice(MESSAGE_LABEL);
         second.0[label + N..label + 2 * N].copy_from_slice(key.pk_seed.as_ref());
@@ -176,12 +173,16 @@ impl PublicBlocks {
 }
 
 /// The schedule of the block that pads an input of exactly one block.
-static PADDING_ROUNDS: [u64; 80] = schedule(&{
+static PADDING_ROUNDS: [u64; 80] = padding_rounds(128);
+
+const fn padding_rounds(input_bytes: u16) -> [u64; 80] {
     let mut block = [0; 128];
     block[0] = 0x80;
-    block[126] = 0x04; // 1,024 bits, big-endian in the last bytes.
-    block
-});
+    let bits = (input_bytes * 8).to_be_bytes();
+    block[126] = bits[0];
+    block[127] = bits[1];
+    schedule(&block)
+}
 
 /// The message schedule of one block with the round constants added, for [`finish_block`].
 const fn schedule(block: &[u8; 128]) -> [u64; 80] {

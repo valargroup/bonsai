@@ -134,12 +134,12 @@ pub(crate) struct MessageDigest {
     pub index: u32,
 }
 
-/// The binding B: SHA-512 over its own label, the public key and the message.
+/// The binding B: SHA-384 over its own label, the public key and the message.
 pub(crate) fn binding_digest(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
 ) -> [u8; BUFF_BYTES] {
-    Sha512::new()
+    sha2::Sha384::new()
         .chain_update(BUFF_LABEL)
         .chain_update(public_key)
         .chain_update(message)
@@ -148,8 +148,8 @@ pub(crate) fn binding_digest(
 }
 
 /// The first stage of the message digest: SHA-512 over the label, the randomizer, the public key,
-/// the binding and the message itself. The randomizer comes before the message, so two messages
-/// whose hash states collide partway through still give unrelated results under a new randomizer.
+/// the binding, a zero separator and the message. The separator keeps this input longer than the
+/// second stage even for an empty message.
 pub(crate) fn inner_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
@@ -161,6 +161,7 @@ pub(crate) fn inner_hash(
         .chain_update(randomizer)
         .chain_update(public_key)
         .chain_update(binding)
+        .chain_update([0])
         .chain_update(message)
         .finalize()
         .into()
