@@ -22,7 +22,17 @@ The signer computes the SHA-384 commitment to the public key and message, signs 
 - The tree hashes require pseudorandom secret derivation and second-preimage resistance across addressed targets. The raw 160-bit preimage exponent alone does not bound the complete construction.
 - The HMAC-derived randomizer is assumed unpredictable to a chosen-message adversary. Regular signing accepts one in 512 positions on average. Custody accepts its first position. Ordinary FORS grinding is zero in both modes.
 - Every valid one-time signature requires a zero leading digit-hash bit and digit sum 232 across the remaining 53 digits. Raising one digit requires lowering another, which requires a chain preimage. The digit hash shares an address type with a chain step, with distinct input lengths and prefixes. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
-- Quantum, multi-key and whole-scheme bounds remain open. The [existing Lean proof PR](https://github.com/valargroup/pq-transparent-hash-scheme/pull/5) concerns an earlier profile. The leading-bit rule, fixed sum and pruning at all three layers require analysis for this construction.
+- Quantum, multi-key and whole-scheme bounds remain open.
+
+## Machine-checked component bounds
+
+The [Lean statements](../formal/Statement.lean) bound the chance that one fresh, uniformly random digest uses only previously disclosed FORS secrets. The probability is below 2⁻¹⁶⁰ at up to 2²¹ regular signatures or 2²⁸ custody signatures in the independent-view experiment. Each signature chooses a live position uniformly and opens one uniform leaf in each of eighteen trees. A fresh regular candidate first has to select a live position, with probability 1/512. Conditional on a live position the signer samples from 2²³ positions. For custody both draws range over 2³² positions. These are averages over signing histories.
+
+The [first-accepted-position theorem](../formal/Zpq/SignerGrinding.lean) concerns the executable signer in a classical random-oracle game. It bounds the chance of returning a view in a given event by the independent first-passing probability plus the probability of encountering a previously queried outer SHA-512 input before the search stops. The fresh pass rate is 1/512 for regular keys and one for custody keys. Bounding replay across a signing lifetime remains open.
+
+The [encoding-match theorem](../formal/Zpq/WotsTargets.lean) bounds the extra winning probability from fresh adversary hash replies whose first 20 bytes match a prior signature’s encoding hash. The cost is at most 3·s·q / 2¹⁶⁰ for s signing requests and q adversary hash queries, in either mode. The three SHA algorithms have independent tables in this idealized game. The [fixed-sum lemma](../formal/Zpq/FixedSum.lean) uses both the zero leading bit and the digit sum to prove that two passing encodings comparable by forward chain steps must coincide. Merkle and chain path lemmas identify hash collisions when distinct inputs converge. Bounding the remaining adaptive forgery probability, including the role of derived siblings and message binding, is open.
+
+Run `scripts/check-proof --components` to build the proofs, audit their axiom dependencies and check the byte model against the committed vectors. The default invocation additionally requires a whole-scheme theorem for both modes.
 
 ## Signing devices
 
