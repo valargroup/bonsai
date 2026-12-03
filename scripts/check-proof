@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../formal"
+case "${1:-}" in
+  --components|'') ;;
+  *) echo 'usage: scripts/check-proof [--components]' >&2; exit 2 ;;
+esac
+if ! command -v lake >/dev/null; then
+  echo 'Install Lean with elan, then rerun. formal/lean-toolchain selects the version.' >&2
+  exit 1
+fi
+# Elan reads lean-toolchain in this directory. Check direct toolchain installations too.
+toolchain=$(cat lean-toolchain)
+expected=${toolchain##*:v}
+case "$(lean --version)" in
+  "Lean (version $expected,"*) ;;
+  *) echo "Expected Lean $expected" >&2; exit 1 ;;
+esac
+lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
+lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement vectors
+lake env lean -DwarningAsError=true Audit.lean
+lake exe vectors ../vectors
+echo 'Checked both FORS lifetimes, first-position search with replay, adaptive encoding hits, and path lemmas.'
+if [[ ${1:-} != --components ]]; then
+  # Type-check the exact game against the public proved bound, including at the
+  # lifetime budget. An empty source file cannot satisfy this gate.
+  if ! lake env lean -DwarningAsError=true --stdin <<'LEAN'
+import Statement
+import Zpq.Game
+example (mode : Zpq.Mode) : Zpq.Game.StronglyUnforgeable mode (Zpq.forgeryBound mode) :=
+  Zpq.stronglyUnforgeable mode
+example (q : Nat) (a : Zpq.Bytes → Zpq.Game.Strategy (2^21) q) :
+    Zpq.Game.probability (Zpq.Game.experiment .regular a) ≤ Zpq.forgeryBound .regular (2^21) q :=
+  Zpq.stronglyUnforgeable .regular (2^21) q a
+example (q : Nat) (a : Zpq.Bytes → Zpq.Game.Strategy (2^28) q) :
+    Zpq.Game.probability (Zpq.Game.experiment .custody a) ≤ Zpq.forgeryBound .custody (2^28) q :=
+  Zpq.stronglyUnforgeable .custody (2^28) q a
+/-- info: 'Zpq.stronglyUnforgeable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Zpq.stronglyUnforgeable
+LEAN
+  then
+    echo "Whole-scheme acceptance failed: the adaptive forgery bound did not check." >&2
+    exit 1
+  fi
+fi
