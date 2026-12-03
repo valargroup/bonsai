@@ -8,6 +8,7 @@ use crate::params::{
     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::{fors, verify, wots, KeyMode, SigningKey};
+use core::cell::Cell;
 use sha2::{Digest, Sha256};
 use std::{
     env, format, fs,
@@ -326,7 +327,84 @@ fn cases() -> Vec<Case> {
         &message,
         &signature,
     );
+
+    // Pass over the smallest qualifying counter in the bottom layer and take the next one.
+    let passed_over = Cell::new(false);
+    let second_counter = signer.sign_with(&message, |at, clear, sum| {
+        clear && sum == WOTS_DIGIT_SUM && (at != 0 || passed_over.replace(true))
+    });
+    cases.push(Case {
+        name: SECOND_COUNTER_CASE,
+        comment: "Valid, and verifiers must accept it. Same key and message as \
+                  32-byte-message, but the bottom layer uses the second qualifying counter \
+                  instead of the smallest. Signers must never produce this: together with \
+                  32-byte-message it deliberately releases a second digit set from one \
+                  one-time key of a public test key.",
+        valid: true,
+        public_key,
+        message,
+        signature: second_counter.to_vec(),
+        seeds: None,
+    });
     cases
+}
+
+/// The valid case whose bottom layer uses a counter other than the smallest.
+const SECOND_COUNTER_CASE: &str = "second-counter-in-layer-0";
+
+/// For each layer, whether the signature's counter is the smallest that gives a zero leading
+/// bit and the required digit sum for the node signed there.
+fn smallest_counters(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    signature: &[u8],
+) -> [bool; HEIGHTS.len()] {
+    let trace = trace(public_key, message, signature);
+    let hashes = Hashes::new(public_key[..N].try_into().unwrap());
+    let mut index = trace.hypertree_index;
+    core::array::from_fn(|layer| {
+        let key = Position::new(layer, index);
+        index = key.tree;
+        let signed = match layer {
+            0 => trace.fors_public_key,
+            _ => trace.layer_roots[layer - 1],
+        };
+        let qualifies = |counter: u32| {
+            let (clear, digits) = wots::digits(&hashes, key, &signed, &counter.to_be_bytes());
+            clear && wots::digit_sum(&digits) == WOTS_DIGIT_SUM
+        };
+        let counter = trace.counters[layer];
+        qualifies(counter) && !(0..counter).any(qualifies)
+    })
+}
+
+/// A custody key's signature at a position with bit 31 set. Setup runs once with the default
+/// number of workers and once on one thread, and both keys must sign identically.
+fn custody_case() -> Case {
+    let seeds = counting_seeds();
+    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]);
+    let public_key = custody.public_key();
+    let (message, signature) = (0u32..)
+        .find_map(|i| {
+            let message = fixture_message(i);
+            let signature = custody.sign(&message);
+            let info = trace(&public_key, &message, &signature);
+            (info.hypertree_index >= 1 << 31).then_some((message, signature))
+        })
+        .unwrap();
+    assert!(verify(&public_key, &message, &signature));
+    let serial = SigningKey::build(KeyMode::Custody, seeds[0], seeds[1], seeds[2], 1);
+    assert_eq!(serial.public_key(), public_key);
+    assert_eq!(serial.sign(&message), signature);
+    Case {
+        name: "custody-high-position",
+        comment: "Full top tree, position bit 31 set.",
+        valid: true,
+        public_key: public_key.to_vec(),
+        message,
+        signature: signature.to_vec(),
+        seeds: Some(seeds),
+    }
 }
 
 fn json(cases: &[Case]) -> String {
@@ -399,30 +477,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
     let mut cases = cases();
-    let seeds = counting_seeds();
-    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]);
-    let public_key = custody.public_key();
-    let (message, signature) = (0u32..)
-        .find_map(|i| {
-            let message = fixture_message(i);
-            let signature = custody.sign(&message);
-            let info = trace(&public_key, &message, &signature);
-            (info.hypertree_index >= 1 << 31).then_some((message, signature))
-        })
-        .unwrap();
-    assert!(verify(&public_key, &message, &signature));
-    let serial = SigningKey::build(KeyMode::Custody, seeds[0], seeds[1], seeds[2], 1);
-    assert_eq!(serial.public_key(), public_key);
-    assert_eq!(serial.sign(&message), signature);
-    cases.push(Case {
-        name: "custody-high-position",
-        comment: "Full top tree, position bit 31 set.",
-        valid: true,
-        public_key: public_key.to_vec(),
-        message,
-        signature: signature.to_vec(),
-        seeds: Some(seeds),
-    });
+    cases.push(custody_case());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
     files
 }
@@ -487,6 +542,58 @@ fn each_rule_case_breaks_only_its_rule() {
         assert_eq!(trace.digit_sums, [WOTS_DIGIT_SUM; HEIGHTS.len()]);
         assert_eq!(trace.leading_zero, core::array::from_fn(|at| at != layer));
     }
+
+    // The second-counter case differs from the honest signature of the same message only in
+    // the bottom layer's counter and chain values, so it releases a second digit set from the
+    // same one-time key for the same signed node.
+    let find = |name: &str| cases.iter().find(|case| case.name == name).unwrap();
+    let (bent, honest) = (find(SECOND_COUNTER_CASE), find("32-byte-message"));
+    assert!(bent.valid);
+    assert_eq!(
+        (&bent.public_key, &bent.message),
+        (&honest.public_key, &honest.message)
+    );
+    let public_key: &[u8; PUBLIC_KEY_BYTES] = bent.public_key.as_slice().try_into().unwrap();
+    assert_eq!(
+        smallest_counters(public_key, &bent.message, &bent.signature),
+        [false, true, true]
+    );
+    let (bent_trace, honest_trace) = (
+        trace(public_key, &bent.message, &bent.signature),
+        trace(public_key, &honest.message, &honest.signature),
+    );
+    assert!(bent_trace.counters[0] > honest_trace.counters[0]);
+    assert_eq!(bent_trace.counters[1..], honest_trace.counters[1..]);
+    assert_eq!(bent_trace.fors_public_key, honest_trace.fors_public_key);
+    assert_eq!(bent_trace.layer_roots, honest_trace.layer_roots);
+    let differing: Vec<usize> = (0..SIGNATURE_BYTES)
+        .filter(|&at| bent.signature[at] != honest.signature[at])
+        .collect();
+    let first_wots = N + FORS_TREES * FORS_PROOF_BYTES;
+    assert!(differing
+        .iter()
+        .all(|&at| (first_wots..first_wots + WOTS_BYTES).contains(&at)));
+}
+
+/// Every one-time key signs one fixed node, so it stays safe only if every signature through it
+/// uses the same counter. The honest signer must emit the smallest qualifying counter.
+#[test]
+fn honest_signers_use_the_smallest_counter_in_every_layer() {
+    let mut honest: Vec<Case> = cases()
+        .into_iter()
+        .filter(|case| case.seeds.is_some())
+        .collect();
+    honest.push(custody_case());
+    assert!(honest.len() >= 5);
+    for case in honest {
+        let public_key = case.public_key.as_slice().try_into().unwrap();
+        assert_eq!(
+            smallest_counters(public_key, &case.message, &case.signature),
+            [true; HEIGHTS.len()],
+            "{}",
+            case.name
+        );
+    }
 }
 
 #[test]
@@ -501,6 +608,11 @@ fn signs_and_verifies_messages_of_many_lengths() {
         assert!(
             signature == signer.sign(&message),
             "signing is deterministic"
+        );
+        assert_eq!(
+            smallest_counters(&public_key, &message, &signature),
+            [true; HEIGHTS.len()],
+            "length {length}"
         );
         let mut longer = message.clone();
         longer.push(0);

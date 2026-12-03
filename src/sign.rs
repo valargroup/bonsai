@@ -93,11 +93,23 @@ impl SigningKey {
     /// Signs the exact `message` bytes.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
-        self.sign_with(message, |_layer, clear, sum| clear && sum == WOTS_DIGIT_SUM)
+        self.sign_choosing(message, |_layer, clear, sum| clear && sum == WOTS_DIGIT_SUM)
     }
 
-    /// Tests can select a counter with the wrong digit sum in exactly one layer.
+    /// Signs with another rule for accepting a one-time counter, so tests can build signatures
+    /// that break or bend that rule in one layer. Only test builds have it: an honest signer
+    /// always takes the smallest qualifying counter.
+    #[cfg(test)]
     pub(crate) fn sign_with(
+        &self,
+        message: &[u8],
+        sum_ok: impl Fn(usize, bool, u32) -> bool,
+    ) -> [u8; SIGNATURE_BYTES] {
+        self.sign_choosing(message, sum_ok)
+    }
+
+    /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts.
+    fn sign_choosing(
         &self,
         message: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
@@ -193,7 +205,9 @@ impl SigningKey {
     }
 
     /// Appends the one-time signature of `message` under the key at `key`, trying counters
-    /// from zero until the digit sum satisfies `sum_ok`.
+    /// from zero until the digit sum satisfies `sum_ok`. The search runs in order on one
+    /// thread, so the honest signer always emits the smallest qualifying counter. A one-time
+    /// key that released a second set of digits would be close to forgeable.
     fn wots_sign(
         &self,
         key: Position,
