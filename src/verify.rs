@@ -8,7 +8,7 @@ use crate::{fors, wots};
 ///
 /// A public key is 40 bytes and a signature 7,876 bytes. Any other length is rejected.
 /// Verification never panics and its cost does not depend on the message length beyond
-/// hashing it once.
+/// hashing it twice, once for the binding and once in the message digest.
 #[must_use]
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     match (public_key.try_into(), signature.try_into()) {
@@ -31,7 +31,7 @@ fn verify_sized(
     }
     let mut signature = Reader(inner);
 
-    let digest = message_digest(&signature.node(), public_key, &binding);
+    let digest = message_digest(&signature.node(), public_key, &binding, message);
     if digest.grind != 0 {
         return false;
     }

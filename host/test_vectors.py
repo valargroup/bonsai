@@ -7,7 +7,7 @@ from pathlib import Path
 
 from verify import (BUFF_BYTES, BUFF_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
                     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
-                    binding_digest, verify, wots_digits)
+                    binding_digest, message_digest, message_hash, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -18,6 +18,7 @@ WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v3"
 KEY_LABEL = b"ZPQ-SHA2-160/key/v2"
+PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
 def parameter_block():
@@ -116,7 +117,7 @@ class Vectors(unittest.TestCase):
             prf = derive_secret(first, second, 0, 1)
             expected = []
             position = case["hypertree_index"]
-            self.assertEqual(position & 0xfe008080, 0)
+            self.assertEqual(position & PRUNED_POSITION_BITS, 0)
             signature = bytes.fromhex(case["signature"])
             offset = NODE_BYTES * (1 + FORS_TREES * (1 + FORS_HEIGHT))
             for layer, (live, full) in enumerate(zip(reversed(LIVE_HEIGHTS), reversed(HEIGHTS))):
@@ -131,3 +132,52 @@ class Vectors(unittest.TestCase):
                     expected.append(sibling.hex())
                 offset += full * NODE_BYTES
             self.assertEqual(expected, case["omitted_siblings"])
+
+    def test_randomizers_follow_the_specification(self):
+        """Each honest randomizer is the HMAC of its recorded counter, and that counter is the first
+        one whose position the key can sign: zero for custody, the first live position otherwise."""
+        cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
+        honest = [case for case in cases if "randomizer_counter" in case]
+        self.assertEqual({case["mode"] for case in honest}, {"regular", "custody"})
+        for case in honest:
+            pk, message, signature, first, second = (bytes.fromhex(case[k]) for k in (
+                "public_key", "message", "signature", "sk_seed", "sk_prf"))
+            mode = {"regular": 0, "custody": 1}[case["mode"]]
+            prf = derive_secret(first, second, mode, 1)
+            binding = binding_digest(pk, message)
+
+            def randomizer(counter):
+                transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + binding + message + counter.to_bytes(4, "big")
+                return hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
+
+            def position(counter):
+                return message_digest(randomizer(counter), pk, binding, message) & 0xFFFFFFFF
+
+            counter = case["randomizer_counter"]
+            with self.subTest(case=case["name"]):
+                self.assertEqual(randomizer(counter), signature[:NODE_BYTES])
+                self.assertEqual(position(counter), case["hypertree_index"])
+                if mode == 1:
+                    self.assertEqual(counter, 0)
+                else:
+                    self.assertEqual(position(counter) & PRUNED_POSITION_BITS, 0)
+                    self.assertTrue(all(position(c) & PRUNED_POSITION_BITS for c in range(counter)))
+
+    def test_messages_sharing_a_binding_get_different_digests(self):
+        """The message enters the digest itself, so a binding collision would not give two messages
+        one digest. The shared binding here is a stand-in; no collision is searched for."""
+        pk = bytes(range(40))
+        binding = bytes([0x42]) * BUFF_BYTES
+        randomizer = bytes([3]) * NODE_BYTES
+        self.assertNotEqual(message_hash(randomizer, pk, binding, b"pay 1 to A"),
+                            message_hash(randomizer, pk, binding, b"pay 9 to B"))
+
+    def test_a_chosen_randomizer_cannot_repeat_the_binding_input(self):
+        """With the randomizer set to the binding label, the first digest stage over the message
+        label and 64 bytes once had the binding's input. The label now comes first."""
+        pk = bytes(range(0, 120, 3))
+        tail = bytes([0x5a]) * BUFF_BYTES
+        message = MESSAGE_LABEL + tail
+        first_stage = hashlib.sha512(MESSAGE_LABEL + BUFF_LABEL + pk + tail + message).digest()
+        self.assertNotEqual(binding_digest(pk, message), first_stage)
+        self.assertNotEqual(BUFF_LABEL + pk + message, MESSAGE_LABEL + BUFF_LABEL + pk + tail)

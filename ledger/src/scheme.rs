@@ -33,8 +33,10 @@ const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 const BUFF_BYTES: usize = 64;
+/// Bytes of every message the fixture signs.
+const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
-const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
+const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v2";
 const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 const BUFF_LABEL: &[u8] = b"ZPQ-SHA2-160/BUFF/v2";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v3";
@@ -141,7 +143,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
     \x00\x00\x00\x40\
-    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v1\
+    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v2\
     \x00\x00\x00\x14ZPQ-SHA2-160/WOTS/v1\
     \x00\x00\x00\x14ZPQ-SHA2-160/BUFF/v2\
     \x00\x00\x00\x1bZPQ-SHA2-160/pruned-node/v3";
@@ -420,15 +422,15 @@ impl Key {
     }
 
     /// Searches randomizers from counter zero for a position in the live subtree.
-    pub fn start(&self, message: &[u8; 36]) -> Option<Stream> {
+    pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
         let buff = sha2::Sha512::new()
             .chain_update(BUFF_LABEL)
             .chain_update(self.public_key())
             .chain_update(message)
             .finalize()
             .into();
-        let mut hmac = fixed_sha512::HmacBlocks::new(self, &buff);
-        let mut hash = fixed_sha512::PublicBlocks::new(self, &buff);
+        let mut hmac = fixed_sha512::HmacBlocks::new(self, &buff, message);
+        let mut hash = fixed_sha512::PublicBlocks::new(self, &buff, message);
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
         for counter in 0..=u32::MAX {
             let randomizer = hmac.candidate(counter.to_be_bytes());

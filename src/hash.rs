@@ -1,14 +1,16 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use crate::params::{
-    BUFF_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
-    TOTAL_HEIGHT,
+    BUFF_BYTES, BUFF_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N,
+    PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use sha2::{Digest, Sha256, Sha512};
 
 pub(crate) type Node = [u8; N];
 pub(crate) type Address = [u8; 22];
 
-/// What a hash call computes. Stored in the address so no two roles share an input.
+/// What a hash call computes, stored in the address. Every tree hash and chain step has its own
+/// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
+/// it is kept apart from chain steps by its label prefix and its input length, not its address.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     WotsChain = 0,
@@ -132,10 +134,11 @@ pub(crate) struct MessageDigest {
     pub index: u32,
 }
 
+/// The binding B: SHA-512 over its own label, the public key and the message.
 pub(crate) fn binding_digest(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
-) -> [u8; crate::params::BUFF_BYTES] {
+) -> [u8; BUFF_BYTES] {
     Sha512::new()
         .chain_update(BUFF_LABEL)
         .chain_update(public_key)
@@ -144,23 +147,51 @@ pub(crate) fn binding_digest(
         .into()
 }
 
+/// The first stage of the message digest: SHA-512 over the label, the randomizer, the public key,
+/// the binding and the message itself. The randomizer comes before the message, so two messages
+/// whose hash states collide partway through still give unrelated results under a new randomizer.
+pub(crate) fn inner_hash(
+    randomizer: &Node,
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    binding: &[u8; BUFF_BYTES],
+    message: &[u8],
+) -> [u8; 64] {
+    Sha512::new()
+        .chain_update(MESSAGE_LABEL)
+        .chain_update(randomizer)
+        .chain_update(public_key)
+        .chain_update(binding)
+        .chain_update(message)
+        .finalize()
+        .into()
+}
+
+/// The message digest D: SHA-512 over the label, the randomizer, the public seed, the first
+/// stage and four zero bytes. Its input is always 128 bytes; every first-stage input is longer.
+pub(crate) fn message_hash(
+    randomizer: &Node,
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    binding: &[u8; BUFF_BYTES],
+    message: &[u8],
+) -> [u8; 64] {
+    Sha512::new()
+        .chain_update(MESSAGE_LABEL)
+        .chain_update(randomizer)
+        .chain_update(&public_key[..N])
+        .chain_update(inner_hash(randomizer, public_key, binding, message))
+        .chain_update([0; 4])
+        .finalize()
+        .into()
+}
+
+/// Reads the FORS leaves and the hypertree position from the message digest.
 pub(crate) fn message_digest(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
+    binding: &[u8; BUFF_BYTES],
     message: &[u8],
 ) -> MessageDigest {
-    let inner = Sha512::new()
-        .chain_update(randomizer)
-        .chain_update(public_key)
-        .chain_update(MESSAGE_LABEL)
-        .chain_update(message)
-        .finalize();
-    let digest = Sha512::new()
-        .chain_update(randomizer)
-        .chain_update(&public_key[..N])
-        .chain_update(inner)
-        .chain_update([0; 4])
-        .finalize();
+    let digest = message_hash(randomizer, public_key, binding, message);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
         fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),

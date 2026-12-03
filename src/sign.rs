@@ -7,9 +7,9 @@ use crate::hash::{
     binding_digest, message_digest, Address, Hashes, Kind, MessageDigest, Node, Position,
 };
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    BUFF_BYTES, FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
+    PARAMETER_BLOCK, PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
+    WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 use crate::{fors, wots};
 use alloc::{vec, vec::Vec};
@@ -138,7 +138,7 @@ impl SigningKey {
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
         let binding = binding_digest(&self.public_key, message);
-        let (randomizer, digest) = self.randomizer(&binding);
+        let (randomizer, digest) = self.randomizer(&binding, message);
         let mut out = Vec::with_capacity(SIGNATURE_BYTES);
         out.extend(randomizer);
 
@@ -167,18 +167,26 @@ impl SigningKey {
         out.try_into().expect("the fields add up to a signature")
     }
 
-    /// Tries counters from zero until the position belongs to the prepared top tree.
-    fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest) {
+    /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
+    /// takes the message itself as well as its binding, so the randomizer depends on the message
+    /// through the secret key even when two messages share a binding. The counter comes last, so
+    /// the HMAC state after the message is computed once and each trial appends four bytes.
+    pub(crate) fn randomizer(
+        &self,
+        binding: &[u8; BUFF_BYTES],
+        message: &[u8],
+    ) -> (Node, MessageDigest) {
         let mut mac =
             Hmac::<Sha512>::new_from_slice(&self.sk_prf).expect("HMAC takes a key of any length");
         mac.update(&self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
+        mac.update(binding);
         mac.update(message);
         for counter in 0..=u32::MAX {
             let tag = mac.clone().chain_update(counter.to_be_bytes()).finalize();
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag.into_bytes()[..N]);
-            let digest = message_digest(&randomizer, &self.public_key, message);
+            let digest = message_digest(&randomizer, &self.public_key, binding, message);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {

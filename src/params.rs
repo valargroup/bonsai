@@ -63,8 +63,9 @@ pub const PUBLIC_KEY_BYTES: usize = 2 * N;
 pub const SIGNATURE_BYTES: usize =
     N + FORS_TREES * FORS_PROOF_BYTES + HEIGHTS.len() * WOTS_BYTES + TOTAL_HEIGHT * N + BUFF_BYTES;
 
-/// Label hashed with every message. It separates this scheme from any other use of the key.
-pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
+/// Label of the message hash. It opens both stages of the message digest and follows the public
+/// seed in the randomizer derivation, so it keeps them apart from the binding and every other hash.
+pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v2";
 /// Label hashed when deriving one-time-signature digits.
 pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 /// Label of the SHA-512 key and message binding.
@@ -160,7 +161,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
     \x00\x00\x00\x40\
-    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v1\
+    \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v2\
     \x00\x00\x00\x14ZPQ-SHA2-160/WOTS/v1\
     \x00\x00\x00\x14ZPQ-SHA2-160/BUFF/v2\
     \x00\x00\x00\x1bZPQ-SHA2-160/pruned-node/v3";

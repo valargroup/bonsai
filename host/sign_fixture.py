@@ -82,7 +82,8 @@ def sign(app, pk, top, cache, number):
     for offset in range(0, len(path), 240):
         app.send(0x26, p1=int(offset + 240 < len(path)), data=path[offset:offset + 240])
     drain(20)
-    index = message_digest(bytes(signature), pk, binding_digest(pk, message)) & ((1 << sum(HEIGHTS)) - 1)
+    binding = binding_digest(pk, message)
+    index = message_digest(bytes(signature), pk, binding, message) & ((1 << sum(HEIGHTS)) - 1)
     if selected != index >> sum(HEIGHTS[1:]):
         raise ValueError("selected leaf differs from message digest")
     drain(FORS_END)

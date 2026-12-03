@@ -9,7 +9,7 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-The application measured on a device had hash `a3746593ab5810418d4bed620473bd83a0674d3f58a11fe2ce68333d7e6195fe`. It was built at commit 9458f21 with the previous key derivation and a 48-byte SHA-384 binding, so it signs with different keys and produces 7,860-byte signatures that the current verifier rejects. A fresh build of the current tree in the pinned image gave `c722153dd5c7aa7789169ed003756262de80e023a31632201766c15d8a6c93a6`. That build has run in Speculos but not on a device.
+The application measured on a device had hash `a3746593ab5810418d4bed620473bd83a0674d3f58a11fe2ce68333d7e6195fe`. It was built at commit 9458f21 with the previous key derivation and a 48-byte SHA-384 binding, so it signs with different keys and produces 7,860-byte signatures that the current verifier rejects. A fresh build of the current tree in the pinned image gave `5b44959ce2ec025af633eae7713132644968d8146619837dbc1f3d18a62f252e`. That build has run in Speculos, where it reproduced all ten fixture signatures, but not on a device.
 
 The script builds the locked Rust crate with the pinned Ledger image and SDK. It fetches two assembly sources by revision, checks their SHA-256 digests, and checks the transformed SHA-512 input before compiling. Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`. Keep linked images local until the permissions described in [credits](credits.md) are settled.
 

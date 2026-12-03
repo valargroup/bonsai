@@ -4,7 +4,7 @@ import struct
 
 NODE_BYTES = 20
 HEIGHTS = (16, 8, 8)  # Top first.
-MESSAGE_LABEL = b"ZPQ-SHA2-160/FORS/v1"
+MESSAGE_LABEL = b"ZPQ-SHA2-160/FORS/v2"
 WOTS_LABEL = b"ZPQ-SHA2-160/WOTS/v1"
 BUFF_LABEL = b"ZPQ-SHA2-160/BUFF/v2"
 WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.
@@ -41,10 +41,17 @@ def binding_digest(public_key, message):
     return hashlib.sha512(BUFF_LABEL + public_key + message).digest()
 
 
-def message_digest(randomizer, public_key, message):
-    inner = hashlib.sha512(randomizer + public_key + MESSAGE_LABEL + message).digest()
-    block = hashlib.sha512(randomizer + public_key[:NODE_BYTES] + inner + bytes(4)).digest()
-    return int.from_bytes(block, "big") >> (512 - (FORS_HEIGHT * FORS_TREES + sum(HEIGHTS)))
+def message_hash(randomizer, public_key, binding, message):
+    """D, after the first stage I. Both start with the message label; only I takes the message."""
+    first_stage = hashlib.sha512(MESSAGE_LABEL + randomizer + public_key + binding + message).digest()
+    return hashlib.sha512(MESSAGE_LABEL + randomizer + public_key[:NODE_BYTES] + first_stage
+                          + bytes(4)).digest()
+
+
+def message_digest(randomizer, public_key, binding, message):
+    """The FORS indices and the position, as the leading bits of D."""
+    digest = message_hash(randomizer, public_key, binding, message)
+    return int.from_bytes(digest, "big") >> (512 - (FORS_HEIGHT * FORS_TREES + sum(HEIGHTS)))
 
 
 def chain(hash256, layer, tree, leaf, chain_index, value, start, end):
@@ -71,7 +78,7 @@ def verify(public_key, message, signature):
     binding = binding_digest(public_key, message)
     if signature[-BUFF_BYTES:] != binding:
         return False
-    digest = message_digest(signature[:NODE_BYTES], public_key, binding)
+    digest = message_digest(signature[:NODE_BYTES], public_key, binding, message)
     heights = HEIGHTS
     height = sum(heights)
     fors_height = FORS_HEIGHT
