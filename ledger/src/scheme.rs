@@ -291,22 +291,36 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// The key label, regular mode (0), the secret role (0 for tree secrets, 1 for randomizers),
-/// then the SHA-512 hash of the parameter block.
-fn regular_seed(input: &[u8; N], role: u8) -> Node {
-    let mut h = Hmac::<Sha512>::new_from_slice(input).unwrap();
-    h.update(KEY_LABEL);
-    h.update(&[0, role]);
-    h.update(&Sha512::digest(PARAMETER_BLOCK));
-    Array(h.finalize().into_bytes()[..N].try_into().unwrap())
+/// SK.seed and SK.prf of a regular key. The HMAC key is both secret inputs, first then second,
+/// so changing either changes both secrets. The message is the key label, regular mode (0),
+/// the secret role (0 for tree secrets, 1 for randomizers), then the SHA-512 hash of the
+/// parameter block.
+fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
+    let mut key = [0; 2 * N];
+    key[..N].copy_from_slice(first);
+    key[N..].copy_from_slice(second);
+    let parameters = Sha512::digest(PARAMETER_BLOCK);
+    let derive = |role: u8| {
+        let mut h = Hmac::<Sha512>::new_from_slice(&key).unwrap();
+        h.update(KEY_LABEL);
+        h.update(&[0, role]);
+        h.update(&parameters);
+        Array(h.finalize().into_bytes()[..N].try_into().unwrap())
+    };
+    let seeds = (derive(0), derive(1));
+    // Best effort: the firmware does not otherwise wipe key material.
+    key.fill(0);
+    core::hint::black_box(&key);
+    seeds
 }
 
 impl KeySetup {
     pub fn new(sk_seed: [u8; N], sk_prf: [u8; N], pk_seed: [u8; N]) -> Self {
+        let (sk_seed, sk_prf) = regular_seeds(&sk_seed, &sk_prf);
         Self {
             key: Key {
-                sk_seed: regular_seed(&sk_seed, 0),
-                sk_prf: regular_seed(&sk_prf, 1),
+                sk_seed,
+                sk_prf,
                 pk_seed: Array(pk_seed),
                 root: Node::default(),
                 hash: TreeHash::new(&pk_seed),

@@ -56,11 +56,11 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 
 ## 4. Key generation
 
-Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The third input is the public seed S. For the first input with role byte 0, and the second with role byte 1, compute
+Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The first two inputs are secret, and the third is the public seed S. For role byte 0 and role byte 1, compute
 
-first20(HMAC-SHA-512(key = input, message = ASCII `ZPQ-SHA2-160/key/v2` || mode byte || role byte || SHA-512(P)))
+first20(HMAC-SHA-512(key = first input || second input, message = ASCII `ZPQ-SHA2-160/key/v2` || mode byte || role byte || SHA-512(P)))
 
-where P is the parameter block below. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. The resulting keys are SK.seed and SK.prf respectively. The mode must be retained for recovery.
+where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
 P is 171 bytes. Every integer is be32, and every label is be32 of its length followed by its bytes. Heights are listed bottom layer first.
 
@@ -97,7 +97,7 @@ P lists everything that decides which node a one-time key signs and which digits
 3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of HMAC-SHA-512 keyed by SK.prf over (S || ASCII `ZPQ-SHA2-160/pruned-node/v3` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using T at (0, h+1, 0). The height-16 result is PK.root.
 4. The public key is S || PK.root.
 
-The first two inputs belong together. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. A first input used with two different second inputs, under the same public seed and mode, would make those one-time keys sign two different roots. A signer MUST NOT combine one first input with more than one second input.
+Both secret inputs enter both SK.seed and SK.prf. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each secret came from one input alone, reusing a first input with another second input would make those one-time keys sign two different roots. Here a change to either input gives unrelated SK.seed and SK.prf, so it makes a different key instead.
 
 ## 5. Signing
 

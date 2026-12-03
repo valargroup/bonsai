@@ -30,16 +30,27 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) or SK.prf (role 1) from an input seed. The HMAC message is the key
-/// label, the mode and role bytes, then the SHA-512 hash of the parameter block, so a change to
-/// any parameter or label gives unrelated secrets.
-pub(crate) fn derive_secret(mut input: Node, mode: KeyMode, role: u8) -> Node {
-    let mut mac = Hmac::<Sha512>::new_from_slice(&input).unwrap();
-    input.zeroize();
-    mac.update(KEY_LABEL);
-    mac.update(&[mode as u8, role]);
-    mac.update(&Sha512::digest(PARAMETER_BLOCK));
-    mac.finalize().into_bytes()[..N].try_into().unwrap()
+/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
+/// first input followed by the second, so changing either input changes both secrets. The HMAC
+/// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
+/// block, so a change to any parameter or label also gives unrelated secrets.
+pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
+    let mut key = [0; 2 * N];
+    key[..N].copy_from_slice(&first);
+    key[N..].copy_from_slice(&second);
+    first.zeroize();
+    second.zeroize();
+    let parameters = Sha512::digest(PARAMETER_BLOCK);
+    let derive = |role: u8| -> Node {
+        let mut mac = Hmac::<Sha512>::new_from_slice(&key).unwrap();
+        mac.update(KEY_LABEL);
+        mac.update(&[mode as u8, role]);
+        mac.update(&parameters);
+        mac.finalize().into_bytes()[..N].try_into().unwrap()
+    };
+    let secrets = (derive(0), derive(1));
+    key.zeroize();
+    secrets
 }
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
@@ -53,8 +64,8 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Derives the key from its three seeds. `sk_seed` generates every secret value,
-    /// `sk_prf` generates randomizers, and `pk_seed` is public.
+    /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
+    /// derive every secret value and randomizer. `pk_seed` is public.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
@@ -74,10 +85,11 @@ impl SigningKey {
         pk_seed: Node,
         workers: usize,
     ) -> Self {
+        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
         let mut key = Self {
             mode,
-            sk_seed: derive_secret(sk_seed, mode, 0),
-            sk_prf: derive_secret(sk_prf, mode, 1),
+            sk_seed,
+            sk_prf,
             public_key: [0; PUBLIC_KEY_BYTES],
             hashes: Hashes::new(&pk_seed),
             top: Vec::new(),
@@ -99,6 +111,12 @@ impl SigningKey {
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         self.sign_choosing(message, |_layer, clear, sum| clear && sum == WOTS_DIGIT_SUM)
+    }
+
+    /// Every level of the prepared top tree, leaves first.
+    #[cfg(test)]
+    pub(crate) fn top_levels(&self) -> &[Vec<Node>] {
+        &self.top
     }
 
     /// Signs with another rule for accepting a one-time counter, so tests can build signatures

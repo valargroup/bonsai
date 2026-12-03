@@ -7,12 +7,13 @@ use crate::params::{
     FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
-use crate::sign::derive_secret;
+use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, KeyMode, SigningKey};
 use core::cell::Cell;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256, Sha512};
 use std::{
+    collections::BTreeSet,
     env, format, fs,
     path::PathBuf,
     string::{String, ToString},
@@ -455,18 +456,13 @@ fn json(cases: &[Case]) -> String {
                 "buff_digest",
                 format!("\"{}\"", hex(&case.signature[SIGNATURE_BYTES - 48..])),
             ));
+            let (derived_sk_seed, derived_sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
             fields.extend([
                 ("sk_seed", format!("\"{}\"", hex(&sk_seed))),
                 ("sk_prf", format!("\"{}\"", hex(&sk_prf))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
-                (
-                    "derived_sk_seed",
-                    format!("\"{}\"", hex(&derive_secret(sk_seed, mode, 0))),
-                ),
-                (
-                    "derived_sk_prf",
-                    format!("\"{}\"", hex(&derive_secret(sk_prf, mode, 1))),
-                ),
+                ("derived_sk_seed", format!("\"{}\"", hex(&derived_sk_seed))),
+                ("derived_sk_prf", format!("\"{}\"", hex(&derived_sk_prf))),
                 ("fors_leaves", format!("{:?}", trace.fors_leaves)),
                 ("hypertree_index", trace.hypertree_index.to_string()),
                 (
@@ -675,18 +671,19 @@ fn key_derivation_binds_the_published_parameter_block() {
         "6633aeae9bf857524b6fa4c9f93673e032141b362974e56620390aedc9e7f545\
          a0ea9b3548dc5d2d638aaaac2f396e6b9bb2bc26d53098994f31b4e5ac48c560"
     );
-    let input = [9; N];
+    let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        for role in [0, 1] {
-            // The HMAC message exactly as the specification lays it out.
+        let derived = derive_secrets(first, second, mode);
+        for (role, secret) in [(0, derived.0), (1, derived.1)] {
+            // The HMAC key and message exactly as the specification lays them out.
+            let key = [first, second].concat();
             let mut message = b"ZPQ-SHA2-160/key/v2".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Sha512::digest(PARAMETER_BLOCK));
-            assert_eq!(message.len(), 85);
-            let mut mac = Hmac::<Sha512>::new_from_slice(&input).unwrap();
+            assert_eq!((key.len(), message.len()), (40, 85));
+            let mut mac = Hmac::<Sha512>::new_from_slice(&key).unwrap();
             mac.update(&message);
-            let secret = derive_secret(input, mode, role);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
             secrets.push(secret);
         }
@@ -694,4 +691,43 @@ fn key_derivation_binds_the_published_parameter_block() {
     secrets.sort();
     secrets.dedup();
     assert_eq!(secrets.len(), 4, "every mode and role gives its own secret");
+}
+
+/// In a regular key every one-time secret comes from SK.seed, but the derived siblings, and so
+/// the roots that the upper one-time keys sign, come from SK.prf. If each secret came from only
+/// one input, reusing a first input with another second input would make the same one-time keys
+/// sign different roots. Both inputs enter both secrets, so changing either one changes them all.
+#[test]
+fn changing_either_secret_input_changes_every_one_time_key() {
+    let [first, second, public] = counting_seeds();
+    let other = [0x55; N];
+    let regular = |first, second| SigningKey::from_seeds(KeyMode::Regular, first, second, public);
+    let base = regular(first, second);
+    let base_leaves: BTreeSet<_> = base.top_levels()[0].iter().collect();
+    assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);
+
+    // Same first input and public seed, another second input.
+    let (sk_seed, _) = derive_secrets(first, second, KeyMode::Regular);
+    let (other_sk_seed, _) = derive_secrets(first, other, KeyMode::Regular);
+    assert_ne!(sk_seed, other_sk_seed);
+    let new_second = regular(first, other);
+    assert!(new_second.top_levels()[0]
+        .iter()
+        .all(|leaf| !base_leaves.contains(leaf)));
+
+    // Same second input and public seed, another first input.
+    let (_, sk_prf) = derive_secrets(first, second, KeyMode::Regular);
+    let (_, other_sk_prf) = derive_secrets(other, second, KeyMode::Regular);
+    assert_ne!(sk_prf, other_sk_prf);
+    let new_first = regular(other, second);
+    for height in LIVE_HEIGHTS[HEIGHTS.len() - 1]..HEIGHTS[HEIGHTS.len() - 1] {
+        assert_ne!(
+            new_first.top_levels()[height][1],
+            base.top_levels()[height][1],
+            "derived sibling at height {height}"
+        );
+    }
+    assert!(new_first.top_levels()[0]
+        .iter()
+        .all(|leaf| !base_leaves.contains(leaf)));
 }

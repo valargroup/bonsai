@@ -35,10 +35,10 @@ def parameter_block():
                        for label in (MESSAGE_LABEL, WOTS_LABEL, BUFF_LABEL, PRUNED_NODE_LABEL)))
 
 
-def derive_secret(input_seed, mode, role):
-    """SK.seed (role 0) or SK.prf (role 1) from an input seed. Regular mode is 0, custody 1."""
+def derive_secret(first, second, mode, role):
+    """SK.seed (role 0) or SK.prf (role 1) from both secret inputs. Regular mode is 0, custody 1."""
     message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
-    return hmac.digest(input_seed, message, "sha512")[:NODE_BYTES]
+    return hmac.digest(first + second, message, "sha512")[:NODE_BYTES]
 
 
 class Vectors(unittest.TestCase):
@@ -101,18 +101,19 @@ class Vectors(unittest.TestCase):
         for case in derived:
             mode = {"regular": 0, "custody": 1}[case["mode"]]
             with self.subTest(case=case["name"]):
-                for role, (raw, expected) in enumerate((("sk_seed", "derived_sk_seed"),
-                                                        ("sk_prf", "derived_sk_prf"))):
-                    self.assertEqual(derive_secret(bytes.fromhex(case[raw]), mode, role).hex(), case[expected])
+                first, second = (bytes.fromhex(case[k]) for k in ("sk_seed", "sk_prf"))
+                for role, expected in enumerate(("derived_sk_seed", "derived_sk_prf")):
+                    self.assertEqual(derive_secret(first, second, mode, role).hex(), case[expected])
 
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         for case in cases:
             if case.get("mode") != "regular":
                 continue
-            pk, message, raw_prf = (bytes.fromhex(case[k]) for k in ("public_key", "message", "sk_prf"))
+            pk, message, first, second = (bytes.fromhex(case[k])
+                                          for k in ("public_key", "message", "sk_seed", "sk_prf"))
             self.assertEqual(binding_digest(pk, message).hex(), case["buff_digest"])
-            prf = derive_secret(raw_prf, 0, 1)
+            prf = derive_secret(first, second, 0, 1)
             expected = []
             position = case["hypertree_index"]
             self.assertEqual(position & 0xfe008080, 0)
