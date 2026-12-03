@@ -4,12 +4,14 @@
 //! test fails if they differ.
 use crate::hash::{fold_path, message_digest, Hashes, Position, Reader};
 use crate::params::{
-    FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
-    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
+use crate::sign::derive_secret;
 use crate::{fors, verify, wots, KeyMode, SigningKey};
 use core::cell::Cell;
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256, Sha512};
 use std::{
     env, format, fs,
     path::PathBuf,
@@ -94,7 +96,7 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
         let path = signature.take(HEIGHTS[layer] * N);
-        let live_height = [7, 7, 9][layer];
+        let live_height = LIVE_HEIGHTS[layer];
         omitted_siblings.extend(path[live_height * N..].chunks_exact(N).map(hex));
         signed = fold_path(&hashes, leaf, key.leaf, path, |height, index| {
             key.tree_node(height, index)
@@ -410,7 +412,16 @@ fn custody_case() -> Case {
 fn json(cases: &[Case]) -> String {
     let mut out = String::from("{\n  \"scheme\": \"ZPQ-SHA2-160\",\n");
     out += &format!("  \"public_key_bytes\": {PUBLIC_KEY_BYTES},\n");
-    out += &format!("  \"signature_bytes\": {SIGNATURE_BYTES},\n  \"cases\": [\n");
+    out += &format!("  \"signature_bytes\": {SIGNATURE_BYTES},\n");
+    out += &format!(
+        "  \"key_label\": \"{}\",\n",
+        core::str::from_utf8(KEY_LABEL).unwrap()
+    );
+    out += &format!("  \"parameter_block\": \"{}\",\n", hex(&PARAMETER_BLOCK));
+    out += &format!(
+        "  \"parameter_block_sha512\": \"{}\",\n  \"cases\": [\n",
+        hex(&Sha512::digest(PARAMETER_BLOCK))
+    );
     for (number, case) in cases.iter().enumerate() {
         let mut fields = vec![
             ("name", format!("\"{}\"", case.name)),
@@ -425,6 +436,11 @@ fn json(cases: &[Case]) -> String {
             let trace = trace(public_key, &case.message, &case.signature);
             let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
             let custody = case.name == "custody-high-position";
+            let mode = if custody {
+                KeyMode::Custody
+            } else {
+                KeyMode::Regular
+            };
             fields.push((
                 "mode",
                 format!("\"{}\"", if custody { "custody" } else { "regular" }),
@@ -443,6 +459,14 @@ fn json(cases: &[Case]) -> String {
                 ("sk_seed", format!("\"{}\"", hex(&sk_seed))),
                 ("sk_prf", format!("\"{}\"", hex(&sk_prf))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
+                (
+                    "derived_sk_seed",
+                    format!("\"{}\"", hex(&derive_secret(sk_seed, mode, 0))),
+                ),
+                (
+                    "derived_sk_prf",
+                    format!("\"{}\"", hex(&derive_secret(sk_prf, mode, 1))),
+                ),
                 ("fors_leaves", format!("{:?}", trace.fors_leaves)),
                 ("hypertree_index", trace.hypertree_index.to_string()),
                 (
@@ -639,4 +663,35 @@ fn digits_skip_exactly_the_leading_bit() {
         assert_eq!(digits[0], (digest[0] as u32 >> 4) & 7);
         assert_eq!(digits[WOTS_CHAINS - 1], digest[N - 1] as u32 & 7);
     }
+}
+
+/// Key derivation hashes the parameter block, and the specification publishes that hash.
+/// Changing a parameter or label on purpose changes every key: update the specification, the
+/// Ledger signer's copy of the block and the vectors with it.
+#[test]
+fn key_derivation_binds_the_published_parameter_block() {
+    assert_eq!(
+        hex(&Sha512::digest(PARAMETER_BLOCK)),
+        "6633aeae9bf857524b6fa4c9f93673e032141b362974e56620390aedc9e7f545\
+         a0ea9b3548dc5d2d638aaaac2f396e6b9bb2bc26d53098994f31b4e5ac48c560"
+    );
+    let input = [9; N];
+    let mut secrets = Vec::new();
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        for role in [0, 1] {
+            // The HMAC message exactly as the specification lays it out.
+            let mut message = b"ZPQ-SHA2-160/key/v2".to_vec();
+            message.extend([mode as u8, role]);
+            message.extend(Sha512::digest(PARAMETER_BLOCK));
+            assert_eq!(message.len(), 85);
+            let mut mac = Hmac::<Sha512>::new_from_slice(&input).unwrap();
+            mac.update(&message);
+            let secret = derive_secret(input, mode, role);
+            assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
+            secrets.push(secret);
+        }
+    }
+    secrets.sort();
+    secrets.dedup();
+    assert_eq!(secrets.len(), 4, "every mode and role gives its own secret");
 }

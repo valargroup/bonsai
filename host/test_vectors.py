@@ -1,12 +1,44 @@
+import hashlib
 import hmac
 import json
+import struct
 import unittest
 from pathlib import Path
 
-from verify import (FORS_TREES, FORS_HEIGHT, HEIGHTS, WOTS_BYTES, WOTS_DIGIT_SUM, NODE_BYTES, address,
+from verify import (BUFF_BYTES, BUFF_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
+                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
                     binding_digest, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
+
+# Signer parameters that a verifier does not need, written out again from the specification.
+GRIND_BITS = 0
+LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
+WOTS_DIGIT_BITS = 3
+WOTS_LEADING_ZERO_BITS = 1
+PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v3"
+KEY_LABEL = b"ZPQ-SHA2-160/key/v2"
+
+
+def parameter_block():
+    """The block that key derivation hashes, built from the specification's table."""
+    def integer(value):
+        return struct.pack(">I", value)
+
+    layers = b"".join(integer(full) + integer(live)
+                      for full, live in zip(reversed(HEIGHTS), reversed(LIVE_HEIGHTS)))
+    return (b"".join(map(integer, (NODE_BYTES, FORS_TREES, FORS_HEIGHT, GRIND_BITS, len(HEIGHTS))))
+            + layers
+            + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+                                     WOTS_COUNTER_BYTES, BUFF_BYTES)))
+            + b"".join(integer(len(label)) + label
+                       for label in (MESSAGE_LABEL, WOTS_LABEL, BUFF_LABEL, PRUNED_NODE_LABEL)))
+
+
+def derive_secret(input_seed, mode, role):
+    """SK.seed (role 0) or SK.prf (role 1) from an input seed. Regular mode is 0, custody 1."""
+    message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
+    return hmac.digest(input_seed, message, "sha512")[:NODE_BYTES]
 
 
 class Vectors(unittest.TestCase):
@@ -57,6 +89,22 @@ class Vectors(unittest.TestCase):
                     self.assertTrue(qualifies(counter))
                     self.assertFalse(any(qualifies(c) for c in range(counter)))
 
+    def test_key_derivation_follows_the_specification(self):
+        kat = json.loads((VECTORS / "kat.json").read_text())
+        block = parameter_block()
+        self.assertEqual(len(block), 171)
+        self.assertEqual(block.hex(), kat["parameter_block"])
+        self.assertEqual(hashlib.sha512(block).hexdigest(), kat["parameter_block_sha512"])
+        self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
+        derived = [case for case in kat["cases"] if "derived_sk_seed" in case]
+        self.assertEqual({case["mode"] for case in derived}, {"regular", "custody"})
+        for case in derived:
+            mode = {"regular": 0, "custody": 1}[case["mode"]]
+            with self.subTest(case=case["name"]):
+                for role, (raw, expected) in enumerate((("sk_seed", "derived_sk_seed"),
+                                                        ("sk_prf", "derived_sk_prf"))):
+                    self.assertEqual(derive_secret(bytes.fromhex(case[raw]), mode, role).hex(), case[expected])
+
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         for case in cases:
@@ -64,18 +112,18 @@ class Vectors(unittest.TestCase):
                 continue
             pk, message, raw_prf = (bytes.fromhex(case[k]) for k in ("public_key", "message", "sk_prf"))
             self.assertEqual(binding_digest(pk, message).hex(), case["buff_digest"])
-            prf = hmac.digest(raw_prf, b"ZPQ-SHA2-160/7860/key/v1" + bytes([0, 1]), "sha512")[:NODE_BYTES]
+            prf = derive_secret(raw_prf, 0, 1)
             expected = []
             position = case["hypertree_index"]
             self.assertEqual(position & 0xfe008080, 0)
             signature = bytes.fromhex(case["signature"])
             offset = NODE_BYTES * (1 + FORS_TREES * (1 + FORS_HEIGHT))
-            for layer, (live, full) in enumerate(((7, 8), (7, 8), (9, 16))):
+            for layer, (live, full) in enumerate(zip(reversed(LIVE_HEIGHTS), reversed(HEIGHTS))):
                 position >>= full
                 offset += WOTS_BYTES
                 for height in range(live, full):
                     node_address = address(layer, position, 2, 0, height, 1)
-                    transcript = pk[:NODE_BYTES] + b"ZPQ-SHA2-160/pruned-node/v3" + node_address
+                    transcript = pk[:NODE_BYTES] + PRUNED_NODE_LABEL + node_address
                     sibling = hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
                     start = offset + height * NODE_BYTES
                     self.assertEqual(signature[start:start + NODE_BYTES], sibling)

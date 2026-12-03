@@ -7,13 +7,14 @@ use crate::hash::{
     binding_digest, message_digest, Address, Hashes, Kind, MessageDigest, Node, Position,
 };
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHT, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
-    SIGNATURE_BYTES, TOTAL_HEIGHT, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
+    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
+    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 use crate::{fors, wots};
 use alloc::{vec, vec::Vec};
 use hmac::{Hmac, Mac};
-use sha2::Sha512;
+use sha2::{Digest, Sha512};
 use zeroize::Zeroize;
 
 /// Every level of a Merkle tree, leaves first, root last.
@@ -29,11 +30,15 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-fn derive_secret(mut input: Node, mode: KeyMode, role: u8) -> Node {
+/// Derives SK.seed (role 0) or SK.prf (role 1) from an input seed. The HMAC message is the key
+/// label, the mode and role bytes, then the SHA-512 hash of the parameter block, so a change to
+/// any parameter or label gives unrelated secrets.
+pub(crate) fn derive_secret(mut input: Node, mode: KeyMode, role: u8) -> Node {
     let mut mac = Hmac::<Sha512>::new_from_slice(&input).unwrap();
     input.zeroize();
-    mac.update(b"ZPQ-SHA2-160/7860/key/v1");
+    mac.update(KEY_LABEL);
     mac.update(&[mode as u8, role]);
+    mac.update(&Sha512::digest(PARAMETER_BLOCK));
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
 
@@ -156,10 +161,8 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag.into_bytes()[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
-            let live_bits = TOTAL_HEIGHT - HEIGHTS[TOP_LAYER] + LIVE_HEIGHT;
             if digest.grind == 0
-                && (self.mode == KeyMode::Custody
-                    || (digest.index >> live_bits == 0 && digest.index & 0x8080 == 0))
+                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
                 return (randomizer, digest);
             }
@@ -233,8 +236,7 @@ impl SigningKey {
     fn tree(&self, key: Position, workers: usize) -> Levels {
         let full = HEIGHTS[key.layer];
         let live = match self.mode {
-            KeyMode::Regular if key.layer == TOP_LAYER => LIVE_HEIGHT,
-            KeyMode::Regular => full - 1,
+            KeyMode::Regular => LIVE_HEIGHTS[key.layer],
             KeyMode::Custody => full,
         };
         let mut levels = merkle_levels(&self.hashes, self.leaves(key, live, workers), |h, i| {
@@ -243,7 +245,7 @@ impl SigningKey {
         for h in live..full {
             let mut mac = Hmac::<Sha512>::new_from_slice(&self.sk_prf).unwrap();
             mac.update(&self.public_key[..N]);
-            mac.update(b"ZPQ-SHA2-160/pruned-node/v3");
+            mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             pair.push(mac.finalize().into_bytes()[..N].try_into().unwrap());
