@@ -2,13 +2,11 @@
 //!
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
-use crate::hash::{
-    binding_digest, fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader,
-};
+use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
 use crate::params::{
-    BUFF_BYTES, BUFF_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
-    MESSAGE_LABEL, N, PARAMETER_BLOCK, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
-    WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
+    PARAMETER_BLOCK, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
+    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, KeyMode, SigningKey};
@@ -82,8 +80,7 @@ struct Trace {
 fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) -> Trace {
     let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut signature = Reader(signature);
-    let binding = binding_digest(public_key, message);
-    let digest = message_digest(&signature.node(), public_key, &binding, message);
+    let digest = message_digest(&signature.node(), public_key, message);
     let fors_public_key = fors::public_key_from_signature(&hashes, &digest, &mut signature);
     let mut signed = fors_public_key;
     let mut index = digest.index;
@@ -184,22 +181,12 @@ fn cases() -> Vec<Case> {
         });
     };
 
-    let mut wrong_inner = signer.sign(b"another message");
-    wrong_inner[SIGNATURE_BYTES - BUFF_BYTES..]
-        .copy_from_slice(&signature[SIGNATURE_BYTES - BUFF_BYTES..]);
     invalid(
-        "wrong-inner-message",
-        "Correct binding trailer with an inner signature over a different digest.",
+        "signature-for-another-message",
+        "A valid signature of a different message under the same key.",
         &public_key,
         &message,
-        &wrong_inner,
-    );
-    invalid(
-        "missing-binding",
-        "All inner fields present, with the binding omitted.",
-        &public_key,
-        &message,
-        &signature[..SIGNATURE_BYTES - BUFF_BYTES],
+        &signer.sign(b"another message"),
     );
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
@@ -264,12 +251,8 @@ fn cases() -> Vec<Case> {
         ),
         (
             "pruned-sibling-changed",
-            "Changed the last omitted sibling of the top authentication path.",
-            SIGNATURE_BYTES - BUFF_BYTES - 1,
-        ),
-        (
-            "last-byte-changed",
-            "One bit of the last byte changed.",
+            "One bit of the last byte, in the last omitted sibling of the top authentication \
+             path, changed.",
             SIGNATURE_BYTES - 1,
         ),
     ];
@@ -386,14 +369,13 @@ fn smallest_counters(
 }
 
 /// The randomizer for one counter, with the HMAC message laid out as the specification gives it:
-/// the public seed, the message label, the binding, the message, then the counter.
+/// the public seed, the message label, the message, then the counter.
 fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: u32) -> [u8; N] {
     let mut transcript = public_key[..N].to_vec();
-    transcript.extend(b"ZPQ-SHA2-160/FORS/v3");
-    transcript.extend(binding_digest(public_key.try_into().unwrap(), message));
+    transcript.extend(b"ZPQ-SHA2-160/FORS/v4");
     transcript.extend(message);
     transcript.extend(counter.to_be_bytes());
-    assert_eq!(transcript.len(), 92 + message.len());
+    assert_eq!(transcript.len(), 44 + message.len());
     let mut mac = Hmac::<Sha512>::new_from_slice(sk_prf).unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -487,13 +469,6 @@ fn json(cases: &[Case]) -> String {
                     format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
                 ));
             }
-            fields.push((
-                "buff_digest",
-                format!(
-                    "\"{}\"",
-                    hex(&case.signature[SIGNATURE_BYTES - BUFF_BYTES..])
-                ),
-            ));
             let (derived_sk_seed, derived_sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
             fields.extend([
                 ("sk_seed", format!("\"{}\"", hex(&sk_seed))),
@@ -606,8 +581,6 @@ fn each_rule_case_breaks_only_its_rule() {
     let honest = find("32-byte-message");
     let sibling = find("pruned-sibling-changed");
     let public_key = honest.public_key.as_slice().try_into().unwrap();
-    let binding = binding_digest(public_key, &honest.message);
-    assert!(sibling.signature.ends_with(&binding));
     let sibling_trace = trace(public_key, &honest.message, &sibling.signature);
     assert_ne!(
         sibling_trace.layer_roots[HEIGHTS.len() - 1],
@@ -670,9 +643,9 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_seeds());
     let public_key = signer.public_key();
-    // Exercise SHA-384/SHA-512 padding and block boundaries in all three message-dependent inputs.
+    // Exercise SHA-512 padding and block boundaries in both message-dependent inputs.
     for length in [
-        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 51, 52, 67, 68, 110, 111, 126, 127, 147, 148, 300,
+        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 67, 68, 110, 111, 126, 127, 159, 160, 300,
     ] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
         let signature = signer.sign(&message);
@@ -720,8 +693,8 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Sha512::digest(PARAMETER_BLOCK)),
-        "6a8283f093c792baaba8867d0c0f0c849e478c1496081c6926d6f7a8c99f5eb4\
-         a8cdd757abf28f651259bb28570b4263acce19efb81c2af52d1f46a081eb6fb8"
+        "3051b200db3eff5d1829d183a981b7f6508f8c86959d553b00624b337f8f4498\
+         e7b4dcb187101ad3ee00c6288f80a52738420a54fb1181a4acf76a9cedaf1f10"
     );
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
@@ -730,7 +703,7 @@ fn key_derivation_binds_the_published_parameter_block() {
         for (role, secret) in [(0, derived.0), (1, derived.1)] {
             // The HMAC key and message exactly as the specification lays them out.
             let key = [first, second].concat();
-            let mut message = b"ZPQ-SHA2-160/key/v3".to_vec();
+            let mut message = b"ZPQ-SHA2-160/key/v4".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Sha512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
@@ -798,10 +771,9 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
         let (_, sk_prf) = derive_secrets(first, second, mode_of(&case));
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
-        let binding = binding_digest(public_key, &case.message);
         let position = |counter| {
             let randomizer = randomizer_for(&sk_prf, public_key, &case.message, counter);
-            message_digest(&randomizer, public_key, &binding, &case.message).index
+            message_digest(&randomizer, public_key, &case.message).index
         };
         match mode_of(&case) {
             KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
@@ -817,35 +789,25 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
     }
 }
 
-/// The three hash inputs of the message hash, built byte for byte as the specification lays
-/// them out. Each starts with a 20-byte label, the binding's differs from the other two, and the
-/// digest's input is always 128 bytes while the first stage's is at least 129.
+/// The two stages of the message digest, built byte for byte as the specification lays them out.
+/// Each starts with its own 20-byte label, and the digest's input is always 128 bytes.
 #[test]
 fn message_hashes_follow_the_specified_layout() {
     let public_key: [u8; PUBLIC_KEY_BYTES] = core::array::from_fn(|i| i as u8);
     let randomizer = [0xa5; N];
-    for message in [&b""[..], b"short", &[0x77; 300]] {
-        let binding_input = [b"ZPQ-SHA2-160/BUFF/v1", &public_key[..], message].concat();
-        let binding: [u8; BUFF_BYTES] = sha2::Sha384::digest(&binding_input).into();
-        assert_eq!(binding, binding_digest(&public_key, message));
-
+    for message in [&b""[..], b"short", &[0x77; 48], &[0x77; 300]] {
         let inner_input = [
-            b"ZPQ-SHA2-160/FORS/v3",
+            b"ZPQ-SHA2-160/FORS/v4",
             &randomizer[..],
             &public_key[..],
-            &binding[..],
-            &[0],
             message,
         ]
         .concat();
         let inner: [u8; 64] = Sha512::digest(&inner_input).into();
-        assert_eq!(
-            inner,
-            inner_hash(&randomizer, &public_key, &binding, message)
-        );
+        assert_eq!(inner, inner_hash(&randomizer, &public_key, message));
 
         let digest_input = [
-            b"ZPQ-SHA2-160/FORS/v3",
+            b"ZPQ-SHA2-160/DGST/v1",
             &randomizer[..],
             &public_key[..N],
             &inner[..],
@@ -853,45 +815,12 @@ fn message_hashes_follow_the_specified_layout() {
         ]
         .concat();
         let digest: [u8; 64] = Sha512::digest(&digest_input).into();
-        assert_eq!(
-            digest,
-            message_hash(&randomizer, &public_key, &binding, message)
-        );
+        assert_eq!(digest, message_hash(&randomizer, &public_key, message));
 
-        assert_eq!(binding_input.len(), 60 + message.len());
-        assert_eq!(inner_input.len(), 129 + message.len());
+        assert_eq!(inner_input.len(), 80 + message.len());
         assert_eq!(digest_input.len(), 128);
-        assert_eq!(&binding_input[..20], BUFF_LABEL);
         assert_eq!(&inner_input[..20], MESSAGE_LABEL);
-        assert_eq!(&digest_input[..20], MESSAGE_LABEL);
-        assert_ne!(BUFF_LABEL, MESSAGE_LABEL);
+        assert_eq!(&digest_input[..20], DIGEST_LABEL);
+        assert_ne!(MESSAGE_LABEL, DIGEST_LABEL);
     }
-}
-
-/// Two messages with the same binding, as a binding collision would give. The binding stands in
-/// for that collision here; no real one is searched for. The randomizer and both digest stages
-/// take the message itself, so the two messages still get unrelated randomizers and digests, and
-/// a signature on one is not a signature on the other.
-#[test]
-fn messages_sharing_a_binding_get_different_digests() {
-    let signer = key(counting_seeds());
-    let public_key = signer.public_key();
-    let binding = [0x42; BUFF_BYTES];
-    let (first, second) = (&b"pay 1 to A"[..], &b"pay 9 to B"[..]);
-    let randomizer = [3; N];
-    assert_ne!(
-        inner_hash(&randomizer, &public_key, &binding, first),
-        inner_hash(&randomizer, &public_key, &binding, second)
-    );
-    assert_ne!(
-        message_hash(&randomizer, &public_key, &binding, first),
-        message_hash(&randomizer, &public_key, &binding, second)
-    );
-    let (first_randomizer, first_digest) = signer.randomizer(&binding, first);
-    let (second_randomizer, second_digest) = signer.randomizer(&binding, second);
-    assert_ne!(first_randomizer, second_randomizer);
-    assert_ne!(
-        (first_digest.index, first_digest.fors_leaves),
-        (second_digest.index, second_digest.fors_leaves)
-    );
 }

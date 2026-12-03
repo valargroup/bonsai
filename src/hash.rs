@@ -1,7 +1,7 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use crate::params::{
-    BUFF_BYTES, BUFF_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N,
-    PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
+    DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
+    TOTAL_HEIGHT,
 };
 use sha2::{Digest, Sha256, Sha512};
 
@@ -134,52 +134,35 @@ pub(crate) struct MessageDigest {
     pub index: u32,
 }
 
-/// The binding B: SHA-384 over its own label, the public key and the message.
-pub(crate) fn binding_digest(
-    public_key: &[u8; PUBLIC_KEY_BYTES],
-    message: &[u8],
-) -> [u8; BUFF_BYTES] {
-    sha2::Sha384::new()
-        .chain_update(BUFF_LABEL)
-        .chain_update(public_key)
-        .chain_update(message)
-        .finalize()
-        .into()
-}
-
-/// The first stage of the message digest: SHA-512 over the label, the randomizer, the public key,
-/// the binding, a zero separator and the message. The separator keeps this input longer than the
-/// second stage even for an empty message.
+/// The first stage of the message digest: SHA-512 over the message label, the randomizer, the
+/// public key and the message.
 pub(crate) fn inner_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    binding: &[u8; BUFF_BYTES],
     message: &[u8],
 ) -> [u8; 64] {
     Sha512::new()
         .chain_update(MESSAGE_LABEL)
         .chain_update(randomizer)
         .chain_update(public_key)
-        .chain_update(binding)
-        .chain_update([0])
         .chain_update(message)
         .finalize()
         .into()
 }
 
-/// The message digest D: SHA-512 over the label, the randomizer, the public seed, the first
-/// stage and four zero bytes. Its input is always 128 bytes; every first-stage input is longer.
+/// The message digest D: SHA-512 over the digest label, the randomizer, the public seed, the
+/// first stage and four zero bytes. Its input is always 128 bytes, and its label differs from the
+/// first stage's, so the two stages never share an input.
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    binding: &[u8; BUFF_BYTES],
     message: &[u8],
 ) -> [u8; 64] {
     Sha512::new()
-        .chain_update(MESSAGE_LABEL)
+        .chain_update(DIGEST_LABEL)
         .chain_update(randomizer)
         .chain_update(&public_key[..N])
-        .chain_update(inner_hash(randomizer, public_key, binding, message))
+        .chain_update(inner_hash(randomizer, public_key, message))
         .chain_update([0; 4])
         .finalize()
         .into()
@@ -189,10 +172,9 @@ pub(crate) fn message_hash(
 pub(crate) fn message_digest(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    binding: &[u8; BUFF_BYTES],
     message: &[u8],
 ) -> MessageDigest {
-    let digest = message_hash(randomizer, public_key, binding, message);
+    let digest = message_hash(randomizer, public_key, message);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
         fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),
