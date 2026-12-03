@@ -20,7 +20,7 @@ Both rest on the collision resistance of the binding alone, as in the paper's Th
 | Regular, 7, 1 and 1 bits pruned | 2^23 | 2^21 | 2^21.48 |
 | Custody, all layers unpruned | 2^32 | 2^28 | 2^28.78 |
 
-Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. [Parameter study](https://bonsai.valargroup.dev/)
+Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. The specification makes them a requirement on signers ([section 5](spec.md#5-signing)), and the table below shows how quickly security falls past them. [Parameter study](https://bonsai.valargroup.dev/)
 
 ### Average and unlucky keys
 

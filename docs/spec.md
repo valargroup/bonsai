@@ -150,6 +150,22 @@ The randomizer takes M itself, not only B, so it depends on the message through 
 
 Signing is deterministic. A verifier cannot tell which counters the signer skipped: it verifies the position selected by R and checks both the leading bit and digit sum at every layer. The verifier never applies the regular signer’s live-position restriction.
 
+**Signing budget.** A signer MUST NOT make more than 2^21 signatures with a regular key or 2^28 with a custody key. These are the required lifetimes in the [security notes](security.md#signing-lifetime). Every signature reveals FORS secrets at one position, and security falls quickly once a key has made more signatures than its budget:
+
+| Signer | Signatures | Forger's chance per guess, averaged over keys |
+| --- | ---: | ---: |
+| Regular | 2^21 (budget) | 2^−162.8 |
+| Regular | 2^24 | 2^−141.6 |
+| Regular | 2^26 | 2^−121.0 |
+| Regular | 2^28 | 2^−94.3 |
+| Custody | 2^28 (budget) | 2^−163.5 |
+| Custody | 2^30 | 2^−153.8 |
+| Custody | 2^32 | 2^−140.8 |
+
+The [security notes](security.md#average-and-unlucky-keys) give the model and the figures for unlucky keys. Nothing in a signature shows how many signatures its key has made, and the reference signer keeps no state, so no verifier and no signer in this repository enforces the budget: it is a requirement on whoever operates the key. A hardware wallet that takes about 24 seconds per signature would need more than a year and a half of continuous signing to reach 2^21. A software signer with a regular key can reach it. A signer that could exceed its budget SHOULD use a custody key. If even 2^28 could be exceeded, it MUST count its signatures in storage that survives restarts, update the count before it releases each signature, and stop at the budget or move to a new key.
+
+The budget covers all copies of the same key. Concurrent signers MUST reserve capacity atomically from one count or use disjoint allocations whose sum fits the budget. Recovery MUST preserve spent reservations, including those made since a backup. If a signer cannot establish how much of its allocation remains, it MUST retire that allocation or switch to a new key.
+
 ## 6. Verification
 
 Given a public key, a message M and a signature:
