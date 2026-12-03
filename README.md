@@ -46,7 +46,7 @@ On a physical Nano S Plus, regular setup took 20.33 s and signing took 23.96 s a
 
 ```sh
 cargo test --locked
-(cd host && python3 -m unittest test_vectors test_transport)
+(cd host && python3 -m unittest test_vectors test_transport test_fors_keys)
 ```
 
 The Rust tests check that the files under `vectors/` are exactly what the reference signer produces, that a second verifier written in Python agrees on every labelled case, and that changing any single byte of a signature, key or message is rejected.
