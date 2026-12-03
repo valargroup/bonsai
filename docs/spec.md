@@ -78,13 +78,17 @@ Why no two calls share an input:
 
 Three crossings between these groups are not excluded by their layout alone. Each needs a value that no one but the key owner controls, or a preimage:
 
-- **T and the binding.** A T input begins with S. If a public seed equals the binding label, its T inputs have the form of a binding input under a second public key made of forty zero bytes. Signing under that second key would need a T preimage of the zero root. Within one key the two cannot meet, because the binding repeats S right after its label, where T has zero bytes. A uniformly random public seed equals a given label with probability 2^−160.
+- **T and the binding.** A T input begins with S. If a public seed equals the binding label, its T inputs have the form of a binding input under a second public key made of forty zero bytes. Signing under that second key would need a T preimage of the zero root. Within one key the two cannot meet, because the binding repeats S right after its label, where T has zero bytes. A public seed chosen as section 4 requires equals a given label with probability 2^−160.
 - **HMAC and the binding.** An HMAC input begins with its key XORed with a pad value. It has the form of a binding input only if the key equals the binding label XORed with that pad. SK.prf is a pseudorandom secret. The seed-derivation key is the key owner's own secret input, so only the owner could arrange this, and only against its own derivation.
 - **T or HMAC and the first digest stage.** These would need the first 48 bytes of B, which fill the end of the first block of I, to be all zero or all one pad value: a preimage of SHA-512. D cannot meet either, because it is exactly 128 bytes long.
 
 ## 4. Key generation
 
-Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The first two inputs are secret, and the third is the public seed S. For role byte 0 and role byte 1, compute
+Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The first two inputs are secret, and the third is the public seed S.
+
+**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. An S chosen by an attacker could also equal the binding label, the one way a T input can take the form of a binding input (section 3). Restoring the same three inputs in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
+
+For role byte 0 and role byte 1, compute
 
 first20(HMAC-SHA-512(key = first input || second input, message = ASCII `ZPQ-SHA2-160/key/v2` || mode byte || role byte || SHA-512(P)))
 

@@ -65,7 +65,8 @@ pub struct SigningKey {
 
 impl SigningKey {
     /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
-    /// derive every secret value and randomizer. `pk_seed` is public.
+    /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
+    /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
@@ -107,7 +108,8 @@ impl SigningKey {
         self.public_key
     }
 
-    /// Signs the exact `message` bytes.
+    /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
+    /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         self.sign_choosing(message, |_layer, clear, sum| clear && sum == WOTS_DIGIT_SUM)
