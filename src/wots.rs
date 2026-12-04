@@ -80,6 +80,12 @@ pub(crate) fn public_key_from_digits(
     digits: &Digits,
     signature: &mut Reader,
 ) -> Node {
+    #[cfg(all(feature = "ring-verifier", target_arch = "x86_64", target_os = "linux"))]
+    if let Some(batch) = verifier_batch(&hashes.pk_seed) {
+        let mut endpoints = core::array::from_fn(|_| signature.node());
+        batched_endpoints(&batch, key, digits, &mut endpoints);
+        return compress_endpoints(hashes, key, &endpoints);
+    }
     let mut endpoints = [[0; N]; WOTS_CHAINS];
     for (index, endpoint) in endpoints.iter_mut().enumerate() {
         *endpoint = chain(
@@ -105,4 +111,75 @@ pub(crate) fn public_key_from_signature(
     let (clear, digits) = digits(hashes, key, message, signature.take(WOTS_COUNTER_BYTES));
     (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
         .then(|| public_key_from_digits(hashes, key, &digits, signature))
+}
+
+#[cfg(all(feature = "ring-verifier", target_arch = "x86_64", target_os = "linux"))]
+fn verifier_batch(seed: &Node) -> Option<bonsai_sha256x8::Batch> {
+    if !bonsai_sha256x8::Batch::preferred() {
+        return None;
+    }
+    let mut prefix = [0; 64];
+    prefix[..N].copy_from_slice(seed);
+    bonsai_sha256x8::Batch::new(&prefix)
+}
+
+/// At step s, only chains with starting digit <= s still require this hash.
+/// Gather up to eight such chains and scatter the outputs to their original slots.
+#[cfg(all(feature = "ring-verifier", target_arch = "x86_64", target_os = "linux"))]
+fn batched_endpoints(
+    batch: &bonsai_sha256x8::Batch,
+    key: Position,
+    digits: &Digits,
+    endpoints: &mut [Node; WOTS_CHAINS],
+) {
+    for step in 0..WOTS_MAX_DIGIT {
+        let mut active = (0..WOTS_CHAINS).filter(|&i| digits[i] <= step);
+        loop {
+            let mut indices = [0; 8];
+            let mut tails = [[0; 42]; 8];
+            let mut count = 0;
+            for (lane, index) in active.by_ref().take(8).enumerate() {
+                let address = key.address(Kind::WotsChain, [key.leaf, index as u32, step]);
+                tails[lane][..22].copy_from_slice(&address);
+                tails[lane][22..].copy_from_slice(&endpoints[index]);
+                indices[lane] = index;
+                count += 1;
+            }
+            if count == 0 {
+                break;
+            }
+            let outputs = batch.hash(&tails);
+            for lane in 0..count {
+                endpoints[indices[lane]].copy_from_slice(&outputs[lane][..N]);
+            }
+        }
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "ring-verifier",
+    target_arch = "x86_64",
+    target_os = "linux"
+))]
+#[test]
+fn batched_endpoints_match_individual_chains() {
+    use crate::backend::Verifier;
+    let seed = [0x6b; N];
+    let hashes = Hashes::<Verifier>::new(&seed);
+    let mut prefix = [0; 64];
+    prefix[..N].copy_from_slice(&seed);
+    let Some(batch) = bonsai_sha256x8::Batch::new(&prefix) else {
+        return;
+    };
+    let key = Position::new(1, 1234567);
+    for offset in 0..=WOTS_MAX_DIGIT {
+        let digits = core::array::from_fn(|i| (i as u32 + offset) % (WOTS_MAX_DIGIT + 1));
+        let mut endpoints = core::array::from_fn(|i| [i as u8; N]);
+        let expected = core::array::from_fn(|i| {
+            chain(&hashes, key, i, endpoints[i], digits[i], WOTS_MAX_DIGIT)
+        });
+        batched_endpoints(&batch, key, &digits, &mut endpoints);
+        assert_eq!(endpoints, expected);
+    }
 }
