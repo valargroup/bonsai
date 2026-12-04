@@ -9,7 +9,7 @@ description = "Bonsai (ZPQ-SHA2-160), an experimental hash-based signature schem
 
 [features]
 default = ["std", "ring-verifier"]
-ring-verifier = ["dep:ring"]
+ring-verifier = ["dep:ring", "dep:bonsai-sha256x8"]
 std = ["sign"]
 # Key generation and signing. Verification alone needs no allocator.
 sign = ["dep:hmac", "dep:zeroize"]
@@ -19,6 +19,9 @@ hmac = { version = "0.12.1", optional = true }
 ring = { optional = true, version = "0.17.14", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 zeroize = { version = "1.8", default-features = false, optional = true }
+
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+bonsai-sha256x8 = { path = "sha256x8", optional = true }
 
 # Building a key and signing take a few hundred thousand hashes.
 [profile.test]
