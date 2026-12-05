@@ -117,7 +117,7 @@ pub struct SignTrace {
     pub fors_ns: u64,
     /// Searching for each layer's one-time counter, bottom layer first.
     pub wots_search_ns: [u64; 3],
-    /// Counters tried in each layer, the last one accepted.
+    /// Counters tried in each layer by a search in order, the last one accepted.
     pub wots_tries: [u32; 3],
     /// Walking each layer's chains to the signed digits.
     pub wots_chains_ns: [u64; 3],

@@ -52,6 +52,7 @@ pub(crate) fn digit_sum(digits: &Digits) -> u32 {
 /// each try compresses only the second, and the leading bit and digit sum are read straight
 /// from the state words. Gives the same results as [`digits`] and [`digit_sum`].
 #[cfg(feature = "sign")]
+#[derive(Clone)]
 pub(crate) struct DigitSearch {
     /// SHA-256 state after the first block of the digit hash.
     midstate: [u32; 8],

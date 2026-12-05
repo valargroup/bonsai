@@ -6,9 +6,9 @@
 use crate::backend::{Backend, Hmac, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    FORS_HEIGHT, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
+    PARAMETER_BLOCK, PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
+    WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 #[cfg(feature = "trace")]
 use crate::trace::KeygenTrace;
@@ -56,6 +56,17 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
     secrets
 }
 
+fn default_workers() -> usize {
+    #[cfg(feature = "std")]
+    {
+        std::thread::available_parallelism().map_or(1, usize::from)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        1
+    }
+}
+
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
 pub struct SigningKey {
     mode: KeyMode,
@@ -64,6 +75,7 @@ pub struct SigningKey {
     public_key: [u8; PUBLIC_KEY_BYTES],
     hashes: Hashes<Signer>,
     top: Levels,
+    workers: usize,
 }
 
 impl SigningKey {
@@ -71,14 +83,24 @@ impl SigningKey {
     /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     ///
-    /// Regular setup builds 512 leaves. Custody setup distributes the full top
-    /// tree across available CPUs when built with the default standard-library support.
+    /// Regular setup builds 512 leaves. Custody setup, and signing in both modes, distribute
+    /// their work across available CPUs when built with the default standard-library support.
     #[must_use]
     pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node, pk_seed: Node) -> Self {
-        #[cfg(feature = "std")]
-        let workers = std::thread::available_parallelism().map_or(1, usize::from);
-        #[cfg(not(feature = "std"))]
-        let workers = 1;
+        Self::build(mode, sk_seed, sk_prf, pk_seed, default_workers())
+    }
+
+    /// A process that already signs on several threads should pass one worker, so that concurrent
+    /// calls do not compete for the same CPUs.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn from_seeds_with_workers(
+        mode: KeyMode,
+        sk_seed: Node,
+        sk_prf: Node,
+        pk_seed: Node,
+        workers: usize,
+    ) -> Self {
         Self::build(mode, sk_seed, sk_prf, pk_seed, workers)
     }
 
@@ -93,10 +115,7 @@ impl SigningKey {
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
-        #[cfg(feature = "std")]
-        let workers = std::thread::available_parallelism().map_or(1, usize::from);
-        #[cfg(not(feature = "std"))]
-        let workers = 1;
+        let workers = default_workers();
         let mut stopwatch = Stopwatch::new(clock);
         let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
         let secrets_ns = stopwatch.lap();
@@ -112,6 +131,7 @@ impl SigningKey {
         pk_seed: Node,
         workers: usize,
     ) -> Self {
+        let workers = workers.max(1);
         let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
         Self::build_derived(
             mode,
@@ -140,6 +160,7 @@ impl SigningKey {
             public_key: [0; PUBLIC_KEY_BYTES],
             hashes: Hashes::<Signer>::new(&pk_seed),
             top: Vec::new(),
+            workers,
         };
         let top = Position::new(TOP_LAYER, 0);
         key.public_key[..N].copy_from_slice(&pk_seed);
@@ -158,10 +179,38 @@ impl SigningKey {
 
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
     /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
+    ///
+    /// When built with the default standard-library support, signing distributes the FORS trees,
+    /// lower hypertree layers and one-time counter searches across available CPUs while still
+    /// emitting the smallest qualifying counter in every layer.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
+        self.sign_choosing(
+            message,
+            self.workers,
+            None,
+            &mut Stopwatch::off(),
+            &mut trace,
+        )
+    }
+
+    /// Signs the exact `message` bytes using up to `workers` threads (at least one). The lifetime
+    /// budget given for [`Self::sign`] applies here too.
+    ///
+    /// The output is identical for any worker count: parallel one-time counter search always
+    /// returns the smallest qualifying counter in every layer.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn sign_with_workers(&self, message: &[u8], workers: usize) -> [u8; SIGNATURE_BYTES] {
+        let mut trace = SignTrace::default();
+        self.sign_choosing(
+            message,
+            workers.max(1),
+            None,
+            &mut Stopwatch::off(),
+            &mut trace,
+        )
     }
 
     /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
@@ -176,7 +225,8 @@ impl SigningKey {
         let mut trace = SignTrace::default();
         let signature = self.sign_choosing(
             message,
-            honest_counter,
+            self.workers,
+            None,
             &mut Stopwatch::new(clock),
             &mut trace,
         );
@@ -199,16 +249,18 @@ impl SigningKey {
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
+        self.sign_choosing(message, 1, Some(&sum_ok), &mut Stopwatch::off(), &mut trace)
     }
 
-    /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
-    /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
-    /// one copy of it on the stack, which small devices need.
+    /// Signs, giving each layer the smallest counter from zero upward that `sum_ok` accepts (or
+    /// the standard honest rule when `sum_ok` is `None`), and times each phase with `stopwatch`
+    /// into `trace`. Returning only the signature keeps one copy of it on the stack, which small
+    /// devices need.
     fn sign_choosing(
         &self,
         message: &[u8],
-        sum_ok: impl Fn(usize, bool, u32) -> bool,
+        workers: usize,
+        sum_ok: Option<&dyn Fn(usize, bool, u32) -> bool>,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
     ) -> [u8; SIGNATURE_BYTES] {
@@ -218,18 +270,13 @@ impl SigningKey {
         let mut out = Vec::with_capacity(SIGNATURE_BYTES);
         out.extend(randomizer);
 
-        let mut signed = self.fors_sign(&digest, &mut out);
+        let mut signed = self.fors_sign(&digest, workers, &mut out);
         trace.fors_ns = stopwatch.lap();
         let mut index = digest.index;
         for layer in 0..HEIGHTS.len() {
             let key = Position::new(layer, index);
-            let (search_ns, tries) = self.wots_sign(
-                key,
-                &signed,
-                |clear, sum| sum_ok(layer, clear, sum),
-                &mut out,
-                stopwatch,
-            );
+            let (search_ns, tries) =
+                self.wots_sign(key, &signed, workers, sum_ok, &mut out, stopwatch);
             trace.wots_search_ns[layer] = search_ns;
             trace.wots_tries[layer] = tries;
             trace.wots_chains_ns[layer] = stopwatch.lap();
@@ -237,7 +284,7 @@ impl SigningKey {
             let levels = if layer == TOP_LAYER {
                 &self.top
             } else {
-                let (levels, tree) = self.tree(key, 1, stopwatch);
+                let (levels, tree) = self.tree(key, workers, stopwatch);
                 trace.lower_trees[layer] = tree;
                 rebuilt = levels;
                 &rebuilt
@@ -277,17 +324,26 @@ impl SigningKey {
     }
 
     /// Appends eighteen FORS proofs and returns the FORS public key.
-    fn fors_sign(&self, digest: &MessageDigest, out: &mut Vec<u8>) -> Node {
+    fn fors_sign(&self, digest: &MessageDigest, workers: usize, out: &mut Vec<u8>) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
-        for (tree, root_slot) in roots.iter_mut().enumerate() {
-            let first = fors::first_leaf(tree);
-            let chosen = digest.fors_leaves[tree];
-            let (tree_root, path) = self.fors_tree(key, first, chosen);
-            out.extend(self.fors_secret(key, first, chosen));
-            out.extend(path.iter().flatten());
-            *root_slot = tree_root;
-        }
+        let proofs = out.len();
+        out.resize(proofs + FORS_TREES * FORS_PROOF_BYTES, 0);
+        let mut trees: Vec<_> = roots
+            .iter_mut()
+            .zip(out[proofs..].chunks_exact_mut(FORS_PROOF_BYTES))
+            .collect();
+        run_chunks(&mut trees, workers, |start, chunk| {
+            for (offset, (root_slot, proof)) in chunk.iter_mut().enumerate() {
+                let tree = start + offset;
+                let first = fors::first_leaf(tree);
+                let chosen = digest.fors_leaves[tree];
+                let (tree_root, path) = self.fors_tree(key, first, chosen);
+                proof[..N].copy_from_slice(&self.fors_secret(key, first, chosen));
+                proof[N..].copy_from_slice(path.as_flattened());
+                **root_slot = tree_root;
+            }
+        });
         fors::compress_roots(&self.hashes, key, &roots)
     }
 
@@ -345,28 +401,48 @@ impl SigningKey {
         wots::compress_endpoints(&self.hashes, key, &endpoints)
     }
 
-    /// Appends the one-time signature of `message` under the key at `key`, trying counters
-    /// from zero until the digit sum satisfies `sum_ok`. The search runs in order on one
-    /// thread, so the honest signer always emits the smallest qualifying counter. A one-time
-    /// key that released a second set of digits would be close to forgeable.
+    /// Appends the one-time signature of `message` under the key at `key`, trying counters from
+    /// zero until the digit sum qualifies. Parallel search always returns the smallest qualifying
+    /// counter; a custom `sum_ok` runs serially so test predicates can inspect counters in order.
+    /// A one-time key that released a second set of digits would be close to forgeable.
     ///
-    /// Returns the time the search took by `stopwatch`, and how many counters it tried.
+    /// Returns the time the search took by `stopwatch`, and how many counters a search in order
+    /// tries.
     fn wots_sign(
         &self,
         key: Position,
         message: &Node,
-        sum_ok: impl Fn(bool, u32) -> bool,
+        workers: usize,
+        sum_ok: Option<&dyn Fn(usize, bool, u32) -> bool>,
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
-        let (counter, words) = (0..=u32::MAX)
-            .find_map(|counter| {
-                let counter = counter.to_be_bytes();
-                let (clear, sum, words) = search.try_counter(&counter);
-                sum_ok(clear, sum).then_some((counter, words))
-            })
-            .expect("one-time counter exhausted");
+        let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
+        let serial = |mut search: wots::DigitSearch| {
+            let rule = sum_ok.unwrap_or(&honest_counter);
+            (0..=u32::MAX)
+                .find_map(|counter| {
+                    let counter = counter.to_be_bytes();
+                    let (clear, sum, words) = search.try_counter(&counter);
+                    rule(key.layer, clear, sum).then_some((counter, words))
+                })
+                .expect("one-time counter exhausted")
+        };
+        #[cfg(feature = "std")]
+        let (counter, words) = if workers > 1 && sum_ok.is_none() {
+            let (counter, words) = find_smallest_counter_parallel(workers, |counter| {
+                let (clear, sum, words) = search.clone().try_counter(&counter.to_be_bytes());
+                honest_counter(key.layer, clear, sum).then_some(words)
+            });
+            (counter.to_be_bytes(), words)
+        } else {
+            serial(search)
+        };
+        #[cfg(not(feature = "std"))]
+        let (counter, words) = {
+            let _ = workers;
+            serial(search)
+        };
         let search_ns = stopwatch.lap();
         out.extend(counter);
         for (chain, digit) in wots::digits_from_words(&words).into_iter().enumerate() {
@@ -410,29 +486,17 @@ impl SigningKey {
         };
         (levels, trace)
     }
+
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];
-        let fill = |start: usize, chunk: &mut [Node]| {
+        run_chunks(&mut leaves, workers, |start, chunk| {
             for (offset, node) in chunk.iter_mut().enumerate() {
                 *node = self.wots_public_key(Position {
                     leaf: (start + offset) as u32,
                     ..key
                 });
             }
-        };
-        #[cfg(feature = "std")]
-        if workers > 1 {
-            let chunk_size = leaves.len().div_ceil(workers);
-            std::thread::scope(|scope| {
-                for (i, chunk) in leaves.chunks_mut(chunk_size).enumerate() {
-                    scope.spawn(move || fill(i * chunk_size, chunk));
-                }
-            });
-            return leaves;
-        }
-        #[cfg(not(feature = "std"))]
-        let _ = workers;
-        fill(0, &mut leaves);
+        });
         leaves
     }
 }
@@ -441,6 +505,98 @@ impl SigningKey {
 /// the required sum.
 fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM
+}
+
+/// Processes `items` in contiguous chunks across up to `workers` threads, the calling thread
+/// among them so `workers` threads execute in parallel without oversubscribing.
+fn run_chunks<T: Send>(items: &mut [T], workers: usize, fill: impl Fn(usize, &mut [T]) + Sync) {
+    #[cfg(feature = "std")]
+    if workers > 1 && items.len() > 1 {
+        let chunk_size = items.len().div_ceil(workers);
+        let threads = items.len().div_ceil(chunk_size);
+        // A shared queue, so that chunks meant for a thread the system refused still get filled.
+        let chunks = std::sync::Mutex::new(items.chunks_mut(chunk_size).enumerate());
+        let work = || loop {
+            let next = chunks.lock().unwrap().next();
+            let Some((i, chunk)) = next else { break };
+            fill(i * chunk_size, chunk);
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                if std::thread::Builder::new()
+                    .spawn_scoped(scope, work)
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            work();
+        });
+        return;
+    }
+    #[cfg(not(feature = "std"))]
+    let _ = workers;
+    fill(0, items);
+}
+
+/// Searches `0..=u32::MAX` across up to `workers` threads and returns the smallest counter for
+/// which `check` returns `Some`.
+///
+/// Workers claim disjoint 128-counter batches upward (`2^25` batches in all, well below
+/// `u32::MAX`) and record the lowest batch containing a match via `AtomicU32::fetch_min`.
+/// Every batch below that bound is still claimed and scanned upward, so the global minimum is
+/// guaranteed even when a higher batch finishes first.
+#[cfg(feature = "std")]
+pub(crate) fn find_smallest_counter_parallel<T: Send>(
+    workers: usize,
+    check: impl Fn(u32) -> Option<T> + Sync,
+) -> (u32, T) {
+    use core::sync::atomic::{AtomicU32, Ordering};
+
+    const BATCH_BITS: u32 = 7;
+    const BATCH_SIZE: u32 = 1 << BATCH_BITS;
+    const TOTAL_BATCHES: u32 = 1 << (32 - BATCH_BITS);
+    // A search takes about 32 batches on average, so more threads only add start-up cost.
+    const MAX_WORKERS: usize = 16;
+
+    let next_batch = AtomicU32::new(0);
+    let best_batch = AtomicU32::new(u32::MAX);
+
+    let search = || -> Option<(u32, T)> {
+        loop {
+            let batch = next_batch.fetch_add(1, Ordering::Relaxed);
+            if batch >= TOTAL_BATCHES || batch >= best_batch.load(Ordering::Acquire) {
+                return None;
+            }
+            let start = batch << BATCH_BITS;
+            for offset in 0..BATCH_SIZE {
+                let counter = start + offset;
+                if let Some(value) = check(counter) {
+                    best_batch.fetch_min(batch, Ordering::AcqRel);
+                    return Some((counter, value));
+                }
+            }
+        }
+    };
+
+    let found = std::thread::scope(|scope| {
+        // A refused thread is not needed: the others, or the caller alone, still scan every batch.
+        let handles: Vec<_> = (1..workers.clamp(1, MAX_WORKERS))
+            .map_while(|_| std::thread::Builder::new().spawn_scoped(scope, search).ok())
+            .collect();
+        let mut found = search();
+        for handle in handles {
+            if let Some(candidate) = handle.join().expect("counter search thread panicked") {
+                found = match found {
+                    Some(current) if current.0 <= candidate.0 => Some(current),
+                    _ => Some(candidate),
+                };
+            }
+        }
+        found
+    });
+
+    found.expect("one-time counter exhausted")
 }
 
 impl Drop for SigningKey {
