@@ -3,7 +3,9 @@
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
 use crate::backend::Signer;
-use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
+use crate::hash::{
+    fold_path, inner_hash, message_digest, message_hash, Hashes, Kind, Position, Reader,
+};
 use crate::params::{
     DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
     PARAMETER_BLOCK, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
@@ -941,6 +943,21 @@ fn direct_digit_search_matches_the_reference_digits() {
                 (clear, wots::digit_sum(&digits), digits)
             );
         }
+    }
+}
+
+/// The F that derives secrets and wipes its buffers gives F's output.
+#[test]
+fn wiping_f_matches_f() {
+    let hashes = Hashes::<Signer>::new(&[0x3c; N]);
+    for index in [0, 1, 0x1234_5678, u32::MAX] {
+        let address = Position::new(0, index).address(Kind::WotsSecret, [index, 7, !index]);
+        let value = [index as u8 ^ 0xa5; N];
+        assert_eq!(
+            hashes.f_secret(address, &value),
+            hashes.f(address, &value),
+            "{index}"
+        );
     }
 }
 

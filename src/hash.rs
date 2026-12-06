@@ -112,15 +112,8 @@ impl<B: Backend> Hashes<B> {
         #[cfg(feature = "trace")]
         crate::trace::count_f();
         if B::DIRECT {
-            // The input after the seed block is one final block: the address, the value, the
-            // 0x80 pad byte and the bit length of everything hashed.
-            let mut block = [0; 64];
-            block[..ADDRESS_BYTES].copy_from_slice(&address);
-            block[ADDRESS_BYTES..F_TAIL].copy_from_slice(value);
-            block[F_TAIL] = 0x80;
-            block[56..].copy_from_slice(&(((64 + F_TAIL) * 8) as u64).to_be_bytes());
-            let mut state = self.short_mid;
-            compress::sha256(&mut state, &block);
+            let (mut state, mut block) = (self.short_mid, [0; 64]);
+            compress_f(&mut state, &mut block, &address, value);
             return tap!(F(address[0], address[9]), compress::node256(&state));
         }
         tap!(
@@ -150,6 +143,36 @@ impl<B: Backend> Hashes<B> {
             truncate(&self.long.clone().hash(&[&address, nodes.as_flattened()]))
         )
     }
+}
+
+#[cfg(feature = "sign")]
+impl Hashes<crate::backend::Signer> {
+    /// F on a secret value: SK.seed when the signer derives a FORS or one-time secret, a FORS
+    /// secret when it hashes a leaf, or a chain value below the step a signature reveals. Gives
+    /// the output of [`Self::f`], and wipes the copy of `value` in its block and the copy of the
+    /// output in its state before it returns. The caller wipes the output if it is secret.
+    pub(crate) fn f_secret(&self, address: Address, value: &Node) -> Node {
+        use zeroize::Zeroize;
+        #[cfg(feature = "trace")]
+        crate::trace::count_f();
+        let (mut state, mut block) = (self.short_mid, [0; 64]);
+        compress_f(&mut state, &mut block, &address, value);
+        let node = compress::node256(&state);
+        block[ADDRESS_BYTES..F_TAIL].zeroize();
+        state[..].zeroize();
+        tap!(F(address[0], address[9]), node)
+    }
+}
+
+/// Compresses F's input after the seed block into `state`. It is one final block, laid out in
+/// `block`: the address, the value, the 0x80 pad byte and the bit length of everything hashed.
+#[inline(always)]
+fn compress_f(state: &mut [u32; 8], block: &mut [u8; 64], address: &Address, value: &Node) {
+    block[..ADDRESS_BYTES].copy_from_slice(address);
+    block[ADDRESS_BYTES..F_TAIL].copy_from_slice(value);
+    block[F_TAIL] = 0x80;
+    block[56..].copy_from_slice(&(((64 + F_TAIL) * 8) as u64).to_be_bytes());
+    compress::sha256(state, block);
 }
 
 fn truncate(digest: &[u8]) -> Node {

@@ -18,7 +18,7 @@ use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, verify, wots};
 use alloc::{vec, vec::Vec};
 use core::{fmt, ops::RangeInclusive};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// HMAC-SHA512 on the crate's SHA-512 core, whose keyed states wipe themselves on drop.
 type SignerHmac = Hmac<Sha512Core>;
@@ -463,17 +463,19 @@ impl SigningKey {
             let first = fors::first_leaf(tree);
             let chosen = digest.fors_leaves[tree];
             let (tree_root, path) = self.fors_tree(key, first, chosen);
-            out.extend(tap!(ForsSecretOut, self.fors_secret(key, first, chosen)));
+            // Copied from the wiped value without a stack copy, as are the chain values below.
+            out.extend_from_slice(&tap!(ForsSecretOut, *self.fors_secret(key, first, chosen)));
             out.extend(tap!(ForsPathOut, path).iter().flatten());
             *root_slot = tree_root;
         }
         fors::compress_roots(&self.hashes, key, &roots)
     }
 
-    /// The secret value of leaf `leaf` of the FORS tree whose first leaf is `first`.
-    fn fors_secret(&self, key: Position, first: u32, leaf: u32) -> Node {
+    /// The secret value of leaf `leaf` of the FORS tree whose first leaf is `first`, wiped when
+    /// it goes out of scope.
+    fn fors_secret(&self, key: Position, first: u32, leaf: u32) -> Zeroizing<Node> {
         let address = key.address(Kind::ForsSecret, [key.leaf, 0, first + leaf]);
-        self.hashes.f(address, &self.sk_seed)
+        Zeroizing::new(self.hashes.f_secret(address, &self.sk_seed))
     }
 
     /// Builds the FORS tree whose first leaf is `first` one leaf at a time, holding one waiting
@@ -486,7 +488,9 @@ impl SigningKey {
         let mut tree_root = [0; N];
         for leaf in 0..1u32 << FORS_HEIGHT {
             let secret = self.fors_secret(key, first, leaf);
-            let mut node = self.hashes.f(key.fors_node(0, first + leaf), &secret);
+            let mut node = self
+                .hashes
+                .f_secret(key.fors_node(0, first + leaf), &secret);
             let (mut height, mut index) = (0, leaf);
             loop {
                 if height == FORS_HEIGHT {
@@ -511,16 +515,28 @@ impl SigningKey {
         (tree_root, path)
     }
 
-    fn wots_secret(&self, key: Position, chain: usize) -> Node {
+    /// The secret start of chain `chain` of the one-time key at `key`, wiped when it goes out
+    /// of scope.
+    fn wots_secret(&self, key: Position, chain: usize) -> Zeroizing<Node> {
         let address = key.address(Kind::WotsSecret, [key.leaf, chain as u32, 0]);
-        self.hashes.f(address, &self.sk_seed)
+        Zeroizing::new(self.hashes.f_secret(address, &self.sk_seed))
+    }
+
+    /// Chain `chain` of the one-time key at `key` from its secret start to step `to`, by the
+    /// steps of [`wots::chain`]. Every value below the step a signature reveals is secret, so each
+    /// step runs through the wiping F, and the value is wiped when it goes out of scope.
+    fn secret_chain(&self, key: Position, chain: usize, to: u32) -> Zeroizing<Node> {
+        let mut value = self.wots_secret(key, chain);
+        for step in 0..to {
+            let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
+            *value = self.hashes.f_secret(address, &value);
+        }
+        value
     }
 
     fn wots_public_key(&self, key: Position) -> Node {
-        let endpoints: [Node; WOTS_CHAINS] = core::array::from_fn(|chain| {
-            let secret = self.wots_secret(key, chain);
-            wots::chain(&self.hashes, key, chain, secret, 0, WOTS_MAX_DIGIT)
-        });
+        let endpoints: [Node; WOTS_CHAINS] =
+            core::array::from_fn(|chain| *self.secret_chain(key, chain, WOTS_MAX_DIGIT));
         wots::compress_endpoints(&self.hashes, key, &endpoints)
     }
 
@@ -553,9 +569,8 @@ impl SigningKey {
         out.extend(tap!(CounterOut(key.layer), counter));
         let digits = wots::digits_from_words(&tap!(Digits(key.layer), words));
         for (chain, digit) in digits.into_iter().enumerate() {
-            let secret = self.wots_secret(key, chain);
-            let value = wots::chain(&self.hashes, key, chain, secret, 0, digit);
-            out.extend(tap!(ChainOut(key.layer), value));
+            let value = self.secret_chain(key, chain, digit);
+            out.extend_from_slice(&tap!(ChainOut(key.layer), *value));
         }
         Ok((search_ns, u32::from_be_bytes(counter).saturating_add(1)))
     }
