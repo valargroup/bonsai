@@ -90,8 +90,6 @@ structure Simulation {s q : ℕ} (mode : Mode) (a : Bytes → Strategy s q) wher
   candidates : Coins (Fin (q+1) → Bool)
   prefixSize : ℕ
   targets : Fin (publicCalls q) → Slot prefixSize
-  exceptions : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.exceptionCost ≤
-    (pairs (innerCount mode s q) + innerCount mode s q * (q+1) : ℕ)/(2:ℚ)^512
   extract : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.residual ≤
     expect candidates anyCovered + probeCost targets
   padDisclosures : ∀ i, expect candidates (fun bs => if bs i then 1 else 0) = coverageCost mode s

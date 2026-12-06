@@ -1,6 +1,6 @@
 module
 
-public import Zpq.ByteFollows
+public import Zpq.ByteExceptions
 
 @[expose] public section
 namespace Zpq
@@ -29,7 +29,7 @@ private theorem coverage {mode : Mode} {s : ℕ} (hs : s ≤ signingLimit mode) 
       (hs.trans (by decide : signingLimit .custody ≤ 462276008))).trans Coverage.custody_crossing.1.le
 
 private theorem wide {mode : Mode} {s q : ℕ} (hs : s ≤ signingLimit mode) (hq : q ≤ 2^160) :
-      (pairs (innerCount mode s q) + innerCount mode s q * (q+1) : ℕ)/(2:ℚ)^512 ≤
+      (pairs (innerCount mode s q) + innerCount mode s q * q : ℕ)/(2:ℚ)^512 ≤
         1/(2:ℚ)^160 := by
   let N : ℕ := 2^160
   let m := innerCount mode s q
@@ -37,10 +37,10 @@ private theorem wide {mode : Mode} {s q : ℕ} (hs : s ≤ signingLimit mode) (h
     have hs' : s * trials mode ≤ 2^53 :=
       (Nat.mul_le_mul_right _ hs).trans (by cases mode <;> decide)
     exact (Nat.add_le_add_right (Nat.add_le_add hs' hq) 1).trans (by decide)
-  have hq' : q+1 ≤ 2*N := (Nat.add_le_add_right hq 1).trans (by decide)
+  have hq' : q ≤ 2*N := hq.trans (by decide)
   have mono {a b : ℕ} (hab : a ≤ b) : pairs a ≤ pairs b :=
     Nat.div_le_div_right (Nat.mul_le_mul hab (Nat.sub_le_sub_right hab 1))
-  have bound : pairs m + m*(q+1) ≤ 7*N^2 :=
+  have bound : pairs m + m*q ≤ 7*N^2 :=
     (Nat.add_le_add (mono hm) (Nat.mul_le_mul hm hq')).trans
       (by decide)
   refine le_trans (div_le_div_of_nonneg_right (Nat.cast_le (α := ℚ) |>.mpr bound)
@@ -59,11 +59,11 @@ theorem concreteBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
   · have keys := ByteTrace.keyBound mode a sim.keyTests
     have inputs := ByteTrace.hiddenBound mode a sim.hiddenTests
     have targets := probeBound sim.targets
-    have replay := Selection.Reserve.byteReduction mode a
+    have replay := Selection.Reserve.selectedReduction mode a
     have cov := (paddedUnion sim.candidates _ sim.padDisclosures).trans
       (mul_le_mul_of_nonneg_left (coverage hs) (by positivity))
     simp only [show publicCalls q = q + 656 from rfl, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat] at inputs targets cov
-    linarith only [keys, sim.extract, inputs, targets, replay, sim.exceptions, cov,
+    linarith only [keys, sim.extract, inputs, targets, replay, cov,
       wide hs hq]
   · have large : (2:ℚ)^160 < q := by exact_mod_cast Nat.lt_of_not_ge hq
     refine (atMostOne _).trans ?_
