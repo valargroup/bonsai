@@ -15,7 +15,7 @@ default = ["std", "ring-verifier"]
 ring-verifier = ["dep:ring"]
 std = ["sign"]
 # Key generation and signing. Verification alone needs no allocator.
-sign = ["dep:zeroize"]
+sign = ["dep:zeroize", "zeroize/alloc"]
 # Phase timing and hash-call counts for profiling on devices. See `src/trace.rs`.
 trace = []
 # For Cortex-M4 and M7 only: run the signer's SHA-512 compressions through lib25519's assembly

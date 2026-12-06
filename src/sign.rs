@@ -276,8 +276,10 @@ impl SigningKey {
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
-            .unwrap_or_else(|error| panic!("{error}"))
+        let out = self
+            .sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
+            .unwrap_or_else(|error| panic!("{error}"));
+        to_signature(&out)
     }
 
     /// Signs the exact `message` bytes as [`Self::sign`] does, and releases the signature only
@@ -311,10 +313,11 @@ impl SigningKey {
     /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`] or
     /// [`SignError::DoesNotVerify`] when a check fails, and [`SignError::RandomizerExhausted`]
     /// or [`SignError::CounterExhausted`] when a counter search exhausts its range. No
-    /// signature byte leaves on any error.
+    /// signature byte leaves on any error, and both computations are wiped on every exit.
     pub fn sign_checked(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
         // No signature byte leaves unless the key material is intact, both computations agree
-        // and the signature verifies.
+        // and the signature verifies. A rejected computation can hold chain values below the
+        // ones an honest signature reveals, so both stay in buffers that wipe themselves.
         self.check_key_material()?;
         let mut trace = SignTrace::default();
         let first =
@@ -330,7 +333,7 @@ impl SigningKey {
             return Err(SignError::DoesNotVerify);
         }
         self.check_key_material()?;
-        Ok(first)
+        Ok(to_signature(&first))
     }
 
     /// SHA-256 of the long-lived values that every signature depends on and that no signature
@@ -371,7 +374,7 @@ impl SigningKey {
         clock: &mut dyn FnMut() -> u64,
     ) -> ([u8; SIGNATURE_BYTES], SignTrace) {
         let mut trace = SignTrace::default();
-        let signature = self
+        let out = self
             .sign_choosing(
                 message,
                 honest_counter,
@@ -379,7 +382,7 @@ impl SigningKey {
                 &mut trace,
             )
             .unwrap_or_else(|error| panic!("{error}"));
-        (signature, trace)
+        (to_signature(&out), trace)
     }
 
     /// Every level of the prepared top tree, leaves first.
@@ -398,25 +401,31 @@ impl SigningKey {
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
-            .unwrap_or_else(|error| panic!("{error}"))
+        let out = self
+            .sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
+            .unwrap_or_else(|error| panic!("{error}"));
+        to_signature(&out)
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
-    /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
-    /// one copy of it on the stack, which small devices need. Fails if a counter search
-    /// exhausts its range, before any part of the signature leaves.
+    /// and times each phase with `stopwatch` into `trace`. Fails if a counter search exhausts
+    /// its range, before any part of the signature leaves.
+    ///
+    /// The signature stays in one heap buffer that wipes itself on drop, so a partial,
+    /// rejected or copied-out signature leaves no bytes behind on any exit. The buffer starts
+    /// at its final size and never grows, so no reallocation leaves a copy, and the stack holds
+    /// no copy of the signature until a caller takes one.
     fn sign_choosing(
         &self,
         message: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
-    ) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+    ) -> Result<Zeroizing<Vec<u8>>, SignError> {
         let (randomizer, digest, tries) = self.randomizer(message)?;
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
-        let mut out = Vec::with_capacity(SIGNATURE_BYTES);
+        let mut out = Zeroizing::new(Vec::with_capacity(SIGNATURE_BYTES));
         out.extend(tap!(RandomizerOut, randomizer));
 
         let mut signed = self.fors_sign(&digest, &mut out);
@@ -450,7 +459,7 @@ impl SigningKey {
             index = key.tree;
             trace.paths_ns += stopwatch.lap();
         }
-        Ok(out.try_into().expect("the fields add up to a signature"))
+        Ok(out)
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
@@ -679,6 +688,11 @@ fn counters(exhausted: SignError) -> RangeInclusive<u32> {
     }
     let _ = exhausted;
     0..=u32::MAX
+}
+
+/// Copies a finished signature out of the buffer that [`SigningKey::sign_choosing`] returns.
+fn to_signature(out: &[u8]) -> [u8; SIGNATURE_BYTES] {
+    out.try_into().expect("the fields add up to a signature")
 }
 
 /// A heap copy of a secret seed, written in place so that no stack temporary holds it.
