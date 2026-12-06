@@ -659,8 +659,6 @@ fn handle<'a>(
 
 impl TreeHash {
     fn for_bench(seed: &[u8; N], backend: u8) -> Self {
-        let mut hash = Self::new(seed);
-        hash.backend = super::fast::Backend::new(backend, seed);
-        hash
+        Self::with_short(seed, super::fast::Short::for_bench(backend, seed))
     }
 }

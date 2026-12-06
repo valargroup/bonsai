@@ -1,56 +1,83 @@
-//! Short-hash experiments for the public fixture only. RFC 7693 sections 2.5 and 3.
+//! Ledger short hash for the public fixture. RFC 7693 sections 2.5 and 3.
 //! F is BLAKE2s-256 truncated after hashing, never BLAKE2s with digest length 20.
+#[cfg(feature = "bench")]
 use blake2::{
     digest::{
         consts::U32,
-        core_api::{Buffer, FixedOutputCore},
+        core_api::{Buffer, FixedOutputCore, UpdateCore},
         Output,
     },
-    Blake2sCore,
+    Blake2s256, Blake2sCore, Digest,
 };
 
-pub(super) enum Backend {
-    Reference,
-    Fixed,
-    Compact([u32; 8]),
+/// Only the benchmark can select a different implementation. In the streaming
+/// app this stores just the eight words after hashing the public seed block.
+pub(super) enum Short {
     Thumb([u32; 8]),
+    #[cfg(feature = "bench")]
+    Reference(Blake2sCore<U32>),
+    #[cfg(feature = "bench")]
+    Fixed(Blake2sCore<U32>),
+    #[cfg(feature = "bench")]
+    Compact([u32; 8]),
 }
 
-impl Backend {
-    pub(super) fn new(id: u8, seed: &[u8; 20]) -> Self {
+impl Short {
+    pub(super) fn thumb(seed: &[u8; 20]) -> Self {
+        Self::Thumb(midstate(seed, thumb_rounds))
+    }
+
+    #[cfg(feature = "bench")]
+    pub(super) fn for_bench(id: u8, seed: &[u8; 20]) -> Self {
         match id {
-            0 => Self::Reference,
-            1 => Self::Fixed,
-            2 => Self::Compact(midstate(seed)),
-            3 => Self::Thumb(midstate(seed)),
+            0 | 1 => {
+                let mut block = [0; 64];
+                block[..20].copy_from_slice(seed);
+                let mut core = Blake2sCore::<U32>::default();
+                core.update_blocks(&[block.into()]);
+                if id == 0 {
+                    Self::Reference(core)
+                } else {
+                    Self::Fixed(core)
+                }
+            }
+            2 => Self::Compact(midstate(seed, rounds)),
+            3 => Self::thumb(seed),
             _ => unreachable!(),
         }
     }
 
-    pub(super) fn hash(
-        &self,
-        core: &Blake2sCore<U32>,
-        address: &[u8; 22],
-        value: &[u8; 20],
-    ) -> Option<[u8; 20]> {
-        if matches!(self, Self::Reference) {
-            return None;
+    pub(super) fn hash(&self, address: &[u8; 22], value: &[u8; 20]) -> [u8; 20] {
+        #[cfg(feature = "bench")]
+        if let Self::Reference(core) = self {
+            let digest = Blake2s256::from_core(core.clone())
+                .chain_update(address)
+                .chain_update(value)
+                .finalize();
+            return digest[..20].try_into().unwrap();
         }
         let mut block = [0; 64];
         block[..22].copy_from_slice(address);
         block[22..42].copy_from_slice(value);
-        if matches!(self, Self::Fixed) {
-            let mut tail = Buffer::<Blake2sCore<U32>>::new(&block[..42]);
-            let mut out = Output::<Blake2sCore<U32>>::default();
-            core.clone().finalize_fixed_core(&mut tail, &mut out);
-            return Some(out[..20].try_into().unwrap());
-        }
-        let (h, thumb) = match self {
-            Self::Compact(h) => (h, false),
-            Self::Thumb(h) => (h, true),
-            _ => unreachable!(),
+        let state = match self {
+            Self::Thumb(h) => compress(h, &block, true, thumb_rounds),
+            #[cfg(feature = "bench")]
+            Self::Compact(h) => compress(h, &block, true, rounds),
+            #[cfg(feature = "bench")]
+            Self::Fixed(core) => {
+                let mut tail = Buffer::<Blake2sCore<U32>>::new(&block[..42]);
+                let mut out = Output::<Blake2sCore<U32>>::default();
+                core.clone().finalize_fixed_core(&mut tail, &mut out);
+                return out[..20].try_into().unwrap();
+            }
+            #[cfg(feature = "bench")]
+            Self::Reference(_) => unreachable!(),
         };
-        Some(finish(h, &block, thumb))
+        let mut node = [0; 20];
+        for (dst, word) in node.chunks_exact_mut(4).zip(state) {
+            dst.copy_from_slice(&word.to_le_bytes());
+        }
+        node
     }
 }
 
@@ -70,26 +97,23 @@ const SIGMA: [[u8; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
-fn midstate(seed: &[u8; 20]) -> [u32; 8] {
+fn midstate(seed: &[u8; 20], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u32; 8] {
     let mut h = IV;
+    // Sequential mode, no key, 32-byte digest (RFC 7693 section 2.5).
     h[0] ^= 0x01010020;
     let mut block = [0; 64];
     block[..20].copy_from_slice(seed);
-    compress(&h, &block, false, false)
-}
-
-fn finish(h: &[u32; 8], block: &[u8; 64], thumb: bool) -> [u8; 20] {
-    let state = compress(h, block, true, thumb);
-    let mut node = [0; 20];
-    for (dst, word) in node.chunks_exact_mut(4).zip(state) {
-        dst.copy_from_slice(&word.to_le_bytes());
-    }
-    node
+    compress(&h, &block, false, mix)
 }
 
 // The first block is a complete non-final seed block. The last block contains
 // only 42 message bytes, so its byte counter includes 64 + 42, not the padding.
-fn compress(h: &[u32; 8], block: &[u8; 64], last: bool, thumb: bool) -> [u32; 8] {
+fn compress(
+    h: &[u32; 8],
+    block: &[u8; 64],
+    last: bool,
+    mix: impl FnOnce(&mut [u32; 16], &[u32; 16]),
+) -> [u32; 8] {
     let m: [u32; 16] =
         core::array::from_fn(|i| u32::from_le_bytes(block[i * 4..i * 4 + 4].try_into().unwrap()));
     let mut v = [0u32; 16];
@@ -99,23 +123,20 @@ fn compress(h: &[u32; 8], block: &[u8; 64], last: bool, thumb: bool) -> [u32; 8]
     if last {
         v[14] = !v[14];
     }
-    if thumb {
-        #[cfg(target_arch = "arm")]
-        {
-            // SAFETY: the routine accesses 16 aligned words in each array and
-            // 160 public byte offsets. Only v is written. It does not retain pointers.
-            unsafe {
-                b2s_rounds(&mut v, &m, &OFFSETS);
-            }
-        }
-        #[cfg(not(target_arch = "arm"))]
-        unreachable!("Thumb-2 requires the Ledger build");
-    } else {
-        rounds(&mut v, &m);
-    }
+    mix(&mut v, &m);
     core::array::from_fn(|i| h[i] ^ v[i] ^ v[i + 8])
 }
 
+fn thumb_rounds(v: &mut [u32; 16], m: &[u32; 16]) {
+    // SAFETY: both arrays contain 16 aligned words. The 160 public schedule
+    // offsets are multiples of four in 0..=60. Only v is written and the
+    // routine retains no pointers.
+    unsafe {
+        b2s_rounds(v, m, &OFFSETS);
+    }
+}
+
+#[cfg(feature = "bench")]
 #[inline(never)]
 fn rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     macro_rules! g {
@@ -144,7 +165,6 @@ fn rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     }
 }
 
-#[cfg(target_arch = "arm")]
 const OFFSETS: [[u8; 16]; 10] = {
     let mut offsets = SIGMA;
     let mut i = 0;
@@ -155,9 +175,7 @@ const OFFSETS: [[u8; 16]; 10] = {
     offsets
 };
 
-#[cfg(target_arch = "arm")]
 core::arch::global_asm!(include_str!("rounds.S"), options(raw));
-#[cfg(target_arch = "arm")]
 extern "C" {
     fn b2s_rounds(v: &mut [u32; 16], m: &[u32; 16], offsets: &[[u8; 16]; 10]);
 }

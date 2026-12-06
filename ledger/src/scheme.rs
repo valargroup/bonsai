@@ -2,11 +2,8 @@
 use crate::address::{Address, ForsTree, WotsHash};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{
-    digest::{
-        consts::{U32, U64},
-        core_api::UpdateCore,
-    },
-    Blake2b512, Blake2bCore, Blake2s256, Blake2sCore, Digest,
+    digest::{consts::U64, core_api::UpdateCore},
+    Blake2b512, Blake2bCore, Blake2s256, Digest,
 };
 use core::ops::Range;
 use hybrid_array::Array;
@@ -14,7 +11,6 @@ use typenum::{U18, U20};
 #[cfg(feature = "bench")]
 pub mod bench;
 mod cache_tag;
-#[cfg(feature = "bench")]
 mod fast;
 mod lower_cache;
 pub const N: usize = 20;
@@ -199,39 +195,24 @@ fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
 
 /// The seed is never the final block because every call appends an address.
 struct TreeHash {
-    #[cfg(feature = "bench")]
-    backend: fast::Backend,
-    short: Blake2sCore<U32>,
+    short: fast::Short,
     long: Blake2bCore<U64>,
 }
 impl TreeHash {
     fn new(pk_seed: &[u8; N]) -> Self {
+        Self::with_short(pk_seed, fast::Short::thumb(pk_seed))
+    }
+
+    fn with_short(pk_seed: &[u8; N], short: fast::Short) -> Self {
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
-        let mut short = Blake2sCore::<U32>::default();
         let mut long = Blake2bCore::<U64>::default();
-        short.update_blocks(core::slice::from_ref((&padded[..64]).into()));
         long.update_blocks(&[padded.into()]);
-        Self {
-            #[cfg(feature = "bench")]
-            backend: fast::Backend::Reference,
-            short,
-            long,
-        }
+        Self { short, long }
     }
+
     fn f(&self, address: &impl Address, value: &Node) -> Node {
-        #[cfg(feature = "bench")]
-        if let Some(node) = self
-            .backend
-            .hash(&self.short, &address.compressed().0, &value.0)
-        {
-            return Array(node);
-        }
-        let digest = Blake2s256::from_core(self.short.clone())
-            .chain_update(address.compressed())
-            .chain_update(value)
-            .finalize();
-        Array(digest[..N].try_into().unwrap())
+        Array(self.short.hash(&address.compressed().0, &value.0))
     }
     fn t(&self, address: &impl Address, nodes: &[u8]) -> Node {
         let digest = Blake2b512::from_core(self.long.clone())

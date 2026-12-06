@@ -9,7 +9,9 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-See [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) for the exact builds measured. The current build uses RustCrypto BLAKE2s-256 and BLAKE2b-512. It builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
+The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for the short hash F on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves. RustCrypto still handles WOTS digit hashing and BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) cover the earlier RustCrypto streaming build.
+
+The app builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
 
 To reproduce a signature, run the emulator in one terminal:
 
@@ -65,8 +67,8 @@ Omit `--usb` to check correctness in Speculos. Emulator timings do not predict d
 Only the bench app accepts the implementation number in P2 of HASH and KEYGEN.
 KEYGEN fixes it for that key, including signing. The choices are RustCrypto's
 digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
-rounds (3). The last two share the same Rust seed compression and final block
-layout. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
+rounds (3). The last two use their respective rounds for both the seed and final
+blocks. The Thumb-2 choice uses the same short hash as the streaming app. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
 and 20-byte input, then take the first 20 digest bytes. Digit hashing and
 BLAKE2b use RustCrypto throughout. The experimental code is for public test
 keys only and has not been audited for secret handling or side channels.
