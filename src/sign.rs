@@ -261,9 +261,10 @@ impl SigningKey {
     /// 1. The key material still matches the digest recorded at key generation: the mode, both
     ///    secret seeds, the public seed and the public key. A changed value would make every
     ///    later signature wrong, and both computations below would agree on it.
-    /// 2. Two computations of the whole signature agree on every byte. They share only the
-    ///    public key and the top tree from key generation. Each derives the randomizer, builds
-    ///    the FORS trees and both lower trees, and runs every serial counter search again.
+    /// 2. Two computations of the whole signature agree on every byte. Besides the key
+    ///    material, they share only the top tree and the hash states from key generation. Each
+    ///    derives the randomizer, builds the FORS trees and both lower trees, and runs every
+    ///    serial counter search again.
     /// 3. The signature verifies under the key's public key, by code that shares no state with
     ///    the two computations.
     ///
@@ -272,6 +273,9 @@ impl SigningKey {
     /// reach. Verification alone misses it, and the comparison of step 2 catches it.
     /// Verification catches a wrong value common to both computations in code the verifier
     /// does not share, such as a corrupted top-tree node.
+    ///
+    /// The checks assume one fault per call. Two faults, such as one that corrupts a
+    /// computation and one that skips the comparison, can release a faulty signature.
     ///
     /// The key-material check runs before and after the two computations, so a change during
     /// either also withholds the signature. On success the bytes equal [`Self::sign`]'s. The
