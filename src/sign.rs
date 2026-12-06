@@ -324,9 +324,10 @@ impl SigningKey {
                 }
                 index >>= 1;
                 height += 1;
-                node = self.hashes.t(
+                node = self.hashes.h(
                     key.fors_node(height as u32, (first >> height) + index),
-                    &[waiting[height - 1], node],
+                    &waiting[height - 1],
+                    &node,
                 );
             }
         }
@@ -400,7 +401,9 @@ impl SigningKey {
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             pair.push(mac.finalize()[..N].try_into().unwrap());
-            let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
+            let parent = self
+                .hashes
+                .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
             levels.push(vec![parent]);
         }
         let trace = TreeTrace {
@@ -464,7 +467,7 @@ fn merkle_levels(
         let parents = below
             .chunks_exact(2)
             .zip(0..)
-            .map(|(pair, index)| hashes.t(address_at(height, index), pair))
+            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
             .collect();
         levels.push(parents);
     }

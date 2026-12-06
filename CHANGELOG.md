@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- FORS and XMSS parents use BLAKE2s-256. The scheme labels remain at v1. Key derivation now commits to the parent hash, changing public roots and signatures. Keep existing 0.3.0 keys and signatures with the 0.3.0 verifier. Key and signature sizes are unchanged.
+- Trace counts now report binary parents under `h`. Only FORS roots and WOTS chain ends contribute to `t` and `t_blocks`.
+
 ## 0.3.0 (2026-12-06)
 
 This is the first release under the `zpq-blake2-160` name. The previous Bonsai

@@ -511,6 +511,20 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         files.push((format!("{number}.sig"), signature.to_vec()));
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
+    // The Ledger phase benchmark uses different public fixtures from the streaming app.
+    let mut bench = String::new();
+    for iteration in 0u32..10 {
+        let counter = iteration.to_le_bytes();
+        let seeds = [9, 10, 11].map(|role: u8| {
+            core::array::from_fn(|i| role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29))
+        });
+        let signer = key(seeds);
+        let mut message = b"keystone pq signature benchmark "[..28].to_vec();
+        message.extend(iteration.to_be_bytes());
+        let fingerprint = Sha256::digest(signer.sign(&message));
+        bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
+    }
+    files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
     let mut cases = cases();
     cases.push(custody_case());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
@@ -742,7 +756,7 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "8c3d4d624b3141230979eac28fa52c798daaaf3c01e75f24ff2ff9c24becaf396d4439e0cc028c3da2d2f9523d31e76cf5342011da26fae838790323e945e459"
+        "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf"
     );
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
@@ -758,6 +772,16 @@ fn key_derivation_binds_the_published_parameter_block() {
             let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
+            // The previous parameter block ended before the parent hash name.
+            // Even with identical v1 labels, neither secret may be reused.
+            let previous = PARAMETER_BLOCK
+                .strip_suffix(b"\x00\x00\x00\x0bBLAKE2s-256")
+                .unwrap();
+            let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
+            old.update(KEY_LABEL);
+            old.update(&[mode as u8, role]);
+            old.update(&Blake2b512::digest(previous));
+            assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
             secrets.push(secret);
         }
     }
@@ -930,7 +954,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets([0xa7; N], [0; N], KeyMode::Regular);
-    assert_eq!(hex(&seed), "d7c580c91271e9f049d04401de71834f5062664c");
+    assert_eq!(hex(&seed), "4ea9596e1d573a00e7004ef2706460adcf70447c");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],
@@ -964,7 +988,19 @@ fn cached_seed_matches_full_blake2_inputs() {
         .chain_update(value)
         .finalize();
     assert_eq!(hashes.f(address, &value), f[..N]);
-    for count in [2, FORS_TREES, WOTS_CHAINS] {
+    let right = [0xb9; N];
+    for address in [address, Position::new(0, 42).fors_node(1, 3)] {
+        let h = Blake2s256::new()
+            .chain_update(seed)
+            .chain_update([0; 64 - N])
+            .chain_update(address)
+            .chain_update(value)
+            .chain_update(right)
+            .finalize();
+        assert_eq!(hashes.h(address, &value, &right), h[..N]);
+        assert_ne!(hashes.h(address, &right, &value), h[..N]);
+    }
+    for count in [FORS_TREES, WOTS_CHAINS] {
         let nodes = vec![value; count];
         let t = Blake2b512::new()
             .chain_update(seed)
