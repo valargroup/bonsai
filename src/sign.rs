@@ -2,7 +2,8 @@
 //!
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
-//! drop but is not hardened against side channels. [`SigningKey::sign`] computes a signature once
+//! drop, and wipes every other secret value it computes when that value goes out of scope, but is
+//! not hardened against side channels. [`SigningKey::sign`] computes a signature once
 //! and checks nothing. [`SigningKey::sign_checked`] and [`SigningKey::from_seeds_checked`] withhold
 //! their output unless two computations agree, which guards against a single computation fault.
 use crate::backend::{Backend, Hmac, Sha512Core, Signer, State};
