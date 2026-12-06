@@ -5,7 +5,7 @@
 //! drop but is not hardened against side channels. [`SigningKey::sign`] computes a signature once
 //! and checks nothing. [`SigningKey::sign_checked`] and [`SigningKey::from_seeds_checked`] withhold
 //! their output unless two computations agree, which guards against a single computation fault.
-use crate::backend::{Backend, Hmac, Signer, State};
+use crate::backend::{Backend, Hmac, Sha512Core, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
@@ -20,8 +20,8 @@ use alloc::{vec, vec::Vec};
 use core::{fmt, ops::RangeInclusive};
 use zeroize::Zeroize;
 
-/// HMAC-SHA512 on the signer's SHA-512 core.
-type SignerHmac = Hmac<<Signer as Backend>::Long>;
+/// HMAC-SHA512 on the crate's SHA-512 core, whose keyed states wipe themselves on drop.
+type SignerHmac = Hmac<Sha512Core>;
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;

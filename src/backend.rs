@@ -22,21 +22,38 @@ pub(crate) trait State<const SIZE: usize>: Clone {
 
 #[cfg(feature = "ring-verifier")]
 pub(crate) use accelerated::Verifier;
-#[cfg(all(test, feature = "sign"))]
+#[cfg(feature = "sign")]
 pub(crate) use portable::Sha512Core;
 #[cfg(not(feature = "ring-verifier"))]
 pub(crate) use portable::Signer as Verifier;
 #[cfg(feature = "sign")]
 pub(crate) use portable::Signer;
 
-/// HMAC over a backend's 64-byte hash. The signer uses it with its own SHA-512, so on 32-bit
-/// ARM signing never runs `sha2`'s SHA-512 code.
+/// HMAC over a backend's 64-byte hash. The signer uses it with its own SHA-512, [`Sha512Core`],
+/// on every target: on 32-bit ARM signing never runs `sha2`'s SHA-512 code, and the crate can
+/// wipe the states it keeps.
+///
+/// After [`Hmac::new`], the inner and outer states are as good as the key: they compute the HMAC
+/// of any message. Over [`Sha512Core`] each state wipes itself on drop, so every copy of them,
+/// including the clone each randomizer trial takes, is wiped on every exit.
 #[cfg(feature = "sign")]
 #[derive(Clone)]
 pub(crate) struct Hmac<L: State<64>> {
     inner: L,
     outer: L,
 }
+
+// Both states wipe themselves on drop.
+#[cfg(feature = "sign")]
+impl<L: State<64> + zeroize::ZeroizeOnDrop> zeroize::ZeroizeOnDrop for Hmac<L> {}
+
+// Every type that holds a state keyed by a secret wipes itself on drop.
+#[cfg(feature = "sign")]
+const _: () = {
+    const fn wipes_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+    wipes_on_drop::<Sha512Core>();
+    wipes_on_drop::<Hmac<Sha512Core>>();
+};
 
 #[cfg(feature = "sign")]
 impl<L: State<64>> Hmac<L> {
@@ -185,9 +202,11 @@ mod accelerated {
 
 #[cfg(any(feature = "sign", not(feature = "ring-verifier")))]
 mod portable {
-    #[cfg(any(target_arch = "arm", test))]
+    #[cfg(any(target_arch = "arm", feature = "sign"))]
     use super::compress;
     use super::{Backend, State};
+    #[cfg(feature = "sign")]
+    use zeroize::{Zeroize, ZeroizeOnDrop};
     pub(crate) struct Signer;
     impl Backend for Signer {
         type Short = RustCrypto<sha2::Sha256>;
@@ -201,8 +220,9 @@ mod portable {
     }
 
     /// SHA-512 over [`compress::sha512`], so on 32-bit ARM the signer's multi-node T, message
-    /// digest and HMAC use the same core as its direct paths.
-    #[cfg(any(target_arch = "arm", test))]
+    /// digest and HMAC use the same core as its direct paths. The signer's HMAC uses it on every
+    /// target. With the `sign` feature it wipes its state and buffer on drop.
+    #[cfg(any(target_arch = "arm", feature = "sign"))]
     #[derive(Clone)]
     pub(crate) struct Sha512Core {
         state: [u64; 8],
@@ -213,7 +233,29 @@ mod portable {
         blocks: u64,
     }
 
-    #[cfg(any(target_arch = "arm", test))]
+    #[cfg(feature = "sign")]
+    impl Zeroize for Sha512Core {
+        fn zeroize(&mut self) {
+            self.state.zeroize();
+            self.block.zeroize();
+            self.filled.zeroize();
+            self.blocks.zeroize();
+        }
+    }
+
+    /// A keyed HMAC state is as good as the key, so every copy is wiped when it goes out of
+    /// scope, on every exit.
+    #[cfg(feature = "sign")]
+    impl Drop for Sha512Core {
+        fn drop(&mut self) {
+            self.zeroize();
+        }
+    }
+
+    #[cfg(feature = "sign")]
+    impl ZeroizeOnDrop for Sha512Core {}
+
+    #[cfg(any(target_arch = "arm", feature = "sign"))]
     impl State<64> for Sha512Core {
         fn new() -> Self {
             Self {
@@ -272,6 +314,7 @@ mod portable {
     mod tests {
         use super::Sha512Core;
         use crate::backend::Hmac;
+        use zeroize::Zeroize;
 
         /// The padded keys go straight into the compression, so the states an HMAC keeps and
         /// clones hold no key bytes.
@@ -279,6 +322,20 @@ mod portable {
         fn hmac_state_holds_no_key_bytes() {
             let hmac = Hmac::<Sha512Core>::new(&[0xa7; 40]);
             assert!(hmac.inner.block == [0; 128] && hmac.outer.block == [0; 128]);
+        }
+
+        /// The wipe that `drop` runs leaves nothing of a keyed state or of buffered input.
+        #[test]
+        fn a_wiped_core_reads_as_zeros() {
+            let mut hmac = Hmac::<Sha512Core>::new(&[0xa7; 40]);
+            hmac.update(&[0x5c; 200]);
+            assert!(hmac.inner.filled > 0 && hmac.inner.state != [0; 8]);
+            for core in [&mut hmac.inner, &mut hmac.outer] {
+                core.zeroize();
+                assert_eq!(core.state, [0; 8]);
+                assert_eq!(core.block, [0; 128]);
+                assert_eq!((core.filled, core.blocks), (0, 0));
+            }
         }
     }
 
