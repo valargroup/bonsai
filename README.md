@@ -31,7 +31,7 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 `from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
-The signer and verifier use the RustCrypto BLAKE2 implementation. Disable default features to build just the verifier. Seed derivation, randomizers and pruned siblings use native keyed BLAKE2b-512 truncated to 20 bytes. The v2 key label changes restored keys and deterministic signatures. The verification algorithm is unchanged from the HMAC draft, so its signatures still verify under their original public keys. Earlier SHA-2 keys and signatures are incompatible even though the byte lengths are unchanged.
+The signer and verifier use the RustCrypto BLAKE2 implementation. Disable default features to build just the verifier. Seed derivation, randomizers and pruned siblings use native keyed BLAKE2b-512 truncated to 20 bytes. The labels remain at v1. Switching from HMAC to native keyed mode changes restored keys and deterministic signatures. The verification algorithm is unchanged from the HMAC draft, so its signatures still verify under their original public keys. Earlier SHA-2 keys and signatures are incompatible even though the byte lengths are unchanged.
 
 ## Parameters
 
@@ -44,7 +44,7 @@ The signer and verifier use the RustCrypto BLAKE2 implementation. Disable defaul
 | Message hash | Two-stage BLAKE2b-512 over a keyed randomizer, the public key and the message itself |
 | Modeled FORS lifetime at 160 classical bits | About 2^21.48 signatures for a regular key and 2^28.78 for a custody key |
 
-On a physical Nano S Plus, the [streaming firmware](docs/measurements.md#nano-s-plus-streaming-firmware) with native keyed BLAKE2 took 17.05 s for fresh setup. Across ten signatures, median signing took 16.27 s and p90 took 17.11 s, including USB and host cache work. [Raw measurements](docs/ledger-native-blake2-streaming.csv)
+See [Nano S Plus streaming measurements](docs/measurements.md#nano-s-plus-streaming-firmware) for build-specific timings and raw samples.
 
 ## Tests
 

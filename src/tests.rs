@@ -751,7 +751,7 @@ fn key_derivation_binds_the_published_parameter_block() {
         for (role, secret) in [(0, derived.0), (1, derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
             let key = [first, second].concat();
-            let mut message = b"ZPQ-B2SB-160/key/v2".to_vec();
+            let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
@@ -930,7 +930,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets([0xa7; N], [0; N], KeyMode::Regular);
-    assert_eq!(hex(&seed), "917774ef18c4a352d33300c7564ed0feb53ea92a");
+    assert_eq!(hex(&seed), "d7c580c91271e9f049d04401de71834f5062664c");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

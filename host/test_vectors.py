@@ -16,7 +16,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-B2SB-160/key/v2"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 

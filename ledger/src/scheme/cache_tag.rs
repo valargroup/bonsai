@@ -9,7 +9,7 @@ pub(super) fn cache_tag(
     root: &[u8; 20],
 ) -> Blake2sMac256 {
     let mut mac = Blake2sMac256::new_from_slice(secret).unwrap();
-    mac.update(b"ZPQ-B2SB-160/cache-root/v2");
+    mac.update(b"ZPQ-B2SB-160/cache-root/v1");
     mac.update(public_key);
     mac.update(&[layer]);
     mac.update(&tree.to_be_bytes());
