@@ -276,6 +276,11 @@ impl SigningKey {
     /// Verification catches a wrong value common to both computations in code the verifier
     /// does not share, such as a corrupted top-tree node.
     ///
+    /// A skipped randomizer counter gives a valid signature at another position, and the
+    /// comparison withholds it too. A fault can also make a computation panic, for example when
+    /// the randomizer search accepts a position outside a regular key's live subtrees. A panic
+    /// releases nothing.
+    ///
     /// The checks assume one fault per call. Two faults, such as one that corrupts a
     /// computation and one that skips the comparison, can release a faulty signature.
     ///
@@ -449,10 +454,10 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
-                return Ok((randomizer, digest, counter.saturating_add(1)));
+            let accepted = digest.grind == 0
+                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0);
+            if tap!(RandomizerSearch(accepted), accepted) {
+                return Ok((randomizer, tap!(Digest, digest), counter.saturating_add(1)));
             }
         }
         Err(exhausted)

@@ -37,33 +37,57 @@ fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
 }
 
 /// Each class of fault site that one signature reaches: every kind of F and T output that
-/// signing computes in each layer, both derived siblings, both decisions and the accepted digits
-/// of each counter search, and every copy into the signature. One fault in either computation
-/// withholds the signature.
+/// signing computes in each layer, both derived siblings, both decisions of the randomizer
+/// search and the digest it accepts, both decisions and the accepted digits of each counter
+/// search, and every copy into the signature. One fault in either computation withholds the
+/// signature.
 #[test]
 fn a_fault_in_either_computation_withholds_the_signature() {
     let key = regular_key();
     let sites = signing_sites(&key);
-    assert_eq!(sites.len(), 37, "{sites:?}");
+    assert_eq!(sites.len(), 40, "{sites:?}");
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first computation and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
-            let (result, fired) =
-                fault::inject(site, occurrence, BIT, || key.sign_checked(MESSAGE));
+            let (result, fired) = fault::inject(site, occurrence, BIT, || {
+                panic::catch_unwind(panic::AssertUnwindSafe(|| key.sign_checked(MESSAGE)))
+            });
             assert!(fired, "{site:?} at {occurrence}");
-            assert_eq!(
-                result.err(),
-                Some(SignError::Mismatch),
-                "{site:?} at {occurrence}"
-            );
+            if site == Site::RandomizerSearch(false) {
+                // An accepted randomizer that a regular key must reject selects a leaf outside
+                // the live subtrees. The signer panics on that leaf before it returns.
+                assert!(result.is_err(), "{site:?} at {occurrence}");
+            } else {
+                assert_eq!(
+                    result.expect("no panic").err(),
+                    Some(SignError::Mismatch),
+                    "{site:?} at {occurrence}"
+                );
+            }
         }
     }
 }
 
+/// A skipped randomizer counter makes the signer take the next qualifying randomizer. The
+/// signature verifies and selects another position, so verification alone releases it.
+/// `a_fault_in_either_computation_withholds_the_signature` shows that the comparison withholds
+/// it.
+#[test]
+fn a_skipped_randomizer_gives_a_valid_signature_at_another_position() {
+    let key = regular_key();
+    let honest = key.sign(MESSAGE);
+    let (skipped, fired) =
+        fault::inject(Site::RandomizerSearch(true), 0, BIT, || key.sign(MESSAGE));
+    assert!(fired);
+    assert!(skipped[..N] != honest[..N]);
+    assert!(verify(&key.public_key(), MESSAGE, &skipped));
+}
+
 /// The negative control: without the second computation, verification lets faulted
 /// signatures through that make a one-time key sign a second value. With the middle occurrence
-/// of each class faulted, 16 of the 37 classes do: every class inside the FORS trees and the
-/// two lower trees, and a skipped counter in every layer.
+/// of each class faulted, 16 of the 38 classes outside the randomizer search's decisions do:
+/// every class inside the FORS trees and the two lower trees, and a skipped counter in every
+/// layer.
 #[test]
 fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     use Site::{Derived, Search, F, T};
@@ -72,11 +96,16 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     let honest = key.sign(MESSAGE);
     let mut released = Vec::new();
     for (&site, &count) in &signing_sites(&key) {
+        // A changed decision of the randomizer search changes the position or panics (see
+        // `a_skipped_randomizer_gives_a_valid_signature_at_another_position`).
+        if matches!(site, Site::RandomizerSearch(_)) {
+            continue;
+        }
         let (faulty, fired) = fault::inject(site, count / 2, BIT, || key.sign(MESSAGE));
         assert!(fired, "{site:?}");
-        // No fault site touches the randomizer's computation, so the signature uses the honest
-        // one-time keys. If it verifies and differs from the honest signature, one of those keys
-        // has signed a second value.
+        // No other fault site touches the randomizer's computation, so the signature uses the
+        // honest one-time keys. If it verifies and differs from the honest signature, one of
+        // those keys has signed a second value.
         assert!(faulty[..N] == honest[..N] || site == Site::RandomizerOut);
         if faulty != honest && verify(&public_key, MESSAGE, &faulty) {
             released.push(site);
