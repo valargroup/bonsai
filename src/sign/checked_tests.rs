@@ -132,6 +132,28 @@ fn a_changed_key_material_withholds_every_signature() {
     assert!(signature != regular_key().sign(MESSAGE));
 }
 
+/// Both computations read the top tree from key generation, and the key-material digest does
+/// not cover it. A changed top-tree node changes only the top sibling path, so no one-time key
+/// signs a second value, and the verifier rebuilds another root from that path. Only the
+/// verification step withholds the signature.
+#[test]
+fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
+    let honest = regular_key().sign(MESSAGE);
+    let mut key = regular_key();
+    for leaf in &mut key.top[0] {
+        leaf[0] ^= 1;
+    }
+    assert_eq!(
+        key.sign_checked(MESSAGE).err(),
+        Some(SignError::DoesNotVerify)
+    );
+    let faulty = key.sign(MESSAGE);
+    assert!(!verify(&key.public_key(), MESSAGE, &faulty));
+    let top_path = SIGNATURE_BYTES - HEIGHTS[TOP_LAYER] * N;
+    assert!(faulty[..top_path] == honest[..top_path]);
+    assert!(faulty[top_path..] != honest[top_path..]);
+}
+
 /// Each class of fault site that key generation reaches: the F and T outputs and the derived
 /// siblings of the top tree.
 #[test]

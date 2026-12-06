@@ -307,6 +307,12 @@ impl SigningKey {
     /// SHA-256 of the long-lived values that every signature depends on and that no signature
     /// recomputes: the mode, both secret seeds, the public seed the hash functions start from,
     /// and the public key.
+    ///
+    /// The digest leaves out the top tree and the hash states prepared from the public seed,
+    /// which both computations also share. A changed top-tree node either stays out of the
+    /// signature or makes it fail verification, because the verifier rebuilds the top root from
+    /// the sibling path. A changed hash state either goes unused or makes every signature fail
+    /// verification, because the verifier prepares its own.
     fn material_digest(&self) -> [u8; 32] {
         <Signer as Backend>::Short::new().hash(&[
             &[self.mode as u8],
