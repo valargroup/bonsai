@@ -31,6 +31,9 @@ jobs:
       - run: cargo test --locked
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
+      - name: Timing samples carry their provenance and match the reference to count
+        working-directory: host
+        run: python3 -m unittest test_timings
       - name: Python verifier agrees on every vector
         working-directory: host
         run: python3 -m unittest test_vectors test_transport test_fors_keys
