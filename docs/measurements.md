@@ -2,7 +2,7 @@
 
 ## Nano S Plus streaming firmware
 
-### Native keyed BLAKE2
+### Historical native keyed BLAKE2 with v2 labels
 
 On December 6, 2026, a physical Nano S Plus running OS 1.7.0 signed public fixture messages 130–139 in order over USB HID. The [default streaming build](https://github.com/valargroup/bonsai/commit/79f60ac25483082cc2cfd4a9e44d05fd8f98fdc1) had application hash `91e5a45cdd788b5531ccbe81c8aade7ff5295bc5fbfd4a812258f48d4f50b4cc`. The separate benchmark build was excluded.
 

@@ -48,7 +48,7 @@ The draft retains WOTS+C, the tree layout and the signing budgets. Review the BL
 
 The earlier draft used HMAC. Its block padding gives the same effective key for a 20-byte key and that key extended with 20 zero bytes, for the same message. The roles have fixed key lengths and distinct transcripts, and no Bonsai exploit is known from this equivalence. Native BLAKE2 encodes the key length at initialization. This simplifies separation without assuming a weakness in HMAC. [Bellare](https://eprint.iacr.org/2006/043) gives an HMAC security argument without requiring collision resistance.
 
-The key label advances to v2 while P and its four labels stay unchanged. Restoring the same inputs generates different secrets, roots and deterministic signatures. The verifier never derives secrets or recomputes a randomizer. An earlier HMAC-based signature still verifies with its original BLAKE2 public key. The signature carries no derivation version.
+The unreleased draft keeps all labels at v1. Switching from HMAC to native keyed BLAKE2 changes the derivation even with the same label and parameter block P. Restoring the same inputs generates different secrets, roots and deterministic signatures. The verifier never derives secrets or recomputes a randomizer. An earlier HMAC-based signature still verifies with its original BLAKE2 public key. The signature carries no derivation version.
 
 The authenticated host cache checks roots before reuse. It does not establish protection against fault injection or implement the full subtree root children caching countermeasure. WOTS+CS would change verification and is outside this profile.
 

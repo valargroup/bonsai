@@ -47,9 +47,9 @@ const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
 const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
-/// Label of the secret seed derivation. Its version changes with any change to the
+/// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v2";
+const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.

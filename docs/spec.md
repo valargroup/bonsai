@@ -23,7 +23,7 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Digest label | ASCII `ZPQ-B2SB-160/DGST/v1` |
 | Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
-| Key label | ASCII `ZPQ-B2SB-160/key/v2` |
+| Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -88,7 +88,7 @@ Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 a
 
 For role byte 0 and role byte 1, compute
 
-first20(BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB-160/key/v2` || mode byte || role byte || BLAKE2b-512(P)))
+first20(BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
@@ -119,7 +119,7 @@ P is 167 bytes. Every integer is be32, and every label is be32 of its length fol
 
 BLAKE2b-512(P) is `8c3d4d624b3141230979eac28fa52c798daaaf3c01e75f24ff2ff9c24becaf396d4439e0cc028c3da2d2f9523d31e76cf5342011da26fae838790323e945e459`.
 
-P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. A change to the construction that P does not describe, such as the hash functions, the address layout or how digits are read, MUST change the key label.
+P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. This unreleased construction uses v1 for all labels. After release, a change to the construction that P does not describe, such as the hash functions, the address layout or how digits are read, MUST change the key label.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
