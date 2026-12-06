@@ -78,7 +78,9 @@ The following distinctions separate the roles.
 - BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
 - Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
 
-For I to share an input with T, bytes 60 through 79 of I (PK.root) must all be zero because T pads S with zeros. Producing a valid tree with this root requires a preimage of T for that fixed value. This argument applies to a root computed from a tree. An arbitrary public-key byte string can contain a zero root. Keyed initialization provides no separation between these two unkeyed calls.
+Within one key, I and T cannot share an input. In bytes 0–19, equality would require the public seed of T to equal the nonzero message label. In bytes 40–59, the same seed in I would have to be zero because T pads its seed with zeros through byte 127.
+
+Across keys, equality requires the tree key's seed to equal the message label. The digest input must have an all-zero randomizer, public seed and root (bytes 20–79). M must then equal 48 zero bytes followed by the exact address and node bytes of T. An arbitrary public-key string can encode a zero root, but producing a valid tree with that root requires a preimage of T for a fixed value. Both calls are unkeyed, so keyed initialization plays no part in this argument.
 
 ## 4. Key generation
 
