@@ -1,6 +1,6 @@
 //! Checks of the public verifier against the checked-in signatures.
 use std::{fs, path::Path};
-use zpq_sha2_160::{verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+use zpq_sha2_160::{is_canonical, verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 
 fn vector(name: &str) -> Vec<u8> {
     fs::read(
@@ -18,6 +18,7 @@ fn accepts_the_ten_fixture_signatures() {
         let message = vector(&format!("{number}.msg"));
         let signature = vector(&format!("{number}.sig"));
         assert!(verify(&key, &message, &signature), "vector {number}");
+        assert!(is_canonical(&key, &message, &signature), "vector {number}");
     }
 }
 

@@ -10,7 +10,7 @@ use crate::params::{
     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
-use crate::{fors, verify, wots, KeyMode, SigningKey};
+use crate::{fors, is_canonical, verify, wots, KeyMode, SigningKey};
 use core::cell::Cell;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256, Sha512};
@@ -637,6 +637,50 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
             [true; HEIGHTS.len()],
             "{}",
             case.name
+        );
+        assert!(
+            is_canonical(&case.public_key, &case.message, &case.signature),
+            "{}",
+            case.name
+        );
+    }
+}
+
+/// `is_canonical` accepts exactly the valid signatures whose counters are all the smallest:
+/// every labelled case but the second-counter one, and no signature that takes the second
+/// qualifying counter in any one layer.
+#[test]
+fn is_canonical_accepts_only_valid_signatures_with_the_smallest_counters() {
+    for case in cases() {
+        assert_eq!(
+            is_canonical(&case.public_key, &case.message, &case.signature),
+            case.valid && case.name != SECOND_COUNTER_CASE,
+            "{}",
+            case.name
+        );
+    }
+    let signer = key(counting_seeds());
+    let public_key = signer.public_key();
+    let message = b"second counter";
+    assert!(is_canonical(&public_key, message, &signer.sign(message)));
+    for layer in 0..HEIGHTS.len() {
+        let passed_over = Cell::new(false);
+        let second_counter = signer.sign_with(message, |at, clear, sum| {
+            clear && sum == WOTS_DIGIT_SUM && (at != layer || passed_over.replace(true))
+        });
+        assert!(
+            verify(&public_key, message, &second_counter),
+            "layer {layer}"
+        );
+        let mut expected = [true; HEIGHTS.len()];
+        expected[layer] = false;
+        assert_eq!(
+            smallest_counters(&public_key, message, &second_counter),
+            expected
+        );
+        assert!(
+            !is_canonical(&public_key, message, &second_counter),
+            "layer {layer}"
         );
     }
 }
