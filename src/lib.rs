@@ -28,6 +28,8 @@ extern crate alloc;
 extern crate std;
 
 mod backend;
+#[cfg(all(test, feature = "sign"))]
+mod bench_vectors;
 mod fors;
 mod hash;
 #[cfg(all(

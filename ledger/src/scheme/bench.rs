@@ -10,9 +10,10 @@ use super::{
 };
 use crate::address::{Address, ForsTree, HashTree, WotsHash};
 use crate::AppSW;
+use blake2::{Blake2b, Blake2b512, Blake2bCore, Blake2s256, Blake2sCore};
 use core::cell::Cell;
 use core::ops::Range;
-use hmac::{Hmac, Mac};
+use hmac::{Mac, SimpleHmac};
 use hybrid_array::Array;
 use ledger_device_sdk::io::{ApduHeader, Comm, Command, CommandResponse};
 use ledger_device_sdk::sys::{
@@ -20,6 +21,10 @@ use ledger_device_sdk::sys::{
     cx_sha512_init_no_throw, cx_sha512_t, CX_LAST,
 };
 use sha2::digest::generic_array::GenericArray;
+use sha2::digest::{
+    consts::{U32, U64},
+    core_api::{BlockSizeUser, UpdateCore},
+};
 use sha2::{Digest, Sha256, Sha512};
 
 /// The message the Keystone bench signs.
@@ -62,24 +67,112 @@ enum Backend {
     Os,
     /// The signer's own hashing: [`lean`] and the functions of [`Key`] and [`TreeHash`].
     Lean,
+    Blake2b,
+    Mixed,
+    Blake3,
+    Blake2s,
+    OsBlake2b,
 }
 
 impl Backend {
-    /// The backend P2 names: 0 portable, 1 the OS, 2 lean.
+    /// P2 selects a hash suite for the lifetime of the key.
     fn from_p2(p2: u8) -> Result<Self, AppSW> {
         match p2 {
             0 => Ok(Backend::Portable),
             1 => Ok(Backend::Os),
             2 => Ok(Backend::Lean),
+            3 => Ok(Self::Blake2b),
+            4 => Ok(Self::Mixed),
+            5 => Ok(Self::Blake3),
+            6 => Ok(Self::Blake2s),
+            7 => Ok(Self::OsBlake2b),
             _ => Err(AppSW::WrongP1P2),
         }
     }
 }
 
+impl Backend {
+    /// Fixed-width labels keep the lengths and fields of the SHA transcripts.
+    fn label<const L: usize>(self, label: &[u8]) -> [u8; L] {
+        let mut bytes: [u8; L] = label.try_into().unwrap();
+        bytes[4..8].copy_from_slice(self.tag());
+        bytes
+    }
+
+    fn tag(self) -> &'static [u8; 4] {
+        match self {
+            Self::Blake2b | Self::OsBlake2b => b"B2BB",
+            Self::Mixed => b"B2SB",
+            Self::Blake3 => b"B3XB",
+            Self::Blake2s => b"B2SS",
+            _ => b"SHA2",
+        }
+    }
+
+    fn short_hash(self, input: &[u8]) -> [u8; 32] {
+        match self {
+            Self::Blake2b => Blake2b::<U32>::digest(input).into(),
+            Self::Mixed | Self::Blake2s => Blake2s256::digest(input).into(),
+            Self::Blake3 => *blake3::hash(input).as_bytes(),
+            _ => Sha256::digest(input).into(),
+        }
+    }
+
+    fn seeds(self, first: &Node, second: &Node) -> (Node, Node) {
+        match self {
+            Self::Blake2s => derive::<Blake2s256>(self, first, second),
+            Self::Blake2b | Self::Mixed | Self::Blake3 => derive::<Blake2b512>(self, first, second),
+            _ => regular_seeds(&first.0, &second.0),
+        }
+    }
+
+    fn sibling(self, key: &Key, tree: &WotsHash, height: usize) -> Node {
+        let mut address = tree.tree_adrs();
+        address.tree_height.set(height as u32);
+        address.tree_index.set(1);
+        let label = self.label::<27>(super::PRUNED_NODE_LABEL);
+        let address = address.compressed();
+        let parts: [&[u8]; 3] = [&key.pk_seed, &label, &address];
+        match self {
+            Self::Blake2s => mac_node::<Blake2s256>(&key.sk_prf, &parts),
+            Self::Blake2b | Self::Mixed | Self::Blake3 => {
+                mac_node::<Blake2b512>(&key.sk_prf, &parts)
+            }
+            _ => key.surrogate(tree, height),
+        }
+    }
+}
+
+fn mac_node<D: Digest + BlockSizeUser>(key: &[u8], parts: &[&[u8]]) -> Node {
+    let mut mac = SimpleHmac::<D>::new_from_slice(key).unwrap();
+    for part in parts {
+        mac.update(part);
+    }
+    truncate(&mac.finalize().into_bytes())
+}
+
+fn derive<D: Digest + BlockSizeUser>(
+    backend: Backend,
+    first: &Node,
+    second: &Node,
+) -> (Node, Node) {
+    let key = [first.0, second.0];
+    let mut block = super::PARAMETER_BLOCK;
+    let mut at = 16 * 4;
+    for _ in 0..4 {
+        let len = u32::from_be_bytes(block[at..at + 4].try_into().unwrap()) as usize;
+        block[at + 8..at + 12].copy_from_slice(backend.tag());
+        at += 4 + len;
+    }
+    let parameters = D::digest(block);
+    let label = backend.label::<19>(super::KEY_LABEL);
+    let derive = |role| mac_node::<D>(key.as_flattened(), &[&label, &[0, role], &parameters]);
+    (derive(0), derive(1))
+}
+
 /// Hash calls since the last reset, as the reference signer's `trace` feature counts them: F,
 /// T, the SHA-512 blocks of T, digit hashes and message digests.
-#[derive(Default)]
-struct Counts([Cell<u32>; 5]);
+struct Counts([Cell<u32>; 5], Backend);
 
 const F: usize = 0;
 const T: usize = 1;
@@ -93,42 +186,85 @@ impl Counts {
         self.0[which].set(self.0[which].get() + n);
     }
 
-    /// Counts `calls` T calls over `nodes` nodes and their SHA-512 blocks after the seed block.
+    /// Count tail blocks after the cached seed, including SHA padding where applicable.
     fn t(&self, nodes: usize, calls: u32) {
         self.add(T, calls);
-        self.add(T_BLOCKS, calls * (22 + nodes * N + 17).div_ceil(128) as u32);
+        let bytes = 22 + nodes * N;
+        let blocks = match self.1 {
+            Backend::Blake2s => bytes.div_ceil(64),
+            Backend::Mixed | Backend::Blake2b | Backend::Blake3 => bytes.div_ceil(128),
+            _ => (bytes + 17).div_ceil(128),
+        };
+        self.add(T_BLOCKS, calls * blocks as u32);
     }
 }
 
-/// RustCrypto's SHA-256 and SHA-512 after the public seed padded to one block, which the
-/// reference signer hashes once per key, and the F and T it computes from them.
+/// A seed is never the final block. Compress it eagerly with RustCrypto's
+/// block API so BLAKE2's lazy buffer doesn't redo that work on every call.
+enum Short {
+    Sha(Sha256),
+    B(Blake2bCore<U32>),
+    S(Blake2sCore<U32>),
+    Three([u8; 64]),
+}
+enum Wide {
+    Sha(Sha512),
+    B(Blake2bCore<U64>),
+    S(Blake2sCore<U32>),
+}
 struct Portable {
-    short: Sha256,
-    long: Sha512,
+    short: Short,
+    long: Wide,
+}
+
+fn seeded<C: UpdateCore + Default>(block: &[u8]) -> C {
+    let mut core = C::default();
+    core.update_blocks(core::slice::from_ref(GenericArray::from_slice(block)));
+    core
 }
 
 impl Portable {
-    /// Absorbs the seed block.
-    fn new(pk_seed: &[u8; N]) -> Self {
+    fn new(backend: Backend, pk_seed: &[u8; N]) -> Self {
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
-        Self {
-            short: Sha256::new().chain_update(&padded[..64]),
-            long: Sha512::new().chain_update(padded),
+        let short = match backend {
+            Backend::Blake2b => Short::B(seeded(&padded)),
+            Backend::Mixed | Backend::Blake2s => Short::S(seeded(&padded[..64])),
+            Backend::Blake3 => Short::Three(padded[..64].try_into().unwrap()),
+            _ => Short::Sha(Sha256::new().chain_update(&padded[..64])),
+        };
+        let long = match backend {
+            Backend::Blake2s => Wide::S(seeded(&padded[..64])),
+            Backend::Blake2b | Backend::Mixed | Backend::Blake3 => Wide::B(seeded(&padded)),
+            _ => Wide::Sha(Sha512::new().chain_update(padded)),
+        };
+        Self { short, long }
+    }
+
+    fn f(&self, address: &impl Address, value: &Node) -> Node {
+        let address = address.compressed();
+        match &self.short {
+            Short::Sha(h) => finish(h.clone(), &address, value),
+            Short::B(h) => finish(Blake2b::<U32>::from_core(h.clone()), &address, value),
+            Short::S(h) => finish(Blake2s256::from_core(h.clone()), &address, value),
+            Short::Three(seed) => {
+                // These inputs fit a single BLAKE3 chunk. Avoid a full tree stack.
+                let mut input = [0; 106];
+                input[..64].copy_from_slice(seed);
+                input[64..86].copy_from_slice(&address);
+                input[86..].copy_from_slice(value);
+                truncate(blake3::hash(&input).as_bytes())
+            }
         }
     }
 
-    /// F: SHA-256 over the seed block, `address` and `value`.
-    fn f(&self, address: &impl Address, value: &Node) -> Node {
-        let short = self.short.clone().chain_update(address.compressed());
-        truncate(&short.chain_update(value).finalize())
-    }
-
-    /// T: SHA-512 over the seed block, `address` and the nodes' bytes, which the reference signer
-    /// hashes as one slice.
     fn t(&self, address: &impl Address, nodes: &[u8]) -> Node {
-        let long = self.long.clone().chain_update(address.compressed());
-        truncate(&long.chain_update(nodes).finalize())
+        let address = address.compressed();
+        match &self.long {
+            Wide::Sha(h) => finish(h.clone(), &address, nodes),
+            Wide::B(h) => finish(Blake2b512::from_core(h.clone()), &address, nodes),
+            Wide::S(h) => finish(Blake2s256::from_core(h.clone()), &address, nodes),
+        }
     }
 
     /// The secret start of chain `chain` of the one-time key at `address`.
@@ -160,22 +296,26 @@ impl Portable {
     }
 }
 
+fn finish(h: impl Digest, address: &[u8], nodes: &[u8]) -> Node {
+    truncate(&h.chain_update(address).chain_update(nodes).finalize())
+}
+
 /// The reference signer's digit search, hashing the whole input with RustCrypto for each counter.
 /// Returns what [`Key::digit_search`] returns.
 fn portable_digit_search(
+    backend: Backend,
     pk_seed: &Node,
     address: &WotsHash,
     message: &Node,
 ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-    let address = address.compressed();
+    let mut input = [0; 86];
+    input[..20].copy_from_slice(&backend.label::<20>(WOTS_LABEL));
+    input[20..40].copy_from_slice(pk_seed);
+    input[40..62].copy_from_slice(&address.compressed());
+    input[62..82].copy_from_slice(message);
     (0..=u32::MAX).find_map(|counter| {
-        let hash = Sha256::new()
-            .chain_update(WOTS_LABEL)
-            .chain_update(pk_seed)
-            .chain_update(address)
-            .chain_update(message)
-            .chain_update(counter.to_be_bytes())
-            .finalize();
+        input[82..].copy_from_slice(&counter.to_be_bytes());
+        let hash = backend.short_hash(&input);
         let digits = wots_digits(&hash);
         let sum = digits.iter().sum::<u32>();
         (hash[0] & 0x80 == 0 && sum == WOTS_DIGIT_SUM).then_some((counter, digits))
@@ -184,41 +324,80 @@ fn portable_digit_search(
 
 /// The reference signer's randomizer search, hashing the HMAC and both digest stages whole with
 /// RustCrypto for each counter. Returns what [`find_randomizer`] returns.
-fn portable_randomizer(
+fn portable_randomizer<D: Digest + BlockSizeUser + Clone>(
+    backend: Backend,
+    message: &[u8],
     sk_prf: &[u8; N],
     pk_seed: &[u8; N],
     root: &[u8; N],
 ) -> Option<([u8; N], [u8; 31], u32)> {
-    let mut mac = Hmac::<Sha512>::new_from_slice(sk_prf).unwrap();
+    let label = backend.label::<20>(MESSAGE_LABEL);
+    let digest_label = backend.label::<20>(DIGEST_LABEL);
+    let mut mac = SimpleHmac::<D>::new_from_slice(sk_prf).unwrap();
     mac.update(pk_seed);
-    mac.update(MESSAGE_LABEL);
-    mac.update(&MESSAGE);
+    mac.update(&label);
+    mac.update(message);
     let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
     (0..=u32::MAX).find_map(|counter| {
         let tag = mac.clone().chain_update(counter.to_be_bytes()).finalize();
         let randomizer: [u8; N] = tag.into_bytes()[..N].try_into().unwrap();
-        let inner = Sha512::new()
-            .chain_update(MESSAGE_LABEL)
+        let inner = D::new()
+            .chain_update(label)
             .chain_update(randomizer)
             .chain_update(pk_seed)
             .chain_update(root)
-            .chain_update(MESSAGE)
+            .chain_update(message)
             .finalize();
-        let digest = Sha512::new()
-            .chain_update(DIGEST_LABEL)
+        let digest = D::new()
+            .chain_update(digest_label)
             .chain_update(randomizer)
             .chain_update(pk_seed)
             .chain_update(inner)
             .chain_update([0; 4])
             .finalize();
         let position = bits(&digest, fors_bits, TOTAL_HEIGHT as usize);
-        (position & PRUNED_POSITION_BITS == 0)
-            .then(|| (randomizer, digest[..31].try_into().unwrap(), counter + 1))
+        (position & PRUNED_POSITION_BITS == 0).then(|| {
+            (
+                randomizer,
+                digest[..31].try_into().unwrap(),
+                counter.saturating_add(1),
+            )
+        })
     })
 }
 
 /// Input for the OS rows: twenty SHA-256 or ten SHA-512 blocks per call.
 static OS_INPUT: [u8; 1280] = [0x5a; 1280];
+
+fn stream<D: Digest>(out: &mut [u8; 64], block: usize) -> usize {
+    let mut hash = D::new();
+    for _ in 0..HASH_CALLS as usize * block / OS_INPUT.len() {
+        hash.update(OS_INPUT);
+    }
+    words(out, &hash.finalize())
+}
+
+#[inline(never)]
+fn blake3_stream(out: &mut [u8; 64]) -> usize {
+    let mut hash = blake3::Hasher::new();
+    for _ in 0..HASH_CALLS / 20 {
+        hash.update(&OS_INPUT);
+    }
+    words(out, hash.finalize().as_bytes())
+}
+
+fn os_hash<D: ledger_device_sdk::hash::HashInit>(out: &mut [u8; 64], bytes: usize) -> usize {
+    let mut hash = D::new();
+    for _ in 0..HASH_CALLS / 10 {
+        if hash.update(&OS_INPUT).is_err() {
+            return 0;
+        }
+    }
+    if hash.finalize(out).is_err() {
+        return 0;
+    }
+    bytes
+}
 
 /// Runs one hash row with the Keystone bench's inputs and writes its final output, so the work
 /// cannot be skipped and the host can check it. Rows: SHA-256 blocks, SHA-512 blocks, F, T over
@@ -230,6 +409,14 @@ fn hash_row(row: u8, backend: Backend, out: &mut [u8; 64]) -> usize {
     // Every row hashes at addresses in tree 0 of layer 0.
     let start = WotsHash::default();
     match (row, backend) {
+        (0, Backend::OsBlake2b) => os_hash::<ledger_device_sdk::hash::blake2::Blake2b_256>(out, 32),
+        (1, Backend::OsBlake2b) => os_hash::<ledger_device_sdk::hash::blake2::Blake2b_512>(out, 64),
+        (0, Backend::Blake2b) => stream::<Blake2b<U32>>(out, 128),
+        (0, Backend::Blake3) => blake3_stream(out),
+        (0, Backend::Mixed | Backend::Blake2s) | (1, Backend::Blake2s) => {
+            stream::<Blake2s256>(out, 64)
+        }
+        (1, Backend::Mixed | Backend::Blake2b | Backend::Blake3) => stream::<Blake2b512>(out, 128),
         (_, Backend::Os) => {
             let mut digest = [0; 64];
             // SAFETY: the contexts are plain data the init calls fill in, and each pointer
@@ -299,8 +486,8 @@ fn hash_row(row: u8, backend: Backend, out: &mut [u8; 64]) -> usize {
             }
             words(out, state.map(u64::to_be_bytes).as_flattened())
         }
-        (2, Backend::Portable) => {
-            let hash = Portable::new(&seed);
+        (2, path) if path != Backend::Lean => {
+            let hash = Portable::new(backend, &seed);
             words(out, &hash.chain(&start, 0, Array([0x3c; N]), 0..HASH_CALLS))
         }
         (2, _) => {
@@ -309,10 +496,12 @@ fn hash_row(row: u8, backend: Backend, out: &mut [u8; 64]) -> usize {
             let end = TreeHash::new(&seed).chain(&mut block, 0, value, 0..HASH_CALLS, &mut [0; 64]);
             words(out, &lean::words_node(&end))
         }
-        (_, Backend::Portable) => {
-            let hash = Portable::new(&seed);
+        (_, path) if path != Backend::Lean => {
+            let hash = Portable::new(backend, &seed);
             let (nodes, calls) = if row == 3 {
                 (2, HASH_CALLS)
+            } else if row == 5 {
+                (FORS_TREES, T53_CALLS)
             } else {
                 (WOTS_CHAINS, T53_CALLS)
             };
@@ -338,7 +527,10 @@ fn hash_row(row: u8, backend: Backend, out: &mut [u8; 64]) -> usize {
             let hash = TreeHash::new(&seed);
             let mut input = [Array([0x3c; N]); WOTS_CHAINS];
             for index in 0..T53_CALLS {
-                input[0] = hash.t(&tree_node(&start, 1, index), &input);
+                input[0] = hash.t(
+                    &tree_node(&start, 1, index),
+                    &input[..if row == 5 { FORS_TREES } else { WOTS_CHAINS }],
+                );
             }
             words(out, &input[0])
         }
@@ -488,6 +680,7 @@ struct Signer {
     /// RustCrypto's seeded contexts on the portable path, none on the lean path.
     portable: Option<Portable>,
     counts: Counts,
+    message: [u8; 32],
     iteration: u32,
     phase: Phase,
     /// Randomizers tried, then counters tried in each layer.
@@ -514,10 +707,18 @@ impl Signer {
                 sk_prf: Node::default(),
                 pk_seed: Array(pk_seed),
                 root: Node::default(),
-                hash: TreeHash::new(&pk_seed),
+                hash: if backend == Backend::Lean {
+                    TreeHash::new(&pk_seed)
+                } else {
+                    TreeHash {
+                        short: [0; 8],
+                        long: [0; 8],
+                    }
+                },
             },
-            portable: (backend == Backend::Portable).then(|| Portable::new(&pk_seed)),
-            counts: Counts::default(),
+            portable: (backend != Backend::Lean).then(|| Portable::new(backend, &pk_seed)),
+            counts: Counts(Default::default(), backend),
+            message: MESSAGE,
             iteration,
             phase: Phase::Secrets,
             tries: [0; 4],
@@ -532,9 +733,10 @@ impl Signer {
     }
 
     /// Starts signing the Keystone bench message, once key setup or a signature is done.
-    fn start_signing(&mut self) -> Option<()> {
+    fn start_signing(&mut self, message: [u8; 32]) -> Option<()> {
         (self.phase == Phase::Done).then_some(())?;
-        self.counts = Counts::default();
+        self.counts.0 = Default::default();
+        self.message = message;
         self.phase = Phase::Randomizer;
         self.out_len = 0;
         self.sent = 0;
@@ -553,8 +755,10 @@ impl Signer {
         self.sent = 0;
         match phase {
             Phase::Secrets => {
-                let (sk_seed, sk_prf) =
-                    regular_seeds(&seed(9, self.iteration), &seed(10, self.iteration));
+                let (sk_seed, sk_prf) = self.counts.1.seeds(
+                    &Array(seed(9, self.iteration)),
+                    &Array(seed(10, self.iteration)),
+                );
                 (self.key.sk_seed, self.key.sk_prf) = (sk_seed, sk_prf);
             }
             Phase::Leaves { layer, batch } => {
@@ -595,7 +799,7 @@ impl Signer {
                 let address = self.wots_address(2);
                 let mut node = b.top[top_level(LIVE_HEIGHT)];
                 for (height, slot) in (LIVE_HEIGHT..).zip(&mut b.top_pruned) {
-                    *slot = self.key.surrogate(&address, height);
+                    *slot = self.counts.1.sibling(&self.key, &address, height);
                     node = self.parent(&address, height + 1, 0, &node, slot);
                 }
                 self.key.root = node;
@@ -603,7 +807,7 @@ impl Signer {
             Phase::Pruned(layer) => {
                 let address = self.wots_address(layer.into());
                 let live = LOWER_LIVE_HEIGHT as usize;
-                b.path[live] = self.key.surrogate(&address, live);
+                b.path[live] = self.counts.1.sibling(&self.key, &address, live);
                 // The layer's signature is done, so the root is what the next layer signs.
                 self.signed = self.parent(&address, live + 1, 0, &b.tree[0], &b.path[live]);
             }
@@ -704,9 +908,16 @@ impl Signer {
     #[inline(never)]
     fn randomizer(&self) -> ([u8; N], [u8; 31], u32) {
         let (sk_prf, pk_seed, root) = (&self.key.sk_prf.0, &self.key.pk_seed.0, &self.key.root.0);
-        let found = match self.portable {
-            Some(_) => portable_randomizer(sk_prf, pk_seed, root),
-            None => find_randomizer(sk_prf, pk_seed, root, &MESSAGE),
+        let backend = self.counts.1;
+        let found = match backend {
+            Backend::Lean => find_randomizer(sk_prf, pk_seed, root, &self.message),
+            Backend::Portable => {
+                portable_randomizer::<Sha512>(backend, &self.message, sk_prf, pk_seed, root)
+            }
+            Backend::Blake2s => {
+                portable_randomizer::<Blake2s256>(backend, &self.message, sk_prf, pk_seed, root)
+            }
+            _ => portable_randomizer::<Blake2b512>(backend, &self.message, sk_prf, pk_seed, root),
         };
         let found = found.expect("randomizer counter exhausted");
         self.counts.add(MESSAGE_DIGESTS, found.2);
@@ -803,7 +1014,9 @@ impl Signer {
     fn digit_search(&self, layer: usize) -> (u32, [u32; WOTS_CHAINS]) {
         let address = self.wots_address(layer);
         let found = match self.portable {
-            Some(_) => portable_digit_search(&self.key.pk_seed, &address, &self.signed),
+            Some(_) => {
+                portable_digit_search(self.counts.1, &self.key.pk_seed, &address, &self.signed)
+            }
             None => self.key.digit_search(&address, &self.signed, &mut [0; 64]),
         };
         let (counter, digits) = found.expect("one-time counter exhausted");
@@ -868,12 +1081,12 @@ impl TryFrom<ApduHeader> for Instruction {
     fn try_from(header: ApduHeader) -> Result<Self, AppSW> {
         match (header.ins, header.p1, header.p2) {
             (0x40, 0, 0) => Ok(Instruction::Nop),
-            (0x41, row @ 0..=4, p2) => match Backend::from_p2(p2)? {
-                Backend::Os if row > 1 => Err(AppSW::WrongP1P2),
+            (0x41, row @ 0..=5, p2) => match Backend::from_p2(p2)? {
+                Backend::Os | Backend::OsBlake2b if row > 1 => Err(AppSW::WrongP1P2),
                 backend => Ok(Instruction::Hash { row, backend }),
             },
             (0x42, 0, p2) => match Backend::from_p2(p2)? {
-                Backend::Os => Err(AppSW::WrongP1P2),
+                Backend::Os | Backend::OsBlake2b => Err(AppSW::WrongP1P2),
                 backend => Ok(Instruction::Keygen(backend)),
             },
             (0x43, 0, 0) => Ok(Instruction::Sign),
@@ -921,7 +1134,7 @@ fn handle<'a>(
     buffers: &mut Buffers,
 ) -> Result<CommandResponse<'a>, AppSW> {
     let data = command.get_data();
-    if !matches!(ins, Instruction::Keygen(_)) && !data.is_empty() {
+    if !matches!(ins, Instruction::Keygen(_) | Instruction::Sign) && !data.is_empty() {
         return Err(AppSW::WrongApduLength);
     }
     let iteration = match ins {
@@ -929,6 +1142,11 @@ fn handle<'a>(
             u32::from_be_bytes(data.try_into().map_err(|_| AppSW::WrongApduLength)?)
         }
         _ => 0,
+    };
+    let message = if matches!(ins, Instruction::Sign) && !data.is_empty() {
+        data.try_into().map_err(|_| AppSW::WrongApduLength)?
+    } else {
+        MESSAGE
     };
     let mut response = command.into_response();
     match ins {
@@ -942,7 +1160,7 @@ fn handle<'a>(
         Instruction::Sign => {
             signer
                 .as_mut()
-                .and_then(Signer::start_signing)
+                .and_then(|s| s.start_signing(message))
                 .ok_or(AppSW::NotReady)?;
         }
         Instruction::Step => {

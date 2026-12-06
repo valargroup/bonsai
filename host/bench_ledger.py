@@ -5,13 +5,17 @@ docs/ledger.md.
 import argparse
 import functools
 import hashlib
+import json
+import math
+from pathlib import Path
 import statistics
 import struct
 import time
 from collections import defaultdict
 
 from transport import App, HidTransport, SpeculosTransport
-from verify import SIGNATURE_BYTES, address, seeded_hash, verify
+from verify import (BLAKE2B, BLAKE2S, BLAKE3, MIXED, SHA2, SIGNATURE_BYTES,
+                    address, seeded_hash, verify)
 
 MESSAGE = b"keystone pq signature benchmark "
 NOP, HASH, KEYGEN, SIGN, STEP, READ, INFO = range(0x40, 0x47)
@@ -20,15 +24,25 @@ PATHS = {"portable": (0, ""), "os": (1, " os"), "lean": (2, " lean")}
 # The OS path runs only the two SHA rows and does not sign.
 SIGNERS = ("portable", "lean")
 OS_ROWS = 2
+COMPARISONS = {
+    "lean": (2, SHA2),
+    "portable": (0, SHA2),
+    "blake2b": (3, BLAKE2B),
+    "mixed": (4, MIXED),
+    "blake3": (5, BLAKE3),
+    "blake2s": (6, BLAKE2S),
+}
+PRIMITIVES = {**COMPARISONS, "os": (1, SHA2), "os-blake2b": (7, BLAKE2B)}
+TREE_ROWS = {3: (2, 10_000), 4: (53, 1_000), 5: (18, 1_000)}
 # The reference signer's public key and the SHA-256 of its signature for the first three
-# iterations of these seeds and this message (src/sign.rs at the pinned commit).
+# iterations of these seeds and this message (Bonsai v1 labels).
 REFERENCE = [
-    ("0b16315c7f9aa5c0e30e293457729db8dbe6012c7503e69212ef7735ef42d112fa20f9926e454bff",
-     "e1063f5d6ddf94197931f53cbaf7e92c2a96c1cc640737994d2db55829835de3"),
-    ("0a16315c7e9aa5c0e20e293456729db8dae6012c659612482fe1f91445f16303e5cb5cda03a9cfdd",
-     "62e22d783e46e874f2c40022fbbad7427d394fbd7cee818b1fa261eaf118d48a"),
-    ("0916315c7d9aa5c0e10e293455729db8d9e6012c16f6282a5b7deb4d23cc6c7644edcaad0d900cae",
-     "96bbfd1498516f4a4b7571c6e959985077306bea56c9534628c067ebde8a7021"),
+    ("0b16315c7f9aa5c0e30e293457729db8dbe6012cb5babfecca308033b9c7a5fe895d876862e7f2c7",
+     "45718c0689973d438273b985ea6301488756d17001d3b157967e59f4d2043cae"),
+    ("0a16315c7e9aa5c0e20e293456729db8dae6012c4a832eea3fa918395ef0d37bd68410ebf77c3006",
+     "dbca98ae21f50c3426437be333e5fdbe23771e0411d00fbbb25f4c51781dcd80"),
+    ("0916315c7d9aa5c0e10e293455729db8d9e6012cc5415a2969c4f87d6768c7f93a106c59e01a3883",
+     "957e41593e2e42fa1269c9aa23b987c91a36673c1288250ca54dde47566012d9"),
 ]
 # Row names in the Keystone order, and how many compressions each row's command runs.
 HASH_ROWS = (
@@ -77,20 +91,22 @@ def us(ns):
 def expected_row(row, path):
     """What hash row `row` returns on `path`: a raw SHA state, the OS's digest of the same blocks
     as one message, or F and T recomputed with hashlib from the Keystone bench's inputs."""
+    _, suite = PRIMITIVES[path]
     if row < OS_ROWS:
-        if path != "os":
+        if path in ("portable", "lean"):
             return RAW_STATES[row]
-        sha = (hashlib.sha256, hashlib.sha512)[row]
-        return sha(b"\x5a" * (64 << row) * 10_000).digest()
+        digest = (suite.short, suite.wide)[row]
+        block = (suite.short_block, suite.wide_block)[row]
+        return digest(b"\x5a" * block * 10_000).digest()
     seed = b"\x5a" * 20
     if row == 2:
-        f = seeded_hash(seed, hashlib.sha256, 64)
+        f = seeded_hash(seed, suite.short, suite.short_block)
         value = b"\x3c" * 20
         for step in range(10_000):
             value = f(address(0, 0, 0, 0, 0, step), value)
         return value
-    t = seeded_hash(seed, hashlib.sha512, 128)
-    nodes, calls = (2, 10_000) if row == 3 else (53, 1_000)
+    t = seeded_hash(seed, suite.wide, suite.wide_block)
+    nodes, calls = TREE_ROWS[row]
     inputs = [b"\x3c" * 20] * nodes
     for index in range(calls):
         inputs[0] = t(address(0, 0, 2, 0, 1, index), b"".join(inputs))
@@ -199,19 +215,108 @@ def names(allowed):
     return parse
 
 
+def write_sample(output, sample):
+    print(json.dumps(sample, sort_keys=True), file=output, flush=True)
+
+
+def compare_primitives(bench, output):
+    """Keep calls and bytes explicit. A tree operation can span several blocks."""
+    for path, (p2, suite) in PRIMITIVES.items():
+        rows = 2 if path.startswith("os") else 6
+        for row in range(rows):
+            result, ns = bench.timed(HASH, row, p2)
+            if result != expected_row(row, path):
+                raise ValueError(f"{path} row {row} failed the independent hash check")
+            name = ("short", "wide", "F", "T2", "T53", "T18")[row]
+            units = TREE_ROWS[row][1] if row in TREE_ROWS else 10_000
+            sample = dict(kind="primitive", path=path, operation=name, ns=ns, units=units)
+            if row < OS_ROWS:
+                sample["block_bytes"] = (suite.short_block, suite.wide_block)[row]
+                sample["raw_compression"] = path in ("lean", "portable")
+            write_sample(output, sample)
+            print(f"{path} {name} {ns / units / 1000:.2f} us per unit", flush=True)
+
+
+def measure_pair(bench, path, iteration, references):
+    """Time the complete exchange up to INFO. Exclude verification and file I/O."""
+    p2, suite = COMPARISONS[path]
+    number = iteration.to_bytes(4, "big")
+    message = MESSAGE[:-4] + number
+    start = time.perf_counter_ns()
+    _, start_ns = bench.timed(KEYGEN, p2=p2, data=number)
+    setup, _, pk, setup_counts, _ = run_phases(bench, keygen=True)
+    setup_wall = time.perf_counter_ns() - start
+    setup["secrets"] += start_ns
+    start = time.perf_counter_ns()
+    _, start_ns = bench.timed(SIGN, data=message)
+    phases, signature, signed_pk, counts, tries = run_phases(bench, keygen=False)
+    sign_wall = time.perf_counter_ns() - start
+    phases["start"] = start_ns
+    if pk != signed_pk or not verify(pk, message, signature, suite):
+        raise ValueError(f"{path} sample {iteration}: bad key or signature")
+    fingerprint = hashlib.sha256(signature).hexdigest()
+    if (pk.hex(), fingerprint) != references[suite.tag.decode(), iteration]:
+        raise ValueError(f"{path} sample {iteration}: differs from the Rust signer")
+    return dict(kind="pair", path=path, iteration=iteration, pk=pk.hex(),
+                signature_sha256=fingerprint, message=message.hex(), tries=tries,
+                setup_ns=sum(setup.values()), sign_ns=sum(phases.values()),
+                setup_wall_ns=setup_wall, sign_wall_ns=sign_wall,
+                setup_phases=setup, sign_phases=phases, setup_counts=setup_counts,
+                sign_counts=counts)
+
+
+def compare(bench, args):
+    """Rotate signer order across matched inputs and save every verified sample."""
+    references = {}
+    for line in Path(__file__).with_name("bench_vectors.txt").read_text().splitlines():
+        tag, iteration, pk, fingerprint = line.split()
+        references[tag, int(iteration)] = (pk, fingerprint)
+    samples = defaultdict(list)
+    paths = list(COMPARISONS)
+    with args.compare.open("x", encoding="utf8") as output:
+        write_sample(output, dict(kind="run", transport="usb" if args.usb else "speculos",
+                                  round_trip_ns=bench.round_trip, iterations=args.iterations))
+        compare_primitives(bench, output)
+        for iteration in range(args.iterations):
+            for path in paths:
+                sample = measure_pair(bench, path, iteration, references)
+                write_sample(output, sample)
+                samples[path].append(sample)
+                print(f"{path} pair {iteration + 1} verified", flush=True)
+            paths.append(paths.pop(0))
+    for metric in ("setup_ns", "sign_ns", "setup_wall_ns", "sign_wall_ns"):
+        baseline = statistics.median(s[metric] for s in samples["lean"])
+        for path, rows in samples.items():
+            values = sorted(s[metric] for s in rows)
+            p90 = values[math.ceil(0.9 * len(values)) - 1]
+            median = statistics.median(values)
+            speed = f"{baseline / median:.3f}x" if median else "below resolution"
+            print(f"{path} {metric} median={median / 1e9:.4f}s p90={p90 / 1e9:.4f}s {speed}")
+
+
 def main():
     """Runs the chosen rows, then the chosen signers."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=9999, help="localhost Speculos APDU port")
     parser.add_argument("--usb", action="store_true", help="the bench app running on a device")
-    parser.add_argument("--iterations", type=int, default=3, help="key setups and signatures per signer")
+    parser.add_argument("--iterations", type=int, default=None, help="key setups and signatures per signer")
     parser.add_argument("--paths", type=names(PATHS), default="portable,os,lean",
                         help="comma-separated hash paths for the rows")
     parser.add_argument("--signers", type=names(SIGNERS), default="portable,lean",
                         help="comma-separated signers")
+    parser.add_argument("--compare", type=Path, help="save matched SHA and BLAKE results to a new JSONL file")
     args = parser.parse_args()
+    if args.compare and (args.paths != list(PATHS) or args.signers != list(SIGNERS)):
+        parser.error("--compare runs the full matrix, omit --paths and --signers")
+    if args.iterations is None:
+        args.iterations = 10 if args.compare else 3
+    if args.iterations < 1 or (args.compare and args.iterations > 10):
+        parser.error("use a positive iteration count, at most ten for --compare")
     transport = HidTransport() if args.usb else SpeculosTransport("127.0.0.1", args.port, 600)
     bench = Bench(App(transport), 50)
+    if args.compare:
+        compare(bench, args)
+        return
     print(f'PQRUN schemes=all iterations={args.iterations} options="ledger, host-timed phases, '
           f'round trip {us(bench.round_trip)} us subtracted (p10 {us(bench.spread[0])}, '
           f'p90 {us(bench.spread[-1])})"', flush=True)

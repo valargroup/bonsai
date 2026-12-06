@@ -1,13 +1,24 @@
 //! Hash backends for the shared signer and verifier algorithms.
-pub(crate) trait Backend {
-    type Short: State<32>;
-    type Long: State<64>;
+pub trait Backend {
+    type Short: State<32> + Sync;
+    type Long: State<64> + Sync;
+    const TAG: &'static [u8; 4] = b"SHA2";
+    const SHORT_BLOCK: usize = 64;
+
+    fn label<const N: usize>(label: &[u8; N]) -> [u8; N] {
+        let mut bytes = *label;
+        bytes[4..8].copy_from_slice(Self::TAG);
+        bytes
+    }
     /// Whether F, two-node T and the signer's digit search may call [`compress`] directly on
     /// prepared midstates instead of going through `Short` and `Long`. The output is the same.
     const DIRECT: bool = false;
 }
 
-pub(crate) trait State<const SIZE: usize>: Clone {
+pub trait State<const SIZE: usize>: Clone {
+    /// The all-BLAKE2s benchmark stores a 32-byte digest in the wide output buffer.
+    const OUTPUT: usize = SIZE;
+    const BLOCK: usize = 2 * SIZE;
     fn new() -> Self;
     fn update(&mut self, input: &[u8]);
     fn finish(self) -> [u8; SIZE];
@@ -22,6 +33,8 @@ pub(crate) trait State<const SIZE: usize>: Clone {
 
 #[cfg(feature = "ring-verifier")]
 pub(crate) use accelerated::Verifier;
+#[cfg(all(test, feature = "sign"))]
+pub(crate) use portable::RustCrypto;
 #[cfg(all(test, feature = "sign"))]
 pub(crate) use portable::Sha512Core;
 #[cfg(not(feature = "ring-verifier"))]
@@ -45,8 +58,8 @@ impl<L: State<64>> Hmac<L> {
     pub(crate) fn new(key: &[u8]) -> Self {
         use zeroize::Zeroize;
         let mut block = [0u8; 128];
-        if key.len() > block.len() {
-            block[..64].copy_from_slice(&L::new().hash(&[key]));
+        if key.len() > L::BLOCK {
+            block[..L::OUTPUT].copy_from_slice(&L::new().hash(&[key])[..L::OUTPUT]);
         } else {
             block[..key.len()].copy_from_slice(key);
         }
@@ -55,11 +68,11 @@ impl<L: State<64>> Hmac<L> {
         for (out, byte) in pad.iter_mut().zip(&block) {
             *out = byte ^ 0x36;
         }
-        inner.update(&pad);
+        inner.update(&pad[..L::BLOCK]);
         for (out, byte) in pad.iter_mut().zip(&block) {
             *out = byte ^ 0x5c;
         }
-        outer.update(&pad);
+        outer.update(&pad[..L::BLOCK]);
         block.zeroize();
         pad.zeroize();
         Self { inner, outer }
@@ -71,7 +84,7 @@ impl<L: State<64>> Hmac<L> {
 
     pub(crate) fn finalize(self) -> [u8; 64] {
         let mut outer = self.outer;
-        outer.update(&self.inner.finish());
+        outer.update(&self.inner.finish()[..L::OUTPUT]);
         outer.finish()
     }
 }
@@ -188,7 +201,7 @@ mod portable {
     #[cfg(any(target_arch = "arm", test))]
     use super::compress;
     use super::{Backend, State};
-    pub(crate) struct Signer;
+    pub struct Signer;
     impl Backend for Signer {
         type Short = RustCrypto<sha2::Sha256>;
         /// On 32-bit ARM, [`compress::sha512`]'s core. Other targets keep `sha2`'s streaming,
@@ -204,7 +217,7 @@ mod portable {
     /// digest and HMAC use the same core as its direct paths.
     #[cfg(any(target_arch = "arm", test))]
     #[derive(Clone)]
-    pub(crate) struct Sha512Core {
+    pub struct Sha512Core {
         state: [u64; 8],
         block: [u8; 128],
         /// Bytes waiting in `block`, always below 128.
@@ -283,7 +296,7 @@ mod portable {
     }
 
     #[derive(Clone)]
-    pub(crate) struct RustCrypto<D>(D);
+    pub struct RustCrypto<D>(D);
 
     impl<D, const SIZE: usize> State<SIZE> for RustCrypto<D>
     where

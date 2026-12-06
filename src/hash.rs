@@ -91,8 +91,8 @@ impl<B: Backend> Hashes<B> {
         let mut long = B::Long::new();
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
-        short.update(&padded[..64]);
-        long.update(&padded);
+        short.update(&padded[..B::SHORT_BLOCK]);
+        long.update(&padded[..B::Long::BLOCK]);
         let (mut short_mid, mut long_mid) = (compress::SHA256_IV, compress::SHA512_IV);
         if B::DIRECT {
             compress::sha256(&mut short_mid, padded[..64].try_into().expect("one block"));
@@ -175,7 +175,7 @@ pub(crate) fn inner_hash<B: Backend>(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
 ) -> [u8; 64] {
-    B::Long::new().hash(&[MESSAGE_LABEL, randomizer, public_key, message])
+    B::Long::new().hash(&[&B::label(MESSAGE_LABEL), randomizer, public_key, message])
 }
 
 /// The message digest D: SHA-512 over the digest label, the randomizer, the public seed, the
@@ -187,10 +187,10 @@ pub(crate) fn message_hash<B: Backend>(
     message: &[u8],
 ) -> [u8; 64] {
     B::Long::new().hash(&[
-        DIGEST_LABEL,
+        &B::label(DIGEST_LABEL),
         randomizer,
         &public_key[..N],
-        &inner_hash::<B>(randomizer, public_key, message),
+        &inner_hash::<B>(randomizer, public_key, message)[..B::Long::OUTPUT],
         &[0; 4],
     ])
 }

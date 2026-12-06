@@ -6,9 +6,9 @@
 use crate::backend::{Backend, Hmac, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    parameter_block, DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
+    MESSAGE_LABEL, N, PARAMETER_BLOCK, PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
+    SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LABEL, WOTS_MAX_DIGIT,
 };
 #[cfg(feature = "trace")]
 use crate::trace::KeygenTrace;
@@ -16,9 +16,6 @@ use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
 use alloc::{vec, vec::Vec};
 use zeroize::Zeroize;
-
-/// HMAC-SHA512 on the signer's SHA-512 core.
-type SignerHmac = Hmac<<Signer as Backend>::Long>;
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
@@ -33,22 +30,37 @@ pub enum KeyMode {
     Custody = 1,
 }
 
+#[cfg(test)]
+pub(crate) fn derive_secrets(first: Node, second: Node, mode: KeyMode) -> (Node, Node) {
+    derive::<Signer>(first, second, mode)
+}
+
 /// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
 /// first input followed by the second, so changing either input changes both secrets. The HMAC
 /// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
 /// block, so a change to any parameter or label also gives unrelated secrets.
-pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
+fn derive<B: Backend>(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
     let mut key = [0; 2 * N];
     key[..N].copy_from_slice(&first);
     key[N..].copy_from_slice(&second);
     first.zeroize();
     second.zeroize();
-    let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
+    let block = if B::TAG == b"SHA2" {
+        PARAMETER_BLOCK
+    } else {
+        parameter_block([
+            &B::label(MESSAGE_LABEL),
+            &B::label(DIGEST_LABEL),
+            &B::label(WOTS_LABEL),
+            &B::label(PRUNED_NODE_LABEL),
+        ])
+    };
+    let parameters = B::Long::new().hash(&[&block]);
     let derive = |role: u8| -> Node {
-        let mut mac = SignerHmac::new(&key);
-        mac.update(KEY_LABEL);
+        let mut mac = Hmac::<B::Long>::new(&key);
+        mac.update(&B::label(KEY_LABEL));
         mac.update(&[mode as u8, role]);
-        mac.update(&parameters);
+        mac.update(&parameters[..B::Long::OUTPUT]);
         mac.finalize()[..N].try_into().unwrap()
     };
     let secrets = (derive(0), derive(1));
@@ -57,16 +69,18 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
 }
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
-pub struct SigningKey {
+pub type SigningKey = Key<Signer>;
+
+pub struct Key<B: Backend> {
     mode: KeyMode,
     sk_seed: Node,
     sk_prf: Node,
     public_key: [u8; PUBLIC_KEY_BYTES],
-    hashes: Hashes<Signer>,
+    hashes: Hashes<B>,
     top: Levels,
 }
 
-impl SigningKey {
+impl<B: Backend> Key<B> {
     /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
     /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
@@ -98,7 +112,7 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf) = derive::<B>(sk_seed, sk_prf, mode);
         let secrets_ns = stopwatch.lap();
         let (key, top) =
             Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
@@ -112,7 +126,7 @@ impl SigningKey {
         pk_seed: Node,
         workers: usize,
     ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf) = derive::<B>(sk_seed, sk_prf, mode);
         Self::build_derived(
             mode,
             sk_seed,
@@ -138,7 +152,7 @@ impl SigningKey {
             sk_seed,
             sk_prf,
             public_key: [0; PUBLIC_KEY_BYTES],
-            hashes: Hashes::<Signer>::new(&pk_seed),
+            hashes: Hashes::<B>::new(&pk_seed),
             top: Vec::new(),
         };
         let top = Position::new(TOP_LAYER, 0);
@@ -256,9 +270,9 @@ impl SigningKey {
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = SignerHmac::new(&self.sk_prf);
+        let mut mac = Hmac::<B::Long>::new(&self.sk_prf);
         mac.update(&self.public_key[..N]);
-        mac.update(MESSAGE_LABEL);
+        mac.update(&B::label(MESSAGE_LABEL));
         mac.update(message);
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
@@ -266,7 +280,7 @@ impl SigningKey {
             let tag = attempt.finalize();
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest::<Signer>(&randomizer, &self.public_key, message);
+            let digest = message_digest::<B>(&randomizer, &self.public_key, message);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
@@ -359,17 +373,24 @@ impl SigningKey {
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
-        let (counter, words) = (0..=u32::MAX)
-            .find_map(|counter| {
+        let (counter, digits) = if B::DIRECT {
+            let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
+            (0..=u32::MAX).find_map(|counter| {
                 let counter = counter.to_be_bytes();
                 let (clear, sum, words) = search.try_counter(&counter);
-                sum_ok(clear, sum).then_some((counter, words))
+                sum_ok(clear, sum).then(|| (counter, wots::digits_from_words(&words)))
             })
-            .expect("one-time counter exhausted");
+        } else {
+            (0..=u32::MAX).find_map(|counter| {
+                let counter = counter.to_be_bytes();
+                let (clear, digits) = wots::digits(&self.hashes, key, message, &counter);
+                sum_ok(clear, wots::digit_sum(&digits)).then_some((counter, digits))
+            })
+        }
+        .expect("one-time counter exhausted");
         let search_ns = stopwatch.lap();
         out.extend(counter);
-        for (chain, digit) in wots::digits_from_words(&words).into_iter().enumerate() {
+        for (chain, digit) in digits.into_iter().enumerate() {
             let secret = self.wots_secret(key, chain);
             out.extend(wots::chain(&self.hashes, key, chain, secret, 0, digit));
         }
@@ -394,9 +415,9 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = SignerHmac::new(&self.sk_prf);
+            let mut mac = Hmac::<B::Long>::new(&self.sk_prf);
             mac.update(&self.public_key[..N]);
-            mac.update(PRUNED_NODE_LABEL);
+            mac.update(&B::label(PRUNED_NODE_LABEL));
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             pair.push(mac.finalize()[..N].try_into().unwrap());
@@ -443,15 +464,15 @@ fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM
 }
 
-impl Drop for SigningKey {
+impl<B: Backend> Drop for Key<B> {
     fn drop(&mut self) {
         self.sk_seed.zeroize();
         self.sk_prf.zeroize();
     }
 }
 
-fn merkle_levels(
-    hashes: &Hashes<Signer>,
+fn merkle_levels<B: Backend>(
+    hashes: &Hashes<B>,
     leaves: Vec<Node>,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Levels {

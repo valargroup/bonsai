@@ -13,21 +13,21 @@ use crate::{fors, wots};
 #[must_use]
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     match (public_key.try_into(), signature.try_into()) {
-        (Ok(public_key), Ok(signature)) => verify_sized(public_key, message, signature),
+        (Ok(public_key), Ok(signature)) => verify_sized::<Verifier>(public_key, message, signature),
         _ => false,
     }
 }
 
-fn verify_sized(
+pub(crate) fn verify_sized<B: crate::backend::Backend>(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
     signature: &[u8; SIGNATURE_BYTES],
 ) -> bool {
     let (pk_seed, root) = public_key.split_at(N);
-    let hashes = Hashes::<Verifier>::new(pk_seed.try_into().expect("public key holds two nodes"));
+    let hashes = Hashes::<B>::new(pk_seed.try_into().expect("public key holds two nodes"));
     let mut signature = Reader(signature);
 
-    let digest = message_digest::<Verifier>(&signature.node(), public_key, message);
+    let digest = message_digest::<B>(&signature.node(), public_key, message);
     if digest.grind != 0 {
         return false;
     }

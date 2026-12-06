@@ -62,19 +62,19 @@ pub const SIGNATURE_BYTES: usize =
 
 /// Label of the message hash. It opens the first stage of the message digest and follows the
 /// public seed in the randomizer derivation.
-pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
+pub(crate) const MESSAGE_LABEL: &[u8; 20] = b"ZPQ-SHA2-160/FORS/v1";
 /// Label of the second stage of the message digest. A label of its own keeps the two stages
 /// apart whatever the message length.
-pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
+pub(crate) const DIGEST_LABEL: &[u8; 20] = b"ZPQ-SHA2-160/DGST/v1";
 /// Label hashed when deriving one-time-signature digits.
-pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
+pub(crate) const WOTS_LABEL: &[u8; 20] = b"ZPQ-SHA2-160/WOTS/v1";
 /// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
-pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v1";
+pub(crate) const PRUNED_NODE_LABEL: &[u8; 27] = b"ZPQ-SHA2-160/pruned-node/v1";
 /// Label of the secret seed derivation. Its version must change with any change to the
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
 /// address layout or how digits are read.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v1";
+pub(crate) const KEY_LABEL: &[u8; 19] = b"ZPQ-SHA2-160/key/v1";
 
 /// The labels in [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];
@@ -100,6 +100,19 @@ pub(crate) const PARAMETER_BLOCK_BYTES: usize = {
 /// [`PUBLISHED_PARAMETER_BLOCK`].
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
+    let bytes = parameter_block(PARAMETER_LABELS);
+    let mut at = 0;
+    while at < PARAMETER_BLOCK_BYTES {
+        assert!(
+            bytes[at] == PUBLISHED_PARAMETER_BLOCK[at],
+            "a parameter or label changed: that changes every key, see PUBLISHED_PARAMETER_BLOCK"
+        );
+        at += 1;
+    }
+    bytes
+};
+
+pub(crate) const fn parameter_block(labels: [&[u8]; 4]) -> [u8; PARAMETER_BLOCK_BYTES] {
     let mut block = BlockWriter {
         bytes: [0; PARAMETER_BLOCK_BYTES],
         len: 0,
@@ -121,21 +134,13 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(WOTS_LEADING_ZERO_BITS);
     block.integer(WOTS_COUNTER_BYTES);
     let mut label = 0;
-    while label < PARAMETER_LABELS.len() {
-        block.label(PARAMETER_LABELS[label]);
+    while label < labels.len() {
+        block.label(labels[label]);
         label += 1;
     }
     assert!(block.len == PARAMETER_BLOCK_BYTES);
-    let mut at = 0;
-    while at < PARAMETER_BLOCK_BYTES {
-        assert!(
-            block.bytes[at] == PUBLISHED_PARAMETER_BLOCK[at],
-            "a parameter or label changed: that changes every key, see PUBLISHED_PARAMETER_BLOCK"
-        );
-        at += 1;
-    }
     block.bytes
-};
+}
 
 /// The parameter block as `docs/spec.md` publishes it. The Ledger signer pins the same bytes.
 /// Changing it on purpose means new keys for every input: update this copy, the Ledger copy,

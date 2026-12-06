@@ -30,6 +30,8 @@ sha2 = { version = "0.10.9", default-features = false, features = ["compress"] }
 zeroize = { version = "1.8", default-features = false, optional = true }
 
 [dev-dependencies]
+blake2 = "0.10.6"
+blake3 = "=1.8.2"
 # An independent HMAC to check the signer's own against.
 hmac = "0.12.1"
 

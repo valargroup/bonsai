@@ -52,6 +52,57 @@ The host checks the SHA rows against known raw states or `hashlib`, the F and T 
 
 An earlier version of this bench also timed the third-party Thumb-2 assembly the signer used to link. On a Flex, with the same build settings, it took 41.3 µs per SHA-256 block and 286.5 µs per SHA-512 block, against 43.7 and 168.2 µs on the lean path.
 
+### Matched SHA and BLAKE comparison
+
+Build the Nano S Plus with `./ledger/build.sh nanosplus --features bench` and install
+it as above using the `nanosplus` release directory. The host needs the Python
+`blake3` package and, for USB, `ledgercomm[hid]`. With the research app open, run
+
+```sh
+python3 host/bench_ledger.py --usb --compare nano.jsonl
+```
+
+Omit `--usb` to check correctness with Speculos. The output must be a new file.
+The comparison rotates the following signers over ten matched samples by default.
+Use `--iterations 1` for a smoke test. The original Keystone run still uses its
+fixed message when invoked without `--compare`.
+
+| Path | P2 | Label tag | F and digit search | T, both message stages, parameter hash and HMAC |
+| --- | --- | --- | --- | --- |
+| lean | 2 | SHA2 | optimized SHA-256 | SHA-512 |
+| portable | 0 | SHA2 | SHA-256 | SHA-512 |
+| blake2b | 3 | B2BB | BLAKE2b-256 | BLAKE2b-512 |
+| mixed | 4 | B2SB | BLAKE2s-256 | BLAKE2b-512 |
+| blake3 | 5 | B3XB | BLAKE3-256 | BLAKE2b-512 |
+| blake2s | 6 | B2SS | BLAKE2s-256 | BLAKE2s-256 |
+
+These are experimental regular-mode signers for public test inputs. Each tag
+replaces `SHA2` in the five v1 labels, including the four in the parameter block.
+The short and wide tree hashes pad the seed to the corresponding primitive's
+block size. BLAKE2b-256 sets a 32-byte digest at initialization. For B2SS the
+inner digest is 32 bytes and HMAC uses 64-byte blocks. B2SS is a speed control
+because its 256-bit chaining state falls short of the proposed wide-state target.
+The BLAKE2 paths precompress the nonfinal seed block. The BLAKE3 path hashes
+the seed with each input via the single-message API.
+
+KEYGEN selects the suite and takes the zero-based iteration as usual. SIGN accepts
+an optional 32-byte message. The comparison replaces the last four bytes of the
+Keystone message with the big-endian iteration. Both SHA implementations must
+match the same reference. The Rust test in `src/bench_vectors.rs` checks the
+public keys and signature fingerprints in `host/bench_vectors.txt`. The host
+checks those values and independently verifies the signature before saving each pair.
+
+The first JSON line records the transport and median empty exchange. Primitive
+rows include the number of input blocks for throughput, or calls for F and T.
+The SHA software rows return raw compression states. OS SHA (P2 1), OS BLAKE2b
+(P2 7) and BLAKE software throughput rows finalize a stream. OS rows time the
+SDK interfaces only. The remaining lines contain times in nanoseconds, phase
+counts and search attempts. Wall time includes data reads and the final INFO
+exchange. Phase estimates subtract the median empty exchange from each timed
+command and exclude reads. Verification and logging occur outside both timers.
+The summary uses nearest-rank p90, the ninth sorted observation for ten inputs.
+The fixture timings above include a different host protocol and cache policy.
+
 ## Protocol
 
 All commands use class 0xE0 and short APDUs.
