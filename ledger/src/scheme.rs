@@ -6,7 +6,7 @@ use hybrid_array::Array;
 use lean::{FWords, Prefix256, TWords};
 use sha2::{Digest, Sha256, Sha512};
 use typenum::{U18, U20, U53};
-use zeroize::Zeroize;
+use zeroize::{DefaultIsZeroes, Zeroize};
 #[cfg(feature = "bench")]
 pub mod bench;
 mod lean;
@@ -224,7 +224,7 @@ impl TreeHash {
         let mut state = self.short;
         lean::compress256(&mut state, &block.0, w);
         let output = lean::f_output(&state);
-        state.zeroize();
+        wipe(&mut state);
         output
     }
 
@@ -295,6 +295,14 @@ static SECOND_STAGE_PADDING: [u64; 80] = {
     lean::padding_rounds(true, 128)
 };
 
+/// Overwrites `values` with zeros through volatile writes, which the compiler keeps. Every wipe
+/// in the signer calls this one loop. `zeroize` on an array inlines one store per element at each
+/// call site, and those stores added about 8 KB to the device image.
+#[inline(never)]
+pub fn wipe<Z: DefaultIsZeroes>(values: &mut [Z]) {
+    values.zeroize();
+}
+
 /// HMAC-SHA512 on [`lean`]'s compression, for a key and a message that each fit in one block.
 /// RustCrypto's `Hmac` keeps its keyed states where nothing can wipe them, and each state computes
 /// the HMAC of any message, so it is as good as the key. This one wipes both when it is dropped,
@@ -316,8 +324,8 @@ impl Hmac512 {
             let mut words = lean::be64(&block);
             let mut state = lean::SHA512_IV;
             lean::compress512(&mut state, &words, &mut w);
-            block.zeroize();
-            words.zeroize();
+            wipe(&mut block);
+            wipe(&mut words);
             state
         };
         let keyed = Self {
@@ -325,7 +333,7 @@ impl Hmac512 {
             outer: keyed_state(0x5c),
         };
         // The schedule starts with the padded key's words.
-        w.zeroize();
+        wipe(&mut w);
         keyed
     }
 
@@ -350,18 +358,18 @@ impl Hmac512 {
         let mut outer = self.outer;
         lean::compress512(&mut outer, &lean::be64(&block), &mut w);
         let tag = Array(lean::words_node(&lean::t_output(&outer)));
-        inner.zeroize();
-        outer.zeroize();
-        block.zeroize();
-        w.zeroize();
+        wipe(&mut inner);
+        wipe(&mut outer);
+        wipe(&mut block);
+        wipe(&mut w);
         tag
     }
 }
 
 impl Drop for Hmac512 {
     fn drop(&mut self) {
-        self.inner.zeroize();
-        self.outer.zeroize();
+        wipe(&mut self.inner);
+        wipe(&mut self.outer);
     }
 }
 
@@ -469,8 +477,8 @@ pub struct Key {
 
 impl Zeroize for Key {
     fn zeroize(&mut self) {
-        self.sk_seed.0.zeroize();
-        self.sk_prf.0.zeroize();
+        wipe(&mut self.sk_seed.0);
+        wipe(&mut self.sk_prf.0);
     }
 }
 
@@ -520,7 +528,7 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
     key[..N].copy_from_slice(first);
     key[N..].copy_from_slice(second);
     let mac = Hmac512::new(&key);
-    key.zeroize();
+    wipe(&mut key);
     let mut message = [0; KEY_LABEL.len() + 2 + 64];
     message[..KEY_LABEL.len()].copy_from_slice(KEY_LABEL);
     message[KEY_LABEL.len() + 2..].copy_from_slice(&Sha512::digest(PARAMETER_BLOCK));
@@ -536,8 +544,8 @@ impl KeySetup {
     /// of the secret inputs; the caller wipes the ones it holds.
     pub fn new(mut first: [u8; N], mut second: [u8; N], pk_seed: [u8; N]) -> Self {
         let (sk_seed, sk_prf) = regular_seeds(&first, &second);
-        first.zeroize();
-        second.zeroize();
+        wipe(&mut first);
+        wipe(&mut second);
         Self {
             key: Key {
                 sk_seed,
@@ -689,11 +697,11 @@ impl Key {
             *end = Array(lean::words_node(&value));
         }
         // Every chain value below the end is secret. The ends replaced the secrets in `ends`.
-        sk_seed.zeroize();
-        secrets.0.zeroize();
-        secret.zeroize();
-        steps.0.zeroize();
-        w.zeroize();
+        wipe(&mut sk_seed);
+        wipe(&mut secrets.0);
+        wipe(&mut secret);
+        wipe(&mut steps.0);
+        wipe(&mut w);
         self.hash.t(&address.pk_adrs(), &ends)
     }
 
@@ -720,11 +728,11 @@ impl Key {
             *end = Array(lean::words_node(&value));
         }
         // The chain values below each released one are secret.
-        sk_seed.zeroize();
-        secrets.0.zeroize();
-        secret.zeroize();
-        steps.0.zeroize();
-        w.zeroize();
+        wipe(&mut sk_seed);
+        wipe(&mut secrets.0);
+        wipe(&mut secret);
+        wipe(&mut steps.0);
+        wipe(&mut w);
         Some(self.hash.t(&address.pk_adrs(), &ends))
     }
 
@@ -941,11 +949,11 @@ impl Stream {
             depth += 1;
         }
         // Only the signed leaf's secret leaves the device.
-        sk_seed.zeroize();
-        secrets.0.zeroize();
-        leaves.0.zeroize();
-        secret.zeroize();
-        w256.zeroize();
+        wipe(&mut sk_seed);
+        wipe(&mut secrets.0);
+        wipe(&mut leaves.0);
+        wipe(&mut secret);
+        wipe(&mut w256);
         self.roots[tree] = Array(lean::words_node(&stack[0]));
         if tree + 1 == FORS_TREES {
             self.message = hash.t(&address.fors_roots(), &self.roots);

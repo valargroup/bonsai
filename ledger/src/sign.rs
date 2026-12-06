@@ -1,7 +1,7 @@
 //! Stream a public test signature over short APDUs.
 use crate::{
     fixture,
-    scheme::{Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
+    scheme::{wipe, Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
 use zeroize::Zeroize;
 #[cfg(test)]
@@ -57,7 +57,7 @@ impl Signer {
     /// The new cache key voids every tag made under the old one, so the old one needs no wipe.
     pub fn begin_setup(&mut self, iteration: u32) {
         ledger_device_sdk::random::rand_bytes(&mut self.cache_secret);
-        self.piece.zeroize();
+        wipe(&mut self.piece);
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
@@ -98,7 +98,7 @@ impl Signer {
     pub fn start(&mut self, message: &[u8]) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;
-        self.piece.zeroize();
+        wipe(&mut self.piece);
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
