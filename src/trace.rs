@@ -185,12 +185,14 @@ pub fn time_sha512_core(
 }
 
 /// Splits a traced call's time into phases by reading the caller's clock between them. An
-/// untraced call holds no clock, and every lap reads zero.
+/// untraced call holds no clock, and every lap reads zero. Only the signer uses it.
+#[cfg(feature = "sign")]
 pub(crate) struct Stopwatch<'a> {
     clock: Option<&'a mut dyn FnMut() -> u64>,
     last: u64,
 }
 
+#[cfg(feature = "sign")]
 impl<'a> Stopwatch<'a> {
     pub(crate) fn off() -> Self {
         Self {

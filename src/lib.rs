@@ -37,7 +37,7 @@ mod hash;
 ))]
 mod lib25519_sha512;
 pub mod params;
-#[cfg(any(target_arch = "arm", test))]
+#[cfg(any(target_arch = "arm", all(test, feature = "sign")))]
 mod sha512;
 #[cfg(feature = "sign")]
 mod sign;

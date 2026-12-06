@@ -185,7 +185,7 @@ mod accelerated {
 
 #[cfg(any(feature = "sign", not(feature = "ring-verifier")))]
 mod portable {
-    #[cfg(any(target_arch = "arm", test))]
+    #[cfg(any(target_arch = "arm", all(test, feature = "sign")))]
     use super::compress;
     use super::{Backend, State};
     pub(crate) struct Signer;
@@ -202,7 +202,7 @@ mod portable {
 
     /// SHA-512 over [`compress::sha512`], so on 32-bit ARM the signer's multi-node T, message
     /// digest and HMAC use the same core as its direct paths.
-    #[cfg(any(target_arch = "arm", test))]
+    #[cfg(any(target_arch = "arm", all(test, feature = "sign")))]
     #[derive(Clone)]
     pub(crate) struct Sha512Core {
         state: [u64; 8],
@@ -213,7 +213,7 @@ mod portable {
         blocks: u64,
     }
 
-    #[cfg(any(target_arch = "arm", test))]
+    #[cfg(any(target_arch = "arm", all(test, feature = "sign")))]
     impl State<64> for Sha512Core {
         fn new() -> Self {
             Self {
