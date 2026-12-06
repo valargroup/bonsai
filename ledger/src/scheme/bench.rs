@@ -40,6 +40,15 @@ fn seed(role: u8, iteration: u32) -> [u8; N] {
     core::array::from_fn(|i| role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29))
 }
 
+/// The Keystone bench's 40-byte secret for an iteration: its seeds for roles 9 and 10, in that
+/// order.
+fn secret(iteration: u32) -> [u8; 2 * N] {
+    let mut secret = [0; 2 * N];
+    secret[..N].copy_from_slice(&seed(9, iteration));
+    secret[N..].copy_from_slice(&seed(10, iteration));
+    secret
+}
+
 /// The first `N` bytes of a digest.
 fn truncate(digest: &[u8]) -> Node {
     Array(digest[..N].try_into().unwrap())
@@ -554,8 +563,7 @@ impl Signer {
         self.sent = 0;
         match phase {
             Phase::Secrets => {
-                let (sk_seed, sk_prf, pk_seed) =
-                    regular_seeds(&seed(9, self.iteration), &seed(10, self.iteration));
+                let (sk_seed, sk_prf, pk_seed) = regular_seeds(&secret(self.iteration));
                 self.key.hash = TreeHash::new(&pk_seed.0);
                 if let Some(portable) = &mut self.portable {
                     *portable = Portable::new(&pk_seed.0);

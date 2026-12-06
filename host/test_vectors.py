@@ -36,17 +36,17 @@ def parameter_block():
                        for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL)))
 
 
-def derive_secret(first, second, mode, role):
-    """SK.seed (role 0), SK.prf (role 1) or the public seed S (role 2) from both secret inputs.
+def derive_secret(secret, mode, role):
+    """SK.seed (role 0), SK.prf (role 1) or the public seed S (role 2) from the 40-byte secret.
     Regular mode is 0, custody 1."""
     message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
-    return hmac.digest(first + second, message, "sha512")[:NODE_BYTES]
+    return hmac.digest(secret, message, "sha512")[:NODE_BYTES]
 
 
-def regular_public_key(first, second):
-    """A regular key's public key from its secret inputs, built as section 4 of the specification
+def regular_public_key(secret):
+    """A regular key's public key from its secret, built as section 4 of the specification
     describes: the 512 live top leaves, then the seven derived right siblings above them."""
-    sk_seed, sk_prf, seed = (derive_secret(first, second, 0, role) for role in range(3))
+    sk_seed, sk_prf, seed = (derive_secret(secret, 0, role) for role in range(3))
     hash256, hash512 = tree_hashes(seed)
     layer, height, live = len(HEIGHTS) - 1, HEIGHTS[0], LIVE_HEIGHTS[0]
 
@@ -128,45 +128,44 @@ class Vectors(unittest.TestCase):
         for case in derived:
             mode = {"regular": 0, "custody": 1}[case["mode"]]
             with self.subTest(case=case["name"]):
-                first, second = (bytes.fromhex(case[k]) for k in ("sk_seed", "sk_prf"))
+                secret = bytes.fromhex(case["secret"])
+                self.assertEqual(len(secret), 2 * NODE_BYTES)
                 for role, expected in enumerate(("derived_sk_seed", "derived_sk_prf",
                                                  "derived_pk_seed")):
-                    self.assertEqual(derive_secret(first, second, mode, role).hex(), case[expected])
+                    self.assertEqual(derive_secret(secret, mode, role).hex(), case[expected])
                 # The public key starts with the derived public seed: no input supplies it.
-                self.assertEqual(derive_secret(first, second, mode, 2).hex(), case["public_key"][:40])
+                self.assertEqual(derive_secret(secret, mode, 2).hex(), case["public_key"][:40])
                 self.assertNotIn("pk_seed", case)
 
     def test_each_mode_derives_its_own_public_seed(self):
-        """The same secret inputs give each mode its own public seed."""
+        """The same secret gives each mode its own public seed."""
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
-        inputs = {(case["sk_seed"], case["sk_prf"]): set() for case in cases if "sk_seed" in case}
+        inputs = {case["secret"]: set() for case in cases if "secret" in case}
         for case in cases:
-            if "sk_seed" in case:
-                inputs[case["sk_seed"], case["sk_prf"]].add((case["mode"], case["public_key"][:40]))
+            if "secret" in case:
+                inputs[case["secret"]].add((case["mode"], case["public_key"][:40]))
         both = [modes for modes in inputs.values() if {mode for mode, _ in modes} == {"regular", "custody"}]
         self.assertTrue(both)
         for modes in both:
             self.assertEqual(len({seed for _, seed in modes}), 2)
 
     def test_regular_public_keys_follow_the_specification(self):
-        """Rebuilds every regular public key in the vectors from its secret inputs alone."""
+        """Rebuilds every regular public key in the vectors from its secret alone."""
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
-        keys = {(case["sk_seed"], case["sk_prf"]): case["public_key"]
+        keys = {case["secret"]: case["public_key"]
                 for case in cases if case.get("mode") == "regular"}
         self.assertEqual(len(keys), 3)
-        for (first, second), public_key in keys.items():
-            with self.subTest(sk_seed=first):
-                self.assertEqual(regular_public_key(bytes.fromhex(first), bytes.fromhex(second)).hex(),
-                                 public_key)
+        for secret, public_key in keys.items():
+            with self.subTest(secret=secret):
+                self.assertEqual(regular_public_key(bytes.fromhex(secret)).hex(), public_key)
 
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         for case in cases:
             if case.get("mode") != "regular":
                 continue
-            pk, message, first, second = (bytes.fromhex(case[k])
-                                          for k in ("public_key", "message", "sk_seed", "sk_prf"))
-            prf = derive_secret(first, second, 0, 1)
+            pk, message, secret = (bytes.fromhex(case[k]) for k in ("public_key", "message", "secret"))
+            prf = derive_secret(secret, 0, 1)
             expected = []
             position = case["hypertree_index"]
             self.assertEqual(position & PRUNED_POSITION_BITS, 0)
@@ -192,10 +191,10 @@ class Vectors(unittest.TestCase):
         honest = [case for case in cases if "randomizer_counter" in case]
         self.assertEqual({case["mode"] for case in honest}, {"regular", "custody"})
         for case in honest:
-            pk, message, signature, first, second = (bytes.fromhex(case[k]) for k in (
-                "public_key", "message", "signature", "sk_seed", "sk_prf"))
+            pk, message, signature, secret = (bytes.fromhex(case[k]) for k in (
+                "public_key", "message", "signature", "secret"))
             mode = {"regular": 0, "custody": 1}[case["mode"]]
-            prf = derive_secret(first, second, mode, 1)
+            prf = derive_secret(secret, mode, 1)
             def randomizer(counter):
                 transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
                 return hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]

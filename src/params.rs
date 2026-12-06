@@ -54,6 +54,9 @@ pub const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 /// Bytes of one FORS proof: a secret and its sibling path.
 pub const FORS_PROOF_BYTES: usize = (1 + FORS_HEIGHT) * N;
 
+/// Bytes of the secret that key generation takes. It derives both secret seeds and the
+/// public seed.
+pub const SECRET_BYTES: usize = 2 * N;
 /// Bytes of a public key: the public seed followed by the hypertree root.
 pub const PUBLIC_KEY_BYTES: usize = 2 * N;
 /// Bytes of a signature.

@@ -23,8 +23,8 @@ As a library, `zpq_sha2_160::verify(public_key, message, signature) -> bool` tak
 ```rust
 use zpq_sha2_160::{KeyMode, SigningKey};
 
-let (sk_seed, sk_prf) = ([1; 20], [2; 20]); // Public example only.
-let key = SigningKey::from_seeds(KeyMode::Regular, sk_seed, sk_prf);
+let secret = [1; 40]; // Public example only.
+let key = SigningKey::from_secret(KeyMode::Regular, secret);
 let signature = key.sign(b"message");
 assert!(zpq_sha2_160::verify(&key.public_key(), b"message", &signature));
 ```

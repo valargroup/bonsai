@@ -413,33 +413,29 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// SK.seed, SK.prf and the public seed of a regular key, in that order. The HMAC key is both
-/// secret inputs, first then second, so changing either changes all three. The message is the
-/// key label, regular mode (0), the role (0 for tree secrets, 1 for randomizers, 2 for the
-/// public seed), then the SHA-512 hash of the parameter block. The public seed comes from the
-/// secret inputs only: the host cannot choose it.
-fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node, Node) {
-    let mut key = [0; 2 * N];
-    key[..N].copy_from_slice(first);
-    key[N..].copy_from_slice(second);
+/// SK.seed, SK.prf and the public seed of a regular key, in that order. The HMAC key is the
+/// whole 40-byte secret, so changing any byte of it changes all three. The message is the key
+/// label, regular mode (0), the role (0 for tree secrets, 1 for randomizers, 2 for the public
+/// seed), then the SHA-512 hash of the parameter block. The public seed comes from the secret
+/// only: the host cannot choose it.
+fn regular_seeds(secret: &[u8; 2 * N]) -> (Node, Node, Node) {
     let parameters = Sha512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut h = Hmac::<Sha512>::new_from_slice(&key).unwrap();
+        let mut h = Hmac::<Sha512>::new_from_slice(secret).unwrap();
         h.update(KEY_LABEL);
         h.update(&[0, role]);
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())
     };
-    let seeds = (derive(0), derive(1), derive(2));
-    // Best effort: the firmware does not otherwise wipe key material.
-    key.fill(0);
-    core::hint::black_box(&key);
-    seeds
+    (derive(0), derive(1), derive(2))
 }
 
 impl KeySetup {
-    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N]) -> Self {
-        let (sk_seed, sk_prf, pk_seed) = regular_seeds(&sk_seed, &sk_prf);
+    pub fn new(mut secret: [u8; 2 * N]) -> Self {
+        let (sk_seed, sk_prf, pk_seed) = regular_seeds(&secret);
+        // Best effort: the firmware does not otherwise wipe key material.
+        secret.fill(0);
+        core::hint::black_box(&secret);
         Self {
             key: Key {
                 sk_seed,

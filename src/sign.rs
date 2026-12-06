@@ -7,8 +7,8 @@ use crate::backend::{Backend, Hmac, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SECRET_BYTES, SIGNATURE_BYTES,
+    WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 #[cfg(feature = "trace")]
 use crate::trace::KeygenTrace;
@@ -34,32 +34,23 @@ pub enum KeyMode {
 }
 
 /// Derives SK.seed (role 0), SK.prf (role 1) and the public seed S (role 2), in that order, from
-/// both secret inputs. The HMAC key is the first input followed by the second, so changing either
-/// input changes all three. The HMAC message is the key label, the mode and role bytes, then the
-/// SHA-512 hash of the parameter block, so each mode and each parameter set gets its own seeds.
+/// the secret. The whole secret is the HMAC key, so changing any byte of it changes all three.
+/// The HMAC message is the key label, the mode and role bytes, then the SHA-512 hash of the
+/// parameter block, so each mode and each parameter set gets its own seeds.
 ///
-/// S is a function of the secret inputs, the mode and the parameter block only. No caller can
-/// choose or influence it, and no derived seed is an input to it.
-pub(crate) fn derive_secrets(
-    mut first: Node,
-    mut second: Node,
-    mode: KeyMode,
-) -> (Node, Node, Node) {
-    let mut key = [0; 2 * N];
-    key[..N].copy_from_slice(&first);
-    key[N..].copy_from_slice(&second);
-    first.zeroize();
-    second.zeroize();
+/// S is a function of the secret, the mode and the parameter block only. No caller can choose
+/// or influence it, and no derived seed is an input to it. It erases its copy of the secret.
+pub(crate) fn derive_secrets(mut secret: [u8; SECRET_BYTES], mode: KeyMode) -> (Node, Node, Node) {
     let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
     let derive = |role: u8| -> Node {
-        let mut mac = SignerHmac::new(&key);
+        let mut mac = SignerHmac::new(&secret);
         mac.update(KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         mac.finalize()[..N].try_into().unwrap()
     };
     let seeds = (derive(0), derive(1), derive(2));
-    key.zeroize();
+    secret.zeroize();
     seeds
 }
 
@@ -74,30 +65,30 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Derives the key from its two secret seeds. `sk_seed` and `sk_prf` together derive every
-    /// secret value, every randomizer and the public seed. Choose them uniformly at random for
-    /// each key, or derive them with a keyed pseudorandom function on a path unique to that key.
-    /// The same seeds give a different key, with a different public seed, in each mode.
+    /// Derives the key from its 40-byte secret, which derives every secret value, every
+    /// randomizer and the public seed. Choose the secret uniformly at random for each key, or
+    /// derive it with a keyed pseudorandom function on a path unique to that key. The same
+    /// secret gives a different key, with a different public seed, in each mode. The key keeps
+    /// no copy of the secret.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     #[must_use]
-    pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node) -> Self {
+    pub fn from_secret(mode: KeyMode, secret: [u8; SECRET_BYTES]) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        Self::build(mode, sk_seed, sk_prf, workers)
+        Self::build(mode, secret, workers)
     }
 
-    /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
+    /// [`Self::from_secret`], also timing each phase of the key setup with `clock`, which
     /// returns nanoseconds. Gives the same key.
     #[cfg(feature = "trace")]
     #[must_use]
-    pub fn from_seeds_traced(
+    pub fn from_secret_traced(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        secret: [u8; SECRET_BYTES],
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
         #[cfg(feature = "std")]
@@ -105,15 +96,15 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf, pk_seed) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf, pk_seed) = derive_secrets(secret, mode);
         let secrets_ns = stopwatch.lap();
         let (key, top) =
             Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
         (key, KeygenTrace { secrets_ns, top })
     }
 
-    pub(crate) fn build(mode: KeyMode, sk_seed: Node, sk_prf: Node, workers: usize) -> Self {
-        let (sk_seed, sk_prf, pk_seed) = derive_secrets(sk_seed, sk_prf, mode);
+    pub(crate) fn build(mode: KeyMode, secret: [u8; SECRET_BYTES], workers: usize) -> Self {
+        let (sk_seed, sk_prf, pk_seed) = derive_secrets(secret, mode);
         Self::build_derived(
             mode,
             sk_seed,
@@ -493,7 +484,7 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N]);
+        let key = SigningKey::from_secret(KeyMode::Regular, [1; SECRET_BYTES]);
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);
