@@ -9,7 +9,7 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for the short hash F on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves. RustCrypto still handles WOTS digit hashing and BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) cover the earlier RustCrypto streaming build.
+The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for the short hash F on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves. RustCrypto still handles WOTS digit hashing and BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) compare this streaming signer with the earlier RustCrypto build.
 
 The app builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
 

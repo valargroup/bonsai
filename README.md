@@ -44,7 +44,11 @@ The reference signer and verifier use RustCrypto BLAKE2. The [Ledger research si
 | Message hash | Two-stage BLAKE2b-512 over a keyed randomizer, the public key and the message itself |
 | Modeled FORS lifetime at 160 classical bits | About 2^21.48 signatures for a regular key and 2^28.78 for a custody key |
 
-On a physical Nano S Plus, the earlier RustCrypto [streaming firmware](docs/measurements.md#nano-s-plus-streaming-firmware) with native keyed BLAKE2 and v1 labels took 17.09 s for fresh setup. Across ten signatures, median signing took 16.28 s and p90 took 17.13 s, including USB and host cache work. [Raw measurements](docs/ledger-native-blake2-v1-streaming.csv)
+## Ledger Nano S Plus
+
+The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.60 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **11.27 s** and p90 was **12.12 s**, including USB transfers and host cache work.
+
+[Raw setup times](docs/ledger-thumb2-blake2-v1-setups.csv) · [Raw signing times and checksums](docs/ledger-thumb2-blake2-v1-streaming.csv)
 
 ## Tests
 

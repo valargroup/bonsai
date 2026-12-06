@@ -2,9 +2,24 @@
 
 ## Nano S Plus streaming firmware
 
-These streaming measurements predate the Thumb-2 short hash.
+### Thumb-2 BLAKE2s with native keyed BLAKE2 and v1 labels
 
-### Native keyed BLAKE2 with v1 labels
+On December 6, 2026, the [streaming signer](https://github.com/valargroup/bonsai/commit/787a72445d8636d368f1623747d1356ada542227) ran on a physical Ledger Nano S Plus over USB HID. The default firmware uses Thumb-2 rounds for the short BLAKE2s hash F and streams the top leaves to the host. Its application hash was `ea2b23a1f3774879e53cfdce2f69709dbc9c3d1f26dc064aea9b13f56a276284`.
+
+| Operation | Earlier RustCrypto | Thumb-2 | Change in time | Target |
+| --- | ---: | ---: | ---: | ---: |
+| First fresh setup | 17.089 s | 9.587 s | −43.90% | ≤ 30 s |
+| Median signing | 16.278 s | 11.266 s | −30.79% | |
+| Mean signing | 16.289 s | 11.284 s | −30.73% | |
+| Signing p90 | 17.131 s | 12.123 s | −29.23% | ≤ 25 s |
+
+The [three fresh setups](ledger-thumb2-blake2-v1-setups.csv) took 9.587218, 9.597578 and 9.600698 seconds (median **9.598 s**). The table compares the first setup with the single setup in the [earlier RustCrypto run](ledger-native-blake2-v1-streaming.csv). The [signing CSV](ledger-thumb2-blake2-v1-streaming.csv) repeats that first setup time on each row. The other two setups followed the signing run.
+
+Both runs used regular fixture key zero and signed messages 130–139 in order. The host retained an initially empty cache across the ten signatures, with 20 lower-tree fills and zero hits in each run. Timings include host cache work and USB transfers through the final device response. Verification and file writes were outside the timer. The public key and all ten 7,812-byte signatures matched the Rust fixtures byte for byte. Each signature also passed independent Python verification.
+
+Signing took 10.510–12.295 s. The nearest-rank p90 is the ninth smallest of ten samples. Changes use the CSV values before rounding and compare separate streaming runs on one device. The small sample limits conclusions about tail latency.
+
+### Earlier RustCrypto implementation with native keyed BLAKE2 and v1 labels
 
 On December 6, 2026, a physical Nano S Plus running OS 1.7.0 signed public fixture messages 130–139 in order over USB HID. The [default streaming build](https://github.com/valargroup/bonsai/commit/c82fe6e98b070231eca953407be2b054b3d364fc) had application hash `c85cf6b4d20d23bdabde3bbbe796f13ad2e74396dd82a10f1ee10fef8ec9bf5d`. The separate benchmark build was excluded.
 
