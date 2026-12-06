@@ -126,7 +126,8 @@ impl SigningKey {
     ///
     /// The function wipes its own copies of `sk_seed` and `sk_prf` and every value it derives
     /// from them, except the secret seeds the key keeps and wipes on drop. The arrays are `Copy`:
-    /// the caller wipes the ones it holds.
+    /// the caller wipes the ones it holds. A panic that unwinds out of the function, such as a
+    /// failure to start a custody setup thread, skips the wipe of its own copies.
     #[must_use]
     pub fn from_seeds(mode: KeyMode, mut sk_seed: Node, mut sk_prf: Node, pk_seed: Node) -> Self {
         #[cfg(feature = "std")]

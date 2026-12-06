@@ -34,8 +34,10 @@ pub(crate) use portable::Signer;
 /// wipe the states it keeps.
 ///
 /// After [`Hmac::new`], the inner and outer states are as good as the key: they compute the HMAC
-/// of any message. Over [`Sha512Core`] each state wipes itself on drop, so every copy of them,
-/// including the clone each randomizer trial takes, is wiped on every exit.
+/// of any message. Over [`Sha512Core`] each state wipes itself when it drops, on every exit,
+/// and so does the clone each randomizer trial takes. A move leaves its old location unwiped:
+/// [`Hmac::new`] moves the keyed states into place and [`Hmac::finalize`] moves the outer state
+/// out. The compression keeps its input in its own stack frame either way.
 #[cfg(feature = "sign")]
 #[derive(Clone)]
 pub(crate) struct Hmac<L: State<64>> {
@@ -243,8 +245,8 @@ mod portable {
         }
     }
 
-    /// A keyed HMAC state is as good as the key, so every copy is wiped when it goes out of
-    /// scope, on every exit.
+    /// A keyed HMAC state is as good as the key, so each state and each clone is wiped when it
+    /// goes out of scope, on every exit.
     #[cfg(feature = "sign")]
     impl Drop for Sha512Core {
         fn drop(&mut self) {
