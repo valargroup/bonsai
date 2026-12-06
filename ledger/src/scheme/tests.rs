@@ -64,22 +64,32 @@ fn finds_the_reference_randomizer_for_every_message_length() {
     assert!(key.start(&too_long).is_none());
 }
 
-/// Bytes that vary with `seed` and position.
-fn bytes(seed: u8, len: usize) -> Vec<u8> {
-    (0..len)
-        .map(|i| (31 * i) as u8 ^ seed.wrapping_mul(97))
-        .collect()
+/// Pseudorandom bytes from a fixed xorshift state, so that a failure repeats.
+struct Bytes(u64);
+
+impl Bytes {
+    fn take(&mut self, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                (self.0 >> 32) as u8
+            })
+            .collect()
+    }
 }
 
-/// The HMAC that wipes its states gives RustCrypto's HMAC-SHA512 for the key lengths the signer
-/// uses (20 and 40 bytes), its message lengths (69 and 85 bytes), and the shortest and longest
-/// of each that it accepts.
+/// The HMAC that wipes its states gives RustCrypto's HMAC-SHA512 on pseudorandom keys and
+/// messages of every length it accepts: keys up to one block (128 bytes) and messages that fit
+/// one block with their padding (111 bytes). The signer uses 20- and 40-byte keys and 69- and
+/// 85-byte messages.
 #[test]
 fn the_wiping_hmac_matches_the_hmac_crate() {
-    for key_len in [0, 1, 20, 40, 128] {
-        for message_len in [0, 1, 69, 85, 111] {
-            let key = bytes(key_len as u8, key_len);
-            let message = bytes(message_len as u8 ^ 0x5a, message_len);
+    let mut bytes = Bytes(0x5eed_1e55_c0ff_ee00);
+    for key_len in 0..=128 {
+        for message_len in 0..=111 {
+            let (key, message) = (bytes.take(key_len), bytes.take(message_len));
             let expected = Hmac::<Sha512>::new_from_slice(&key)
                 .unwrap()
                 .chain_update(&message)
