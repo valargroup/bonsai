@@ -4,15 +4,16 @@ public import Std
 
 @[expose] public section
 
-/-! Byte-level ZPQ-SHA2-160 for the 7,812-byte profile. The caller supplies the SHA functions.
-All SHA-512 uses, including HMAC, call the same function on their actual input. -/
+/-! Byte-level ZPQ-B2SB-160. Keyed BLAKE2b takes a key and payload separately.
+All three operations return full-width digests before any truncation. -/
 namespace Zpq
 
 abbrev Bytes := List UInt8
 
 structure Hashes (m : Type → Type) where
-  sha256 : Bytes → m Bytes
-  sha512 : Bytes → m Bytes
+  blake2s : Bytes → m Bytes
+  blake2b : Bytes → m Bytes
+  keyed : Bytes → Bytes → m Bytes
 
 def zeros (n : Nat) : Bytes := List.replicate n 0
 
@@ -24,15 +25,15 @@ def number (b : Bytes) : Nat := b.foldl (fun n digit => 256*n + digit.toNat) 0
 def address (layer tree kind x y z : Nat) : Bytes :=
   be 1 layer ++ be 8 tree ++ be 1 kind ++ be 4 x ++ be 4 y ++ be 4 z
 
-def label : Bytes := "ZPQ-SHA2-160/FORS/v1".toUTF8.data.toList
+def label : Bytes := "ZPQ-B2SB-160/FORS/v1".toUTF8.data.toList
 
 def heights : List Nat := [8, 8, 16]
 
 def f [Monad m] (h : Hashes m) (seed addr val : Bytes) : m Bytes := do
-  return (← h.sha256 (seed ++ zeros 44 ++ addr ++ val)).take 20
+  return (← h.blake2s (seed ++ zeros 44 ++ addr ++ val)).take 20
 
 def t [Monad m] (h : Hashes m) (seed addr val : Bytes) : m Bytes := do
-  return (← h.sha512 (seed ++ zeros 108 ++ addr ++ val)).take 20
+  return (← h.blake2b (seed ++ zeros 108 ++ addr ++ val)).take 20
 
 structure View where
   leaves : List Nat
@@ -58,12 +59,12 @@ def positionScore (mode : Mode) (index : Nat) :=
   | .custody => 0
 
 def innerInput (r pk msg : Bytes) := label ++ r ++ pk ++ msg
-def digestLabel : Bytes := "ZPQ-SHA2-160/DGST/v1".toUTF8.data.toList
+def digestLabel : Bytes := "ZPQ-B2SB-160/DGST/v1".toUTF8.data.toList
 def outerInput (r pk inner : Bytes) := digestLabel ++ r ++ pk.take 20 ++ inner ++ zeros 4
 
 def digest [Monad m] (h : Hashes m) (r pk msg : Bytes) : m View := do
-  let inner ← h.sha512 (innerInput r pk msg)
-  return parseDigest (← h.sha512 (outerInput r pk inner))
+  let inner ← h.blake2b (innerInput r pk msg)
+  return parseDigest (← h.blake2b (outerInput r pk inner))
 
 /-- A fixed-width base-8 representation, least significant digit first. -/
 def octal : Nat → Nat → List Nat
@@ -76,13 +77,13 @@ def digits (encoded : Bytes) : List Nat :=
 def validEncoding (encoded : Bytes) : Bool :=
   number encoded < 2^159 && (digits encoded).sum == 232
 
-def wotsLabel : Bytes := "ZPQ-SHA2-160/WOTS/v1".toUTF8.data.toList
+def wotsLabel : Bytes := "ZPQ-B2SB-160/WOTS/v1".toUTF8.data.toList
 
-/-- The same SHA-256 oracle also supplies the addressed chain steps. -/
+/-- The same BLAKE2s-256 oracle also supplies the addressed chain steps. -/
 def wotsDigest [Monad m] (h : Hashes m) (seed : Bytes) (layer tree leaf : Nat)
     (value counter : Bytes) : m Bytes := do
   let addr := address layer tree 0 leaf 0 0
-  return (← h.sha256 (wotsLabel ++ seed ++ addr ++ value ++ counter)).take 20
+  return (← h.blake2s (wotsLabel ++ seed ++ addr ++ value ++ counter)).take 20
 
 def chain [Monad m] (h : Hashes m) (seed : Bytes) (layer tree leaf i start count : Nat)
     (value : Bytes) : m Bytes :=

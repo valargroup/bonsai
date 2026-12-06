@@ -16,6 +16,10 @@ case "$(lean --version)" in
   "Lean (version $expected,"*) ;;
   *) echo "Expected Lean $expected" >&2; exit 1 ;;
 esac
+# The native vector runner uses OpenSSL 3 for keyed and unkeyed BLAKE2.
+pkg-config --atleast-version=3 libcrypto
+export CPATH="$(pkg-config --variable=includedir libcrypto)${CPATH:+:$CPATH}"
+export LIBRARY_PATH="$(pkg-config --variable=libdir libcrypto)${LIBRARY_PATH:+:$LIBRARY_PATH}"
 lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
 lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement vectors
 lake env lean -DwarningAsError=true Audit.lean

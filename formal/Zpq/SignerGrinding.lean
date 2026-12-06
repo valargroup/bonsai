@@ -39,13 +39,13 @@ private theorem fresh_step (event : List Nat → Nat → Bool) (c : ℚ) :
 abbrev Prepare := Nat → Experiment (Bytes × Bytes)
 
 /-- Follow the real first-passing search until it stops. Report whether it
-encounters a previously sampled outer SHA-512 input, including a query made
-during HMAC or the inner digest evaluation of the current trial. -/
+encounters a previously sampled outer BLAKE2b-512 input, including a query made
+during keyed BLAKE2b or the inner digest evaluation of the current trial. -/
 def searchReplay (mode : Mode) (prepare : Prepare) : Nat → Nat → Experiment Bool
   | 0, _ => pure false
   | fuel+1, start => fun st => ((prepare start).run st).bind fun ((_,input), after) =>
-    if ((after.entries .sha512).lookup input).isSome then .result (true, after)
-    else ((query .sha512 input).run after).bind fun (out, next) =>
+    if ((after.entries .blake2b).lookup input).isSome then .result (true, after)
+    else ((query .blake2b input).run after).bind fun (out, next) =>
       if positionScore mode (parseDigest out).index = 0 then .result (false, next)
       else (searchReplay mode prepare fuel (start+1)).run next
 
@@ -58,7 +58,7 @@ private theorem search_succ (prepare : Prepare) (st : Tables) (n i : Nat)
     (reward : Option (Bytes × View) × Tables → ℚ) :
     expect ((randomizerSearch mode oracles prepare (n+1) i).run st) reward =
       expect ((prepare i).run st) (fun p =>
-        expect ((query .sha512 p.1.2).run p.2) (fun ans =>
+        expect ((query .blake2b p.1.2).run p.2) (fun ans =>
           let v := parseDigest ans.1
           if positionScore mode v.index = 0 then reward (some (p.1.1, v), ans.2)
           else expect ((randomizerSearch mode oracles prepare n (i+1)).run ans.2) reward)) := by
@@ -73,8 +73,8 @@ private theorem search_succ (prepare : Prepare) (st : Tables) (n i : Nat)
 private theorem replay_succ (prepare : Prepare) (st : Tables) (n i : Nat) :
     expect ((searchReplay mode prepare (n+1) i).run st) won =
       expect ((prepare i).run st) (fun p =>
-        if ((p.2.entries .sha512).lookup p.1.2).isSome then 1 else
-        expect ((query .sha512 p.1.2).run p.2) (fun ans =>
+        if ((p.2.entries .blake2b).lookup p.1.2).isSome then 1 else
+        expect ((query .blake2b p.1.2).run p.2) (fun ans =>
           if positionScore mode (parseDigest ans.1).index = 0 then 0 else
           expect ((searchReplay mode prepare n (i+1)).run ans.2) won)) := by
   rw [StateT.run, searchReplay, expect_bind]
@@ -116,7 +116,7 @@ private theorem mass_nonneg (event : List Nat → Nat → Bool) (n : Nat) :
 
 /-- The actual first-passing search, with an arbitrary initial oracle history.
 The explicit error is the probability of seeing any cached outer input before
-the search stops. The bound is uniform in how HMAC and the inner digest prepare
+the search stops. The bound is uniform in how keyed BLAKE2b and the inner digest prepare
 each trial, and exhaustion contributes zero mass. -/
 theorem search_event_bound (prepare : Prepare) (event : List Nat → Nat → Bool)
     (fuel start : Nat) (st : Tables) :
@@ -130,11 +130,11 @@ theorem search_event_bound (prepare : Prepare) (event : List Nat → Nat → Boo
     apply expect_mono
     rintro ⟨⟨r, input⟩, after⟩
     dsimp only
-    cases h : (after.entries .sha512).lookup input with
+    cases h : (after.entries .blake2b).lookup input with
     | some bytes =>
       simp only [Option.isSome_some, ↓reduceIte]
       apply le_trans (b := 1) _ (le_add_of_nonneg_left (mass_nonneg mode event (n+1)))
-      rw [← expect_const ((query .sha512 input).run after) 1]
+      rw [← expect_const ((query .blake2b input).run after) 1]
       apply expect_mono
       rintro ⟨out, next⟩
       split <;> first | exact selected_le_one .. | exact value_le_one ..
@@ -143,7 +143,7 @@ theorem search_event_bound (prepare : Prepare) (event : List Nat → Nat → Boo
       simp only [StateT.run, query, h, expect_bind, expect]
       let c := iidFirstMass (rate mode) (passingMass mode event) n
       let future := fun out => if positionScore mode (parseDigest out).index = 0 then (0:ℚ) else
-        expect ((searchReplay mode prepare n (start+1)).run (after.insert .sha512 input out)) won
+        expect ((searchReplay mode prepare n (start+1)).run (after.insert .blake2b input out)) won
       let current := fun out =>
         let v := parseDigest out
         if positionScore mode v.index = 0 then (if event v.leaves v.index then (1:ℚ) else 0) else c
@@ -157,7 +157,7 @@ theorem search_event_bound (prepare : Prepare) (event : List Nat → Nat → Boo
       dsimp only [current, future]
       split
       · simp [selected]
-      · exact ih (start+1) (after.insert .sha512 input out)
+      · exact ih (start+1) (after.insert .blake2b input out)
 
 /-- A fresh signing request from any table, including prior adversary queries.
 The inputs and counter budget here are those of the executable signer. -/

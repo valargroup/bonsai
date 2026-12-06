@@ -6,14 +6,11 @@ public import Zpq.Scheme
 
 namespace Zpq
 
-/-- HMAC-SHA-512 for the 20- or 40-byte keys used here. Both calls share the SHA-512 function with the
-message digest and tree hashes. -/
-def hmac [Monad m] (h : Hashes m) (secret payload : Bytes) : m Bytes := do
-  let block := secret ++ zeros (128 - secret.length)
-  let inner ← h.sha512 (block.map (· ^^^ 0x36) ++ payload)
-  return (← h.sha512 (block.map (· ^^^ 0x5c) ++ inner)).take 20
+/-- Native keyed BLAKE2b-512, truncated after computing all 64 bytes. -/
+def keyedNode [Monad m] (h : Hashes m) (secret payload : Bytes) : m Bytes := do
+  return (← h.keyed secret payload).take 20
 
-def siblingLabel : Bytes := "ZPQ-SHA2-160/pruned-node/v1".toUTF8.data.toList
+def siblingLabel : Bytes := "ZPQ-B2SB-160/pruned-node/v1".toUTF8.data.toList
 
 /-- The parameter block in section 4, with bottom layer first and length-prefixed labels. -/
 def parameterBlock : Bytes :=
@@ -21,12 +18,12 @@ def parameterBlock : Bytes :=
     [label, digestLabel, wotsLabel, siblingLabel].flatMap (fun x => be 4 x.length ++ x)
 
 def derive [Monad m] (h : Hashes m) (mode : Mode) (role : UInt8) (secret prf : Bytes) : m Bytes := do
-  let params ← h.sha512 parameterBlock
-  hmac h (secret ++ prf) ("ZPQ-SHA2-160/key/v1".toUTF8.data.toList ++
+  let params ← h.blake2b parameterBlock
+  keyedNode h (secret ++ prf) ("ZPQ-B2SB-160/key/v1".toUTF8.data.toList ++
     [if mode == Mode.regular then 0 else 1, role] ++ params)
 
 def randomizer [Monad m] (h : Hashes m) (secret seed msg : Bytes) (counter : Nat) :=
-  hmac h secret (seed ++ label ++ msg ++ be 4 counter)
+  keyedNode h secret (seed ++ label ++ msg ++ be 4 counter)
 
 /-- Try the first candidate, then the rest. None represents the Rust exhaustion panic. -/
 def firstAccepted [Monad m] (draw : Nat → m α) (score : α → Nat) (target : Nat) :
@@ -40,14 +37,14 @@ def firstAccepted [Monad m] (draw : Nat → m α) (score : α → Nat) (target :
 def randomizerInput [Monad m] (h : Hashes m) (secret pk msg : Bytes) (counter : Nat) :
     m (Bytes × Bytes) := do
   let r ← randomizer h secret (pk.take 20) msg counter
-  let inner ← h.sha512 (innerInput r pk msg)
+  let inner ← h.blake2b (innerInput r pk msg)
   return (r, outerInput r pk inner)
 
 def randomizerSearch [Monad m] (mode : Mode) (h : Hashes m) (prepare : Nat → m (Bytes × Bytes))
     (fuel start : Nat) : m (Option (Bytes × View)) :=
   firstAccepted (m := m) (fun counter => do
     let (r, input) ← prepare counter
-    return (r, parseDigest (← h.sha512 input)))
+    return (r, parseDigest (← h.blake2b input)))
     (fun candidate => positionScore mode candidate.2.index) 0 fuel start
 
 def findRandomizer [Monad m] (mode : Mode) (h : Hashes m) (secret pk msg : Bytes) :=
@@ -86,7 +83,7 @@ def liveHeight (mode : Mode) (layer height : Nat) : Nat :=
   if mode == .custody then height else if layer == 2 then 9 else 7
 
 def omittedSibling [Monad m] (h : Hashes m) (prf seed : Bytes) (layer tree height : Nat) :=
-  hmac h prf (seed ++ siblingLabel ++
+  keyedNode h prf (seed ++ siblingLabel ++
     address layer tree 2 0 height 1)
 
 def upperPath [Monad m] (h : Hashes m) (prf seed : Bytes) (layer tree live full : Nat) : m Bytes := do

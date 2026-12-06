@@ -46,7 +46,7 @@ def parentAt (h : Hashes Id) (seed : Bytes) (addr : Nat → Nat → Bytes)
     (index j : Nat) := t h seed (addr (j+1) ((index / 2^j)/2))
 
 /-- Two openings with the same computed root either agree on their node and every
-consumed sibling or collide at an addressed truncated SHA-512 call on their paths.
+consumed sibling or collide at an addressed truncated BLAKE2b-512 call on their paths.
 Trailing bytes belong to the next field of the signature. -/
 theorem merkle_binding (h : Hashes Id) (seed : Bytes) (addr : Nat → Nat → Bytes)
     (index height : Nat) (x y path other : Bytes)
@@ -71,7 +71,7 @@ theorem merkle_binding (h : Hashes Id) (seed : Bytes) (addr : Nat → Nat → By
   · exact (List.append_inj eq len).symm
 
 /-- For equal chain addresses and step ranges, distinct starting values giving
-the same endpoint collide on the actual truncated SHA-256 chain. -/
+the same endpoint collide on the actual truncated BLAKE2s-256 chain. -/
 theorem chain_binding (h : Hashes Id) (seed : Bytes) (layer tree leaf i start count : Nat)
     (x y : Bytes) (same : chain h seed layer tree leaf i start count x =
       chain h seed layer tree leaf i start count y) :

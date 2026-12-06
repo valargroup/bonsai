@@ -66,8 +66,8 @@ private theorem prefix_single (width : Nat) (target : Bytes) (enough : target.le
       simp [pow_succ]
       ring
 
-/-- The first twenty bytes of a fresh SHA output hit a preselected set with
-probability at most its cardinality divided by 2^160, for either SHA output width. -/
+/-- The first twenty bytes of a fresh hash output hit a preselected set with
+probability at most its cardinality divided by 2^160, for either hash output width. -/
 theorem prefix_hit (width : Nat) (hw : 20 ≤ width) (targets : Finset Bytes)
     (sizes : ∀ x ∈ targets, x.length = 20) :
     expect (sampleBytes width) (fun bs => if bs.take 20 ∈ targets then 1 else 0) ≤

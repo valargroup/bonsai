@@ -6,10 +6,9 @@ public import Mathlib.Data.Rat.Cast.Order
 
 @[expose] public section
 
-/-! Single-key classical strong-unforgeability game, with a shared random function for
-each SHA output width. Follows the logging and winning condition in leanVM's
-Statement/SufCma.lean at f2731110. Its permutation-specific experiment mode is replaced by
-two byte-string random oracles. -/
+/-! Single-key classical strong-unforgeability with independent random functions
+for BLAKE2s, BLAKE2b and native keyed BLAKE2b. The log and win condition follow
+leanVM Statement/SufCma.lean at f2731110. -/
 namespace Zpq.Game
 
 open Finset
@@ -43,16 +42,17 @@ theorem probability_draw (bits : Nat) (next : Fin (2^bits) → Coins Bool) :
     probability (.draw bits next) = (∑ x, probability (next x)) / (2:ℚ)^bits := rfl
 
 inductive Algorithm where
-  | sha256 | sha512
+  | blake2s | blake2b | keyed
 
 def Algorithm.width : Algorithm → Nat
-  | .sha256 => 32
-  | .sha512 => 64
+  | .blake2s => 32
+  | .blake2b | .keyed => 64
 
-/-- The two oracles each memoize full outputs by their complete input bytes. -/
+/-- The three oracles each memoize full outputs by their complete input bytes. -/
 structure Tables where
   short : List (Bytes × Bytes) := []
   long : List (Bytes × Bytes) := []
+  keyed : List (Bytes × Bytes) := []
 
 abbrev Experiment := StateT Tables Coins
 
@@ -64,14 +64,16 @@ def sampleBytes : Nat → Coins Bytes
 
 def Tables.entries (state : Tables) (long : Algorithm) :=
   match long with
-  | .sha256 => state.short
-  | .sha512 => state.long
+  | .blake2s => state.short
+  | .blake2b => state.long
+  | .keyed => state.keyed
 
 def Tables.insert (state : Tables) (long : Algorithm) (input output : Bytes) : Tables :=
   let entries := (input,output)::state.entries long
   match long with
-  | .sha256 => {state with short := entries}
-  | .sha512 => {state with long := entries}
+  | .blake2s => {state with short := entries}
+  | .blake2b => {state with long := entries}
+  | .keyed => {state with keyed := entries}
 
 def query (long : Algorithm) (input : Bytes) : Experiment Bytes := fun tables =>
   match (tables.entries long).lookup input with
@@ -79,7 +81,13 @@ def query (long : Algorithm) (input : Bytes) : Experiment Bytes := fun tables =>
   | none => (sampleBytes long.width).bind fun output =>
       .result (output, tables.insert long input output)
 
-def oracles : Hashes Experiment := ⟨query .sha256, query .sha512⟩
+/-- An injective table index for valid BLAKE2b keys (at most 64 bytes).
+This is metadata for the random function, never a prefix hashed by BLAKE2b.
+Raw adversaries may also query malformed indices. -/
+def keyedInput (key payload : Bytes) : Bytes := UInt8.ofNat key.length :: (key ++ payload)
+
+def oracles : Hashes Experiment :=
+  ⟨query .blake2s, query .blake2b, fun key msg => query .keyed (keyedInput key msg)⟩
 
 /-- Every path has at most s signing requests and q adversary hash calls.
 Coins can be fixed ahead of a run, or selected within a strategy. -/

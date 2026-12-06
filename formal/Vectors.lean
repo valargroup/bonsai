@@ -14,16 +14,21 @@ private def fromHex (s : String) : IO Bytes := do
     return UInt8.ofNat ((← digit cs[2*i]!) * 16 + (← digit cs[2*i+1]!))
 
 @[extern "zpq_vector_hash"]
-private opaque rawHash (width : UInt8) (input : @& ByteArray) : ByteArray
+private opaque rawHash (width : UInt8) (key input : @& ByteArray) : ByteArray
 
-private def hashCall (width : UInt8) (input : Bytes) : IO Bytes :=
-  pure (rawHash width ⟨input.toArray⟩).data.toList
+private def hashCall (width : UInt8) (key input : Bytes) : IO Bytes :=
+  pure (rawHash width ⟨key.toArray⟩ ⟨input.toArray⟩).data.toList
 
 private def field [FromJson α] (val : Json) (name : String) : IO α :=
   IO.ofExcept (val.getObjValAs? α name)
 
 private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
   let j ← IO.ofExcept <| Json.parse (← IO.FS.readFile (dir / "kat.json"))
+  unless (← field j "scheme") == "ZPQ-B2SB-160" do throw (IO.userError "wrong hash suite")
+  unless (← fromHex (← field j "parameter_block")) == parameterBlock do
+    throw (IO.userError "wrong parameter block")
+  unless (← h.blake2b parameterBlock) == (← fromHex (← field j "parameter_block_blake2b")) do
+    throw (IO.userError "wrong BLAKE2b parameter commitment")
   let cases : Array Json ← field j "cases"
   let requiredInvalid := ["high-bit-bottom", "high-bit-middle", "high-bit-top",
     "signature-for-another-message", "signature-one-byte-short", "signature-one-byte-long", "pruned-sibling-changed"] ++
@@ -48,6 +53,9 @@ private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
       let prf ← fromHex (← field c "sk_prf")
       let sk ← derive h mode 0 secret prf
       let key ← derive h mode 1 secret prf
+      unless sk == (← fromHex (← field c "derived_sk_seed")) &&
+          key == (← fromHex (← field c "derived_sk_prf")) do
+        throw (IO.userError s!"wrong keyed derivation at {name}")
       unless (← keygen mode h sk key seed) == pk do throw (IO.userError "wrong generated public key")
       unless (← sign mode h sk key pk msg) == some sig do
         throw (IO.userError s!"reference signature differs at {name}")
@@ -60,4 +68,4 @@ private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "usage: vectors <vectors directory>")
-  checkAll ⟨hashCall 32, hashCall 64⟩ dir
+  checkAll ⟨hashCall 32 [], hashCall 64 [], hashCall 64⟩ dir

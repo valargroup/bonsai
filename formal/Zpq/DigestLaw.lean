@@ -53,7 +53,7 @@ private theorem number_mean (n acc : Nat) (f : Nat → ℚ) :
     rw [byte]
     ring
 
-/-- The verifier's first 212 digest bits under a fresh SHA-512 reply have
+/-- The verifier's first 212 digest bits under a fresh BLAKE2b-512 reply have
 exactly the uniform distribution, for every rational test of the parsed view. -/
 theorem fresh_view (f : View → ℚ) :
     expect (sampleBytes 64) (fun bs => f (parseDigest bs)) =
@@ -199,28 +199,28 @@ theorem fresh_passing (mode : Mode) (test : List Nat → Nat → ℚ) :
     push_cast
     ring
 
-/-- Condition only on the table after the inner SHA-512 call. This also covers
+/-- Condition only on the table after the inner BLAKE2b-512 call. This also covers
 an outer input equal to any earlier honest or adversary
 input. In that case the cached bytes determine the entire view. -/
 theorem digest_history (st : Tables) (r pk msg : Bytes) (f : View → ℚ) :
     expect ((digest oracles r pk msg).run st) (fun out => f out.1) =
-      expect ((query .sha512 (innerInput r pk msg)).run st) (fun ans =>
-        match (ans.2.entries .sha512).lookup (outerInput r pk ans.1) with
+      expect ((query .blake2b (innerInput r pk msg)).run st) (fun ans =>
+        match (ans.2.entries .blake2b).lookup (outerInput r pk ans.1) with
         | some bytes => f (parseDigest bytes)
         | none => mean (2^212) (fun d => f (unpackView d))) := by
-  change expect (((query .sha512 _).run st).bind _) _ = _
+  change expect (((query .blake2b _).run st).bind _) _ = _
   rw [expect_bind]
   congr 1
   funext ⟨inner, after⟩
   let input := outerInput r pk inner
-  change expect (((query .sha512 input).run after).bind _) _ = _
+  change expect (((query .blake2b input).run after).bind _) _ = _
   rw [expect_bind]
-  cases h : (after.entries .sha512).lookup input with
+  cases h : (after.entries .blake2b).lookup input with
   | some bytes => simp [query, StateT.run, input] at h ⊢; rw [h]; rfl
   | none =>
-    change expect (match (after.entries .sha512).lookup input with
+    change expect (match (after.entries .blake2b).lookup input with
       | some out => Coins.result (out, after)
-      | none => (sampleBytes 64).bind fun out => Coins.result (out, after.insert .sha512 input out))
+      | none => (sampleBytes 64).bind fun out => Coins.result (out, after.insert .blake2b input out))
       (fun ans => f (parseDigest ans.1)) =
         mean (2^212) (fun d => f (unpackView d))
     rw [h, expect_bind]
