@@ -46,7 +46,28 @@ impl KeyedBlake2b {
 
 #[cfg(test)]
 mod tests {
-    use super::KeyedBlake2b;
+    use super::{Blake2bVarCore, Buffer, KeyedBlake2b};
+    use std::format;
+
+    #[test]
+    fn short_prefix_does_not_retain_key_bytes_past_the_cursor() {
+        // get_data() hides unused bytes, but Clone copies the entire block.
+        // The pinned buffer's Debug exposes that block. Use synthetic keys only
+        // and check that the comparison actually detects a stale key tail.
+        let mut padded = [0u8; 128];
+        padded[..40].fill(0xa7);
+        let prefix = [0x42; 19];
+        let clean = Buffer::<Blake2bVarCore>::new(&prefix);
+        let mut stale = Buffer::<Blake2bVarCore>::new(&padded);
+        stale.digest_blocks(&prefix, |_| {});
+        assert_eq!(stale.get_data(), clean.get_data());
+        assert_ne!(format!("{stale:?}"), format!("{clean:?}"));
+
+        for len in [20, 40] {
+            let mac = KeyedBlake2b::new(&padded[..len], &prefix);
+            assert_eq!(format!("{:?}", mac.clone().buffer), format!("{clean:?}"));
+        }
+    }
 
     #[test]
     fn cloned_buffers_contain_only_the_message_suffix() {

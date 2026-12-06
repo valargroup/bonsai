@@ -80,6 +80,15 @@ def check(port):
     app.accepted.clear()
     if sign(app, pk, top, cache, number) != expected or app.accepted != [(0x29, 0), (0x2a, 1)]:
         raise ValueError("corrupted tag did not trigger a single refill")
+    # Keep the valid tag but alter the derived sibling above the live leaves.
+    # Every live leaf uses that sibling in the last step of its lower path.
+    key = next(key for key in cache if key[1] == 1)
+    levels, _ = cache[key]
+    sibling = levels[-2][1]
+    levels[-2][1] = bytes([sibling[0] ^ 1]) + sibling[1:]
+    app.accepted.clear()
+    if sign(app, pk, top, cache, number) != expected or app.accepted != [(0x2a, 0), (0x29, 1)]:
+        raise ValueError("altered lower path did not trigger a single refill")
     old_tags = {key: tag for key, (_, tag) in cache.items()}
     if setup() != (pk, top):
         raise ValueError("a second setup of the same key gave different leaves")
