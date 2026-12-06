@@ -20,6 +20,7 @@ run_cmd do
       ``Zpq.Game.Selection.returned_prefix,
       ``Zpq.Game.Selection.selectedBound, ``Zpq.Game.Selection.Coupling.selectionBound,
       ``Zpq.Game.Selection.Layout.uniform, ``Zpq.Game.Selection.Coupling.exactLaw,
+      ``Zpq.Game.Selection.visible_sets, ``Zpq.Game.Selection.Coupling.follows_agrees,
       ``Zpq.Game.Selection.Coupling.uniqueBinding, ``Zpq.Game.Selection.Coupling.bindingKnown,
       ``Zpq.Game.Selection.Coupling.replayBound, ``Zpq.Game.Selection.Coupling.removeReplay]
   for decl in selection ++ coupling ++ [``Zpq.PrivateProbe.hiddenGuess, ``Zpq.PrivateProbe.encodingMatch,

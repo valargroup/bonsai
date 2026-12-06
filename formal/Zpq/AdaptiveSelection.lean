@@ -25,7 +25,8 @@ inductive Search (M R : Type) [DecidableEq M] [DecidableEq R] :
 
 variable {seen : M → Finset R} {closed : Finset M} {q : ℕ}
 
-def score (target : M → Option R) (w : World M R) {seen : M → Finset R} {closed : Finset M} {q : ℕ} (p : Search M R seen closed q) : ℚ := match p with
+def score (target : M → Option R) (w : World M R) {seen : M → Finset R}
+    {closed : Finset M} {q : ℕ} (p : Search M R seen closed q) : ℚ := match p with
   | .stop => 0
   | .skip k => score target w k
   | .release m k => score target w (k (w m))
@@ -143,7 +144,10 @@ theorem remaining (target : M → Option R) (p : Search M R seen closed q)
       div_le_div_of_nonneg_right (by simp) (by positivity))
   | release m k ih =>
     refine splitMass S (fun w => w m) _ _ fun a => ?_
-    refine le_trans ?_ (ih a (fun _ hy => cover (by rw [messages]; exact mem_insert_of_mem (mem_biUnion.mpr ⟨a,mem_univ _,hy⟩))) _ (releaseStable stable m a) n lt room)
+    have sub : messages (k a) ⊆ domain := by
+      rw [messages] at cover
+      exact fun _ hy => cover (mem_insert_of_mem (mem_biUnion.mpr ⟨a,mem_univ _,hy⟩))
+    refine le_trans ?_ (ih a sub _ (releaseStable stable m a) n lt room)
     exact sum_le_sum fun w hw => by simp [score,(mem_filter.mp hw).2]
   | @test seen closed q m r active fresh k ih =>
     let d := (q:ℚ) / ((n:ℚ)-1)
@@ -160,7 +164,10 @@ theorem remaining (target : M → Option R) (p : Search M R seen closed q)
     · refine splitMass S (fun w => w m r) _ _ fun a => ?_
       by_cases h : target m = some a
       · exact sum_le_sum fun w hw => by simp [score,cost,hit,(mem_filter.mp hw).2,h]
-      · have sub := ih a (fun _ hy => cover (by rw [messages]; exact mem_insert_of_mem (mem_biUnion.mpr ⟨a,mem_univ _,hy⟩))) _ (testStable stable m r a) (n-1) (by omega) room'
+      · have branch : messages (k a) ⊆ domain := by
+          rw [messages] at cover
+          exact fun _ hy => cover (mem_insert_of_mem (mem_biUnion.mpr ⟨a,mem_univ _,hy⟩))
+        have sub := ih a branch _ (testStable stable m r a) (n-1) (by omega) room'
         rw [Nat.cast_sub (by omega : 1 ≤ n),Nat.cast_one] at sub
         refine le_trans ?_ (sub.trans ?_)
         · exact sum_le_sum fun w hw => by simp [score,(mem_filter.mp hw).2,h]

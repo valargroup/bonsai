@@ -1,6 +1,6 @@
 module
 
-public import Zpq.SelectionTrace
+public import Zpq.PublicTranscript
 public import Zpq.ProbeResampling
 public import Zpq.PreparedEncoding
 public import Zpq.Crossings
@@ -91,7 +91,7 @@ structure Simulation {s q : ℕ} (mode : Mode) (a : Bytes → Strategy s q) wher
   prefixSize : ℕ
   targets : Fin (publicCalls q) → Slot prefixSize
   coupling : Selection.Coupling mode a
-  agree : coupling.Agrees
+  follows : coupling.Follows
   exceptions : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.exceptionCost ≤
     (pairs (innerCount mode s q) + innerCount mode s q * (q+1) : ℕ)/(2:ℚ)^512
   extract : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.residual ≤
