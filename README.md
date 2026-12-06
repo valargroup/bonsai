@@ -6,7 +6,7 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 A public key is **40 bytes** and a signature is **7,812 bytes**. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.
 
-**Security status.** The BLAKE2s parents, experimental digest label, digit hash and parameter block require review.
+**Security status.** The BLAKE2s parents, shorter message label, digit hash and parameter block require review.
 
 ## Use
 
@@ -33,9 +33,11 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F, G and H. Disable default features to build just the verifier.
 
-## Experimental revision
+## Key and signature compatibility
 
-This experiment is incompatible with the earlier BLAKE2s parent vectors. It reserves address type 7 for one-time signature digits. The first digest stage uses the 12-byte label `ZPQ-B2S/I/v1`. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
+The first digest stage and randomizer use the 12-byte label `ZPQ-B2S/I/v1`. One-time signature digits use address type 7. Both changes enter key derivation.
+
+The same wallet inputs now produce different signing secrets and public roots. Public keys and signatures keep their original sizes and carry no revision field. Restore existing keys with the original inputs and implementation. Verify existing signatures with the implementation that created them.
 
 For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
 
@@ -52,7 +54,7 @@ For a new key, generate a fresh random `pk_seed` or derive it on a path unique t
 
 ## Ledger Nano S Plus
 
-These historical device measurements predate the experimental label and digit hash. The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.56 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **8.38 s** and p90 was **9.46 s**, including USB transfers and host cache work.
+These historical device measurements predate the shorter message label and new digit address. The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.56 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **8.38 s** and p90 was **9.46 s**, including USB transfers and host cache work.
 
 [Raw setup times](docs/ledger-parents-blake2s-setups.csv) · [Raw signing times and checksums](docs/ledger-parents-blake2s-stream.csv)
 
