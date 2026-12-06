@@ -1,8 +1,24 @@
 # Measurements and vectors
 
+## Nano S Plus streaming firmware
+
+On December 6, 2026, a physical Nano S Plus running OS 1.7.0 completed one fresh regular key setup and signed ten messages over USB HID. The BLAKE2s-256 and BLAKE2b-512 signer met both timing targets.
+
+| Operation | Measured | Target |
+| --- | ---: | ---: |
+| Fresh setup | 17.05 s | ≤ 30 s |
+| Median signing | 16.09 s | |
+| Signing p90 | 17.51 s | ≤ 25 s |
+
+[Raw measurements](ledger-blake2-streaming.csv) cover public fixture messages 130–139 in order. Every row repeats the same setup time. Signing averaged 16.40 s and ranged from 15.54 to 18.48 s. The nearest-rank p90 is the ninth smallest of ten observations, so this is a small sample.
+
+The host started with an empty cache and retained it across signatures. Each signature required two lower-tree fills, for 20 fills and zero hits. Timings include USB transfers and host work through the final response. Independent verification and file writes are outside the timer. The public key and all ten 7,812-byte signatures matched the Rust vectors byte for byte. The CSV records each signature’s SHA-256 checksum.
+
+The [streaming build](https://github.com/valargroup/bonsai/commit/546d2604e98cbd0cce48416cda35553f5c63891e) used the default Nano S Plus configuration without the `bench` feature. Its application hash was `b40e8f3145d98b93b26947eb91a1cc16f5a47a3ad37f4298dff3fdee4c554262`. The device streamed the top leaves to the host during setup and checked the path supplied by the host before signing.
+
 ## Historical SHA-2 measurements
 
-The tables and raw samples below predate the move to BLAKE2. The December 2 Nano S Plus and x86-64 runs used [9458f21](https://github.com/valargroup/bonsai/commit/9458f2141fbdc5d24b4e9a4176b19fbad6adae25), with 7,860-byte signatures. The December 4 runs used 7,812-byte signatures. Neither set measures the current firmware. The [BLAKE2 comparison](https://github.com/valargroup/bonsai/pull/31) uses a separate benchmark that retains the top tree on the device.
+The tables and raw samples in this section predate the move to BLAKE2. The December 2 Nano S Plus and x86-64 runs used [9458f21](https://github.com/valargroup/bonsai/commit/9458f2141fbdc5d24b4e9a4176b19fbad6adae25), with 7,860-byte signatures. The December 4 runs used 7,812-byte signatures. Neither set measures the current firmware. The [BLAKE2 comparison](https://github.com/valargroup/bonsai/pull/31) uses a separate benchmark that retains the top tree on the device.
 
 | Quantity | Prediction | Measured | Limit |
 | --- | ---: | ---: | ---: |
@@ -47,7 +63,7 @@ Regular pruning leaves 512 top leaves and 128 leaves in each selected lower tree
 
 ## Reproduction
 
-- **Ledger.** Build the firmware as described in the [device guide](ledger.md). With the selected fixture running on an unlocked Nano S Plus, run `python3 host/measure_ledger.py --usb selected-ledger.csv`. For a Flex, build with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and add `--device Flex`. The runner starts with an empty companion cache, sets up one key and signs public fixture messages 130 through 159. Each signature passes independent verification. The first ten also match the checked-in vectors. Signing time includes the exchanges and companion work through the final response, before independent verification.
+- **Ledger.** Build the firmware as described in the [device guide](ledger.md). With the selected fixture running on an unlocked Nano S Plus, run `python3 host/measure_ledger.py --usb selected-ledger.csv`. For a Flex, build with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and add `--device Flex`. The runner starts with an empty companion cache, sets up one key and signs public fixture messages 130 through 159. Each signature passes independent verification. For the ten-message run above, stop after message 139 or use the first ten rows of the standard run. The standard runner checks those signatures against the vectors. The recorded run also counted successful cache fills (0x29) and reuses (0x2A) per signature. Signing time includes the exchanges and companion work through the final response, before independent verification.
 - **Custody.** On Linux x86-64, run `cargo build --release --locked --example custody_timing`, then run `taskset -c 0-3 target/release/examples/custody_timing` using four CPUs available on that host. The harness times fresh key setup and each signature, keeps the prepared tree in memory and verifies each result outside the timer. Record the source commit, CPU model and SHA instruction availability with the CSV. For both runs the nearest-rank p90 is the 27th of 30 sorted observations.
 
 ## Historical baseline

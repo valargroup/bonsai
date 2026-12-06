@@ -9,7 +9,7 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-The [historical measurements](measurements.md) used SHA-2 firmware. The current build uses RustCrypto BLAKE2s-256 and BLAKE2b-512. It builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
+The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) cover this streaming build. The current build uses RustCrypto BLAKE2s-256 and BLAKE2b-512. It builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
 
 To reproduce a signature, run the emulator in one terminal:
 
