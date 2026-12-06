@@ -6,7 +6,12 @@ import Zpq.SignerGrinding
 open Lean in
 run_cmd do
   let approved := [``propext, ``Classical.choice, ``Quot.sound]
-  for decl in [``Zpq.Game.digest_history, ``Zpq.Game.fresh_passing, ``Zpq.Game.first_randomizer_bound,
+  for decl in [``Zpq.PrivateProbe.hiddenGuess, ``Zpq.PrivateProbe.encodingMatch,
+      ``Zpq.Game.innerUnique, ``Zpq.Game.discardRejected, ``Zpq.Game.rejectionLaw,
+      ``Zpq.Game.firstInterference, ``Zpq.Game.replayBound, ``Zpq.Game.probeBound,
+      ``Zpq.Game.paddedUnion, ``Zpq.regularBound, ``Zpq.custodyBound, ``Zpq.commonBound,
+      ``Zpq.stronglyUnforgeableOfSimulation,
+      ``Zpq.Game.digest_history, ``Zpq.Game.fresh_passing, ``Zpq.Game.first_randomizer_bound,
       ``Zpq.Game.encodingHitReduction,
       ``Zpq.regularLifetime, ``Zpq.custodyLifetime, ``Zpq.Coverage.freshCoverage_eq_sum,
       ``Zpq.merkle_binding, ``Zpq.chain_binding, ``Zpq.regularCoverage, ``Zpq.custodyCoverage, ``Zpq.Coverage.freshCoverage_le,

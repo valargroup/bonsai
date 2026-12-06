@@ -98,6 +98,23 @@ The [first-accepted-position theorem](../formal/Zpq/SignerGrinding.lean) concern
 
 The [encoding-match theorem](../formal/Zpq/WotsTargets.lean) bounds the extra winning probability from fresh adversary hash replies whose first 20 bytes match a prior signature’s encoding hash. The cost is at most 3·s·q / 2¹⁶⁰ for s signing requests and q adversary hash queries, in either mode. Unkeyed BLAKE2s, unkeyed BLAKE2b and native keyed BLAKE2b have independent tables in this idealized game. The [fixed-sum lemma](../formal/Zpq/FixedSum.lean) uses both the zero leading bit and the digit sum to prove that two passing encodings comparable by forward chain steps must coincide. Merkle and chain path lemmas identify hash collisions when distinct inputs converge. Bounding the remaining adaptive forgery probability, including the role of derived siblings and message binding, is open.
 
+### Conditional single-key reduction
+
+The [concrete theorems](../formal/Zpq/Concrete.lean) concern a classical adversary making at most *s* signing requests and *q* raw hash queries. A new verifying signature on an already signed message also counts as a forgery. **Each bound requires a [simulation](../formal/Zpq/Simulation.lean) for that adversary. Constructing it for every strategy remains open.**
+
+| Theorem | Signing budget | Conditional upper bound on forgery probability |
+| --- | ---: | ---: |
+| `regularBound` | 2²¹ | min(1, (516q + 1,314) / 2¹⁶⁰) |
+| `custodyBound` | 2²⁸ | min(1, (5q + 1,314) / 2¹⁶⁰) |
+
+The proposed key replacement charges at most q / 2¹⁶⁰. One raw query names one algorithm and, for keyed BLAKE2b, one key length. A guess of the 40-byte derivation key also guesses its first 20 bytes. This step requires a proof that the corresponding secret remains uniform in the simulated view. The 512-bit collision terms now concern only the two message digest stages.
+
+Both imply (q + 1) / 2¹²⁸. The [hidden-guess proof](../formal/Zpq/PrivateProbe.lean) fixes the public randomness and swaps the tested secret with an independent spare value. Earlier releases may change the choice of target. Earlier hidden matches must remain invisible. The [encoding proof](../formal/Zpq/PreparedEncoding.lean) inspects the canonical counter sequence through its first pass and bounds a distinct matching table entry even when the chosen encoding is biased. Both use a uniform table of independent values.
+
+The [interference proof](../formal/Zpq/Interference.lean) discards repeats of rejected randomizers and charges the earliest prior query in a uniform order of distinct randomizers. Each first-stage input identifies one message. Across first requests the total charge in that model is at most 512q / 2¹⁶⁰ for regular and q / 2¹⁶⁰ for custody. The earlier search theorem counts more replays and cannot directly supply this step.
+
+The simulation still has to justify replacing the keyed calls, represent hidden guesses and fresh competitors by these table probes, and relate actual first occurrences to the uniform order. It must also account for 512-bit coincidences, extract the required openings from any remaining forgery and establish the independent coverage probability for each padded candidate. Lean proves the union bound without assuming that candidates covering the same signing history are independent. The axiom audit checks the conditional proofs. The whole-scheme check still requires an unconditional theorem.
+
 With Elan, pkg-config and OpenSSL 3 development headers installed, run `scripts/check-proof --components` from the repository root to build the proofs, audit their axiom dependencies and check the byte model against the committed vectors. The default invocation additionally requires a whole-scheme theorem for both modes.
 
 ## Signing devices
