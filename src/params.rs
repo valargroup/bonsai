@@ -70,11 +70,12 @@ pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
 pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 /// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
 pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v1";
-/// Label of the secret seed derivation. Its version must change with any change to the
-/// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
-/// address layout or how digits are read.
+/// Label of the seed derivation, which gives SK.seed, SK.prf and the public seed. Its version
+/// must change with any change to the construction that [`PARAMETER_BLOCK`] does not describe,
+/// such as the hash functions, the address layout or how digits are read. Version 1 took the
+/// public seed from the caller; version 2 derives it.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v1";
+pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v2";
 
 /// The labels in [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];

@@ -23,12 +23,12 @@ OS_ROWS = 2
 # The reference signer's public key and the SHA-256 of its signature for the first three
 # iterations of these seeds and this message (src/sign.rs at the pinned commit).
 REFERENCE = [
-    ("0b16315c7f9aa5c0e30e293457729db8dbe6012c7503e69212ef7735ef42d112fa20f9926e454bff",
-     "e1063f5d6ddf94197931f53cbaf7e92c2a96c1cc640737994d2db55829835de3"),
-    ("0a16315c7e9aa5c0e20e293456729db8dae6012c659612482fe1f91445f16303e5cb5cda03a9cfdd",
-     "62e22d783e46e874f2c40022fbbad7427d394fbd7cee818b1fa261eaf118d48a"),
-    ("0916315c7d9aa5c0e10e293455729db8d9e6012c16f6282a5b7deb4d23cc6c7644edcaad0d900cae",
-     "96bbfd1498516f4a4b7571c6e959985077306bea56c9534628c067ebde8a7021"),
+    ("25a34b19765c6dfa1fba941123ce25454a627fa6e46fd01ab8959a29c0b11baa73d968a06b93e304",
+     "f4f6fc14534130ac73b59494c0553622e94bc2b4616a2546fbcc057666310110"),
+    ("f3f68d54e2956be840e3551ce9cf4c49dcb46f2cc88183ea25409074d40963194e162ace8998a2bd",
+     "2ad0afce12906ae8cdf441a63d37918ba8b6b78a423561aff1af24f261047ea0"),
+    ("55bae79e47d9e9705f941542588b63bfed0ab9e2797e4a758c292022ed7a2234da61a88ae7870eb8",
+     "5f28f2f6061d471786503e6f11747c3ece481dc47ee5e6174a02f509ed1ce2d5"),
 ]
 # Row names in the Keystone order, and how many compressions each row's command runs.
 HASH_ROWS = (
@@ -151,7 +151,7 @@ def regular(bench, path, iterations, signatures):
     scheme = "bonsai regular" + suffix
     keygens, signs = [], []
     for iteration in range(iterations):
-        # KEYGEN derives the public seed and hashes its block, so its time counts as key setup.
+        # KEYGEN starts the key. Its time counts toward the secrets phase of key setup.
         _, start_ns = bench.timed(KEYGEN, p2=p2, data=iteration.to_bytes(4, "big"))
         times, _, pk, counts, _ = run_phases(bench, keygen=True)
         times["secrets"] += start_ns

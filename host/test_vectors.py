@@ -7,7 +7,7 @@ from pathlib import Path
 
 from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
                     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
-                    message_digest, message_hash, verify, wots_digits)
+                    chain, message_digest, message_hash, tree_hashes, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -17,7 +17,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-SHA2-160/key/v1"
+KEY_LABEL = b"ZPQ-SHA2-160/key/v2"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -37,9 +37,35 @@ def parameter_block():
 
 
 def derive_secret(first, second, mode, role):
-    """SK.seed (role 0) or SK.prf (role 1) from both secret inputs. Regular mode is 0, custody 1."""
+    """SK.seed (role 0), SK.prf (role 1) or the public seed S (role 2) from both secret inputs.
+    Regular mode is 0, custody 1."""
     message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
     return hmac.digest(first + second, message, "sha512")[:NODE_BYTES]
+
+
+def regular_public_key(first, second):
+    """A regular key's public key from its secret inputs, built as section 4 of the specification
+    describes: the 512 live top leaves, then the seven derived right siblings above them."""
+    sk_seed, sk_prf, seed = (derive_secret(first, second, 0, role) for role in range(3))
+    hash256, hash512 = tree_hashes(seed)
+    layer, height, live = len(HEIGHTS) - 1, HEIGHTS[0], LIVE_HEIGHTS[0]
+
+    def leaf(index):
+        ends = (chain(hash256, layer, 0, index, i,
+                      hash256(address(layer, 0, 5, index, i), sk_seed), 0, 7)
+                for i in range(WOTS_CHAINS))
+        return hash512(address(layer, 0, 1, index), b"".join(ends))
+
+    nodes = [leaf(index) for index in range(1 << live)]
+    for level in range(1, live + 1):
+        nodes = [hash512(address(layer, 0, 2, 0, level, i), nodes[2 * i] + nodes[2 * i + 1])
+                 for i in range(len(nodes) // 2)]
+    node = nodes[0]
+    for level in range(live, height):
+        transcript = seed + PRUNED_NODE_LABEL + address(layer, 0, 2, 0, level, 1)
+        sibling = hmac.digest(sk_prf, transcript, "sha512")[:NODE_BYTES]
+        node = hash512(address(layer, 0, 2, 0, level + 1, 0), node + sibling)
+    return seed + node
 
 
 class Vectors(unittest.TestCase):
@@ -73,7 +99,7 @@ class Vectors(unittest.TestCase):
         honest = [case for case in cases if "one_time_counters" in case]
         self.assertGreaterEqual(len(honest), 5)
         for case in honest:
-            pk_seed = bytes.fromhex(case["pk_seed"])
+            pk_seed = bytes.fromhex(case["public_key"])[:NODE_BYTES]
             signed = [case["fors_public_key"], *case["layer_roots"][:-1]]
             index = case["hypertree_index"]
             for layer, height in enumerate(reversed(HEIGHTS)):
@@ -103,8 +129,35 @@ class Vectors(unittest.TestCase):
             mode = {"regular": 0, "custody": 1}[case["mode"]]
             with self.subTest(case=case["name"]):
                 first, second = (bytes.fromhex(case[k]) for k in ("sk_seed", "sk_prf"))
-                for role, expected in enumerate(("derived_sk_seed", "derived_sk_prf")):
+                for role, expected in enumerate(("derived_sk_seed", "derived_sk_prf",
+                                                 "derived_pk_seed")):
                     self.assertEqual(derive_secret(first, second, mode, role).hex(), case[expected])
+                # The public key starts with the derived public seed: no input supplies it.
+                self.assertEqual(derive_secret(first, second, mode, 2).hex(), case["public_key"][:40])
+                self.assertNotIn("pk_seed", case)
+
+    def test_each_mode_derives_its_own_public_seed(self):
+        """The same secret inputs give each mode its own public seed."""
+        cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
+        inputs = {(case["sk_seed"], case["sk_prf"]): set() for case in cases if "sk_seed" in case}
+        for case in cases:
+            if "sk_seed" in case:
+                inputs[case["sk_seed"], case["sk_prf"]].add((case["mode"], case["public_key"][:40]))
+        both = [modes for modes in inputs.values() if {mode for mode, _ in modes} == {"regular", "custody"}]
+        self.assertTrue(both)
+        for modes in both:
+            self.assertEqual(len({seed for _, seed in modes}), 2)
+
+    def test_regular_public_keys_follow_the_specification(self):
+        """Rebuilds every regular public key in the vectors from its secret inputs alone."""
+        cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
+        keys = {(case["sk_seed"], case["sk_prf"]): case["public_key"]
+                for case in cases if case.get("mode") == "regular"}
+        self.assertEqual(len(keys), 3)
+        for (first, second), public_key in keys.items():
+            with self.subTest(sk_seed=first):
+                self.assertEqual(regular_public_key(bytes.fromhex(first), bytes.fromhex(second)).hex(),
+                                 public_key)
 
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]

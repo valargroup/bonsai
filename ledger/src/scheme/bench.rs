@@ -507,16 +507,17 @@ impl Signer {
     /// Starts key setup for one Keystone bench iteration in `slot`, replacing any earlier key.
     #[inline(never)]
     fn start(slot: &mut Option<Self>, iteration: u32, backend: Backend) {
-        let pk_seed = seed(11, iteration);
+        // The secrets phase derives the public seed, then seeds both hash paths with it.
+        let unseeded = [0; N];
         *slot = Some(Self {
             key: Key {
                 sk_seed: Node::default(),
                 sk_prf: Node::default(),
-                pk_seed: Array(pk_seed),
+                pk_seed: Node::default(),
                 root: Node::default(),
-                hash: TreeHash::new(&pk_seed),
+                hash: TreeHash::new(&unseeded),
             },
-            portable: (backend == Backend::Portable).then(|| Portable::new(&pk_seed)),
+            portable: (backend == Backend::Portable).then(|| Portable::new(&unseeded)),
             counts: Counts::default(),
             iteration,
             phase: Phase::Secrets,
@@ -553,9 +554,13 @@ impl Signer {
         self.sent = 0;
         match phase {
             Phase::Secrets => {
-                let (sk_seed, sk_prf) =
+                let (sk_seed, sk_prf, pk_seed) =
                     regular_seeds(&seed(9, self.iteration), &seed(10, self.iteration));
-                (self.key.sk_seed, self.key.sk_prf) = (sk_seed, sk_prf);
+                self.key.hash = TreeHash::new(&pk_seed.0);
+                if let Some(portable) = &mut self.portable {
+                    *portable = Portable::new(&pk_seed.0);
+                }
+                (self.key.sk_seed, self.key.sk_prf, self.key.pk_seed) = (sk_seed, sk_prf, pk_seed);
             }
             Phase::Leaves { layer, batch } => {
                 let mut address = self.wots_address(layer.into());

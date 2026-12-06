@@ -42,9 +42,9 @@ const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
 const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v1";
-/// Label of the secret seed derivation. Its version changes with any change to the
-/// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v1";
+/// Label of the seed derivation, which gives SK.seed, SK.prf and the public seed. Its version
+/// changes with any change to the construction that [`PARAMETER_BLOCK`] does not describe.
+const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v2";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -413,11 +413,12 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// SK.seed and SK.prf of a regular key. The HMAC key is both secret inputs, first then second,
-/// so changing either changes both secrets. The message is the key label, regular mode (0),
-/// the secret role (0 for tree secrets, 1 for randomizers), then the SHA-512 hash of the
-/// parameter block.
-fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
+/// SK.seed, SK.prf and the public seed of a regular key, in that order. The HMAC key is both
+/// secret inputs, first then second, so changing either changes all three. The message is the
+/// key label, regular mode (0), the role (0 for tree secrets, 1 for randomizers, 2 for the
+/// public seed), then the SHA-512 hash of the parameter block. The public seed comes from the
+/// secret inputs only: the host cannot choose it.
+fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node, Node) {
     let mut key = [0; 2 * N];
     key[..N].copy_from_slice(first);
     key[N..].copy_from_slice(second);
@@ -429,7 +430,7 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())
     };
-    let seeds = (derive(0), derive(1));
+    let seeds = (derive(0), derive(1), derive(2));
     // Best effort: the firmware does not otherwise wipe key material.
     key.fill(0);
     core::hint::black_box(&key);
@@ -437,15 +438,15 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
 }
 
 impl KeySetup {
-    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N], pk_seed: [u8; N]) -> Self {
-        let (sk_seed, sk_prf) = regular_seeds(&sk_seed, &sk_prf);
+    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N]) -> Self {
+        let (sk_seed, sk_prf, pk_seed) = regular_seeds(&sk_seed, &sk_prf);
         Self {
             key: Key {
                 sk_seed,
                 sk_prf,
-                pk_seed: Array(pk_seed),
+                hash: TreeHash::new(&pk_seed.0),
+                pk_seed,
                 root: Node::default(),
-                hash: TreeHash::new(&pk_seed),
             },
             waiting: Default::default(),
             next_leaf: 0,

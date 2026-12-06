@@ -33,11 +33,18 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
-/// first input followed by the second, so changing either input changes both secrets. The HMAC
-/// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
-/// block, so a change to any parameter or label also gives unrelated secrets.
-pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
+/// Derives SK.seed (role 0), SK.prf (role 1) and the public seed S (role 2), in that order, from
+/// both secret inputs. The HMAC key is the first input followed by the second, so changing either
+/// input changes all three. The HMAC message is the key label, the mode and role bytes, then the
+/// SHA-512 hash of the parameter block, so each mode and each parameter set gets its own seeds.
+///
+/// S is a function of the secret inputs, the mode and the parameter block only. No caller can
+/// choose or influence it, and no derived seed is an input to it.
+pub(crate) fn derive_secrets(
+    mut first: Node,
+    mut second: Node,
+    mode: KeyMode,
+) -> (Node, Node, Node) {
     let mut key = [0; 2 * N];
     key[..N].copy_from_slice(&first);
     key[N..].copy_from_slice(&second);
@@ -51,9 +58,9 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
         mac.update(&parameters);
         mac.finalize()[..N].try_into().unwrap()
     };
-    let secrets = (derive(0), derive(1));
+    let seeds = (derive(0), derive(1), derive(2));
     key.zeroize();
-    secrets
+    seeds
 }
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
@@ -67,19 +74,20 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
-    /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
-    /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
+    /// Derives the key from its two secret seeds. `sk_seed` and `sk_prf` together derive every
+    /// secret value, every randomizer and the public seed. Choose them uniformly at random for
+    /// each key, or derive them with a keyed pseudorandom function on a path unique to that key.
+    /// The same seeds give a different key, with a different public seed, in each mode.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     #[must_use]
-    pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node, pk_seed: Node) -> Self {
+    pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        Self::build(mode, sk_seed, sk_prf, pk_seed, workers)
+        Self::build(mode, sk_seed, sk_prf, workers)
     }
 
     /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
@@ -90,7 +98,6 @@ impl SigningKey {
         mode: KeyMode,
         sk_seed: Node,
         sk_prf: Node,
-        pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
         #[cfg(feature = "std")]
@@ -98,21 +105,15 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf, pk_seed) = derive_secrets(sk_seed, sk_prf, mode);
         let secrets_ns = stopwatch.lap();
         let (key, top) =
             Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
         (key, KeygenTrace { secrets_ns, top })
     }
 
-    pub(crate) fn build(
-        mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
-        pk_seed: Node,
-        workers: usize,
-    ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+    pub(crate) fn build(mode: KeyMode, sk_seed: Node, sk_prf: Node, workers: usize) -> Self {
+        let (sk_seed, sk_prf, pk_seed) = derive_secrets(sk_seed, sk_prf, mode);
         Self::build_derived(
             mode,
             sk_seed,
@@ -124,7 +125,8 @@ impl SigningKey {
         .0
     }
 
-    /// Builds the key from the derived secret seeds, timing the top tree with `stopwatch`.
+    /// Builds the key from the derived seeds, timing the top tree with `stopwatch`. Only
+    /// [`derive_secrets`] supplies `pk_seed`, so every key's public seed is its own.
     fn build_derived(
         mode: KeyMode,
         sk_seed: Node,
@@ -491,7 +493,7 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]);
+        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N]);
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

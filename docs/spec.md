@@ -23,7 +23,7 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Digest label | ASCII `ZPQ-SHA2-160/DGST/v1` |
 | Digit label | ASCII `ZPQ-SHA2-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-SHA2-160/pruned-node/v1` |
-| Key label | ASCII `ZPQ-SHA2-160/key/v1` |
+| Key label | ASCII `ZPQ-SHA2-160/key/v2` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -63,7 +63,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | First digest stage I | SHA-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | SHA-512 | digest label, R, S, I, four zero bytes | 128 |
 | Parameter hash | SHA-512 | P | 167 |
-| Secret seeds (section 4) | HMAC-SHA-512 keyed by both secret inputs (40 bytes) | key label, mode, role, SHA-512(P) | 85 |
+| Seeds SK.seed, SK.prf and S (section 4) | HMAC-SHA-512 keyed by both secret inputs (40 bytes) | key label, mode, role, SHA-512(P) | 85 |
 | Randomizer R | HMAC-SHA-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
 | Derived sibling | HMAC-SHA-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
@@ -72,21 +72,23 @@ Why no two calls share an input:
 - The two SHA-256 calls differ in length. Within F, and within T, the address differs in type or words. The three uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
 - T and every HMAC call are longer than 128 bytes. In T, bytes 20 to 127 are zero. In an HMAC call they are 0x36 or 0x5c from byte 20 or 40 on. P is one fixed input that starts with the bytes 0, 0, 0, 20, and its bytes 20 to 127 are neither all zero nor all one pad value.
-- The randomizer and derived-sibling HMACs share the key SK.prf. Both messages start with S and then differ in the label that follows it. The seed derivation has another key, and its message has the role byte 0 or 1 at offset 20, where both SK.prf messages have the first byte of a label.
+- The randomizer and derived-sibling HMACs share the key SK.prf. Both messages start with S and then differ in the label that follows it. The seed derivation has another key, and its message has the role byte 0, 1 or 2 at offset 20, where both SK.prf messages have the first byte of a label.
 
 For the first digest stage I to share a SHA-512 input with T or HMAC, its bytes 60 to 79, which hold PK.root, must all equal the zero or pad byte at those offsets. PK.root is an output of T, so this requires a preimage of T for one of those fixed values, even for a key an attacker builds. D is shorter than either input.
 
 ## 4. Key generation
 
-Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The first two inputs are secret, and the third is the public seed S.
+Key generation takes two 20-byte secret inputs and a mode. Encode regular as byte 0 and custody as byte 1. It derives the public seed S from these inputs. No caller supplies S.
 
-**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same three inputs in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
+The secret inputs MUST be chosen uniformly at random for each key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key.
 
-For role byte 0 and role byte 1, compute
+For role bytes 0, 1 and 2, compute
 
-first20(HMAC-SHA-512(key = first input || second input, message = ASCII `ZPQ-SHA2-160/key/v1` || mode byte || role byte || SHA-512(P)))
+first20(HMAC-SHA-512(key = first input || second input, message = ASCII `ZPQ-SHA2-160/key/v2` || mode byte || role byte || SHA-512(P)))
 
-where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
+where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed, role 1 gives SK.prf and role 2 gives the public seed S. No derived seed is an input to another, so S does not depend on itself or on SK.seed or SK.prf. The mode must be retained for recovery.
+
+**The public seed.** S begins every input of F and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S would therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key would be a second-preimage target in the same function as the other key's: an attacker would attack all of them at once. A predictable S would let an attacker start that work before the key exists. The derivation gives every key its own unpredictable S. No one without the secret inputs can choose, influence or predict it. The two modes of the same inputs get different public seeds, and so does a retuned parameter set. Version 1 of the key label took S from the caller, who could reuse one S across keys or across the two modes of one key.
 
 P is 167 bytes. Every integer is be32, and every label is be32 of its length followed by its bytes. Heights are listed bottom layer first.
 
@@ -193,4 +195,4 @@ The construction retains address-separated tree hashing, chain steps and FORS pr
 
 ## 9. Test vectors
 
-The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its SHA-512 hash. Honest cases record the input seeds, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.
+The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its SHA-512 hash. Honest cases record the input seeds, the derived SK.seed, SK.prf and public seed, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds, every regular public key and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.

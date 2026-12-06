@@ -57,7 +57,6 @@ impl Signer {
         self.setup = Some(KeySetup::new(
             fixture::seed(5, iteration),
             fixture::seed(6, iteration),
-            fixture::seed(7, iteration),
         ));
     }
 
