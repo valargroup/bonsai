@@ -2,7 +2,9 @@
 //!
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
-//! drop but is not hardened against side channels or fault injection.
+//! drop but is not hardened against side channels. [`SigningKey::sign`] computes a signature once
+//! and checks nothing. [`SigningKey::sign_checked`] withholds the signature unless two
+//! computations agree, which guards against a single computation fault.
 use crate::backend::{Backend, Hmac, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
@@ -13,8 +15,9 @@ use crate::params::{
 #[cfg(feature = "trace")]
 use crate::trace::KeygenTrace;
 use crate::trace::{SignTrace, Stopwatch, TreeTrace};
-use crate::{fors, wots};
+use crate::{fors, verify, wots};
 use alloc::{vec, vec::Vec};
+use core::{fmt, ops::RangeInclusive};
 use zeroize::Zeroize;
 
 /// HMAC-SHA512 on the signer's SHA-512 core.
@@ -56,6 +59,40 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
     secrets
 }
 
+/// Why [`SigningKey::sign_checked`] released no signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SignError {
+    /// The mode, a secret seed, the public seed or the public key differs from the value the key
+    /// recorded when it was generated.
+    KeyMaterialChanged,
+    /// No randomizer counter in the 32-bit range selects a position the key can sign at.
+    RandomizerExhausted,
+    /// No one-time counter in the 32-bit range qualifies in this hypertree layer (0 is the
+    /// bottom layer).
+    CounterExhausted { layer: usize },
+    /// Two computations that must agree gave different bytes.
+    Mismatch,
+    /// The signature does not verify under the key's own public key.
+    DoesNotVerify,
+}
+
+impl fmt::Display for SignError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::KeyMaterialChanged => f.write_str("key material changed since key generation"),
+            Self::RandomizerExhausted => f.write_str("randomizer counter exhausted"),
+            Self::CounterExhausted { layer } => {
+                write!(f, "one-time counter exhausted in layer {layer}")
+            }
+            Self::Mismatch => f.write_str("two computations gave different bytes"),
+            Self::DoesNotVerify => f.write_str("signature does not verify under its public key"),
+        }
+    }
+}
+
+impl core::error::Error for SignError {}
+
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
 pub struct SigningKey {
     mode: KeyMode,
@@ -64,6 +101,8 @@ pub struct SigningKey {
     public_key: [u8; PUBLIC_KEY_BYTES],
     hashes: Hashes<Signer>,
     top: Levels,
+    /// [`Self::material_digest`] when the key was generated.
+    key_digest: [u8; 32],
 }
 
 impl SigningKey {
@@ -140,6 +179,7 @@ impl SigningKey {
             public_key: [0; PUBLIC_KEY_BYTES],
             hashes: Hashes::<Signer>::new(&pk_seed),
             top: Vec::new(),
+            key_digest: [0; 32],
         };
         let top = Position::new(TOP_LAYER, 0);
         key.public_key[..N].copy_from_slice(&pk_seed);
@@ -147,6 +187,7 @@ impl SigningKey {
         let (levels, trace) = key.tree(top, workers, stopwatch);
         key.top = levels;
         key.public_key[N..].copy_from_slice(root(&key.top));
+        key.key_digest = key.material_digest();
         (key, trace)
     }
 
@@ -164,10 +205,91 @@ impl SigningKey {
 
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
     /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
+    ///
+    /// This computes the signature once and checks nothing. One wrong value in a FORS tree or
+    /// a lower tree gives a signature that verifies and whose one-time key above has signed a
+    /// second value. [`Self::sign_checked`] withholds such a signature.
+    ///
+    /// # Panics
+    ///
+    /// If a counter search exhausts its 32-bit range, which no key reaches in practice.
+    /// [`Self::sign_checked`] returns an error instead.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
         self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Signs the exact `message` bytes as [`Self::sign`] does, and releases the signature only
+    /// if it passes three checks:
+    ///
+    /// 1. The key material still matches the digest recorded at key generation: the mode, both
+    ///    secret seeds, the public seed and the public key. A changed value would make every
+    ///    later signature wrong, and both computations below would agree on it.
+    /// 2. Two computations of the whole signature agree on every byte. They share only the
+    ///    public key and the top tree from key generation. Each derives the randomizer, builds
+    ///    the FORS trees and both lower trees, and runs every serial counter search again.
+    /// 3. The signature verifies under the key's public key, by code that shares no state with
+    ///    the two computations.
+    ///
+    /// One wrong value in a FORS tree, a lower tree or a counter search gives a signature that
+    /// verifies and whose one-time key has signed a second value, which brings a forgery within
+    /// reach. Verification alone misses it, and the comparison of step 2 catches it.
+    /// Verification catches a wrong value common to both computations in code the verifier
+    /// does not share, such as a corrupted top-tree node.
+    ///
+    /// The key-material check runs before and after the two computations, so a change during
+    /// either also withholds the signature. On success the bytes equal [`Self::sign`]'s. The
+    /// cost is about twice [`Self::sign`].
+    ///
+    /// # Errors
+    ///
+    /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`] or
+    /// [`SignError::DoesNotVerify`] when a check fails, and [`SignError::RandomizerExhausted`]
+    /// or [`SignError::CounterExhausted`] when a counter search exhausts its range. No
+    /// signature byte leaves on any error.
+    pub fn sign_checked(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+        // No signature byte leaves unless the key material is intact, both computations agree
+        // and the signature verifies.
+        self.check_key_material()?;
+        let mut trace = SignTrace::default();
+        let first =
+            self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)?;
+        // A faster first computation, such as a parallel counter search, must keep this second
+        // one on the serial search, so that the two do not share a scheduling bug.
+        let second =
+            self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)?;
+        if first != second {
+            return Err(SignError::Mismatch);
+        }
+        if !verify(&self.public_key, message, &first) {
+            return Err(SignError::DoesNotVerify);
+        }
+        self.check_key_material()?;
+        Ok(first)
+    }
+
+    /// SHA-256 of the long-lived values that every signature depends on and that no signature
+    /// recomputes: the mode, both secret seeds, the public seed the hash functions start from,
+    /// and the public key.
+    fn material_digest(&self) -> [u8; 32] {
+        <Signer as Backend>::Short::new().hash(&[
+            &[self.mode as u8],
+            &self.sk_seed,
+            &self.sk_prf,
+            &self.hashes.pk_seed,
+            &self.public_key,
+        ])
+    }
+
+    /// Fails unless the key material still matches the digest recorded at key generation.
+    fn check_key_material(&self) -> Result<(), SignError> {
+        if self.material_digest() == self.key_digest {
+            Ok(())
+        } else {
+            Err(SignError::KeyMaterialChanged)
+        }
     }
 
     /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
@@ -180,12 +302,14 @@ impl SigningKey {
         clock: &mut dyn FnMut() -> u64,
     ) -> ([u8; SIGNATURE_BYTES], SignTrace) {
         let mut trace = SignTrace::default();
-        let signature = self.sign_choosing(
-            message,
-            honest_counter,
-            &mut Stopwatch::new(clock),
-            &mut trace,
-        );
+        let signature = self
+            .sign_choosing(
+                message,
+                honest_counter,
+                &mut Stopwatch::new(clock),
+                &mut trace,
+            )
+            .unwrap_or_else(|error| panic!("{error}"));
         (signature, trace)
     }
 
@@ -206,23 +330,25 @@ impl SigningKey {
     ) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
         self.sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
     /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
-    /// one copy of it on the stack, which small devices need.
+    /// one copy of it on the stack, which small devices need. Fails if a counter search
+    /// exhausts its range, before any part of the signature leaves.
     fn sign_choosing(
         &self,
         message: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
-    ) -> [u8; SIGNATURE_BYTES] {
-        let (randomizer, digest, tries) = self.randomizer(message);
+    ) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+        let (randomizer, digest, tries) = self.randomizer(message)?;
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
         let mut out = Vec::with_capacity(SIGNATURE_BYTES);
-        out.extend(randomizer);
+        out.extend(tap!(RandomizerOut, randomizer));
 
         let mut signed = self.fors_sign(&digest, &mut out);
         trace.fors_ns = stopwatch.lap();
@@ -235,7 +361,7 @@ impl SigningKey {
                 |clear, sum| sum_ok(layer, clear, sum),
                 &mut out,
                 stopwatch,
-            );
+            )?;
             trace.wots_search_ns[layer] = search_ns;
             trace.wots_tries[layer] = tries;
             trace.wots_chains_ns[layer] = stopwatch.lap();
@@ -248,12 +374,14 @@ impl SigningKey {
                 rebuilt = levels;
                 &rebuilt
             };
-            out.extend(sibling_path(levels, key.leaf).flatten());
+            for node in sibling_path(levels, key.leaf) {
+                out.extend(tap!(PathOut(layer), *node));
+            }
             signed = *root(levels);
             index = key.tree;
             trace.paths_ns += stopwatch.lap();
         }
-        out.try_into().expect("the fields add up to a signature")
+        Ok(out.try_into().expect("the fields add up to a signature"))
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
@@ -261,12 +389,13 @@ impl SigningKey {
     /// comes last, so the HMAC state after the message is computed once and each trial appends
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
-    fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
+    fn randomizer(&self, message: &[u8]) -> Result<(Node, MessageDigest, u32), SignError> {
         let mut mac = SignerHmac::new(&self.sk_prf);
         mac.update(&self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
-        for counter in 0..=u32::MAX {
+        let exhausted = SignError::RandomizerExhausted;
+        for counter in counters(exhausted) {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
             let tag = attempt.finalize();
@@ -276,10 +405,10 @@ impl SigningKey {
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
-                return (randomizer, digest, counter.saturating_add(1));
+                return Ok((randomizer, digest, counter.saturating_add(1)));
             }
         }
-        unreachable!("randomizer counter exhausted")
+        Err(exhausted)
     }
 
     /// Appends eighteen FORS proofs and returns the FORS public key.
@@ -290,8 +419,8 @@ impl SigningKey {
             let first = fors::first_leaf(tree);
             let chosen = digest.fors_leaves[tree];
             let (tree_root, path) = self.fors_tree(key, first, chosen);
-            out.extend(self.fors_secret(key, first, chosen));
-            out.extend(path.iter().flatten());
+            out.extend(tap!(ForsSecretOut, self.fors_secret(key, first, chosen)));
+            out.extend(tap!(ForsPathOut, path).iter().flatten());
             *root_slot = tree_root;
         }
         fors::compress_roots(&self.hashes, key, &roots)
@@ -356,7 +485,8 @@ impl SigningKey {
     /// thread, so the honest signer always emits the smallest qualifying counter. A one-time
     /// key that released a second set of digits would be close to forgeable.
     ///
-    /// Returns the time the search took by `stopwatch`, and how many counters it tried.
+    /// Returns the time the search took by `stopwatch`, and how many counters it tried. Fails
+    /// without appending anything if no counter qualifies.
     fn wots_sign(
         &self,
         key: Position,
@@ -364,22 +494,26 @@ impl SigningKey {
         sum_ok: impl Fn(bool, u32) -> bool,
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
-    ) -> (u64, u32) {
+    ) -> Result<(u64, u32), SignError> {
         let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
-        let (counter, words) = (0..=u32::MAX)
+        let exhausted = SignError::CounterExhausted { layer: key.layer };
+        let (counter, words) = counters(exhausted)
             .find_map(|counter| {
                 let counter = counter.to_be_bytes();
                 let (clear, sum, words) = search.try_counter(&counter);
-                sum_ok(clear, sum).then_some((counter, words))
+                let qualifies = sum_ok(clear, sum);
+                tap!(Search(key.layer, qualifies), qualifies).then_some((counter, words))
             })
-            .expect("one-time counter exhausted");
+            .ok_or(exhausted)?;
         let search_ns = stopwatch.lap();
-        out.extend(counter);
-        for (chain, digit) in wots::digits_from_words(&words).into_iter().enumerate() {
+        out.extend(tap!(CounterOut(key.layer), counter));
+        let digits = wots::digits_from_words(&tap!(Digits(key.layer), words));
+        for (chain, digit) in digits.into_iter().enumerate() {
             let secret = self.wots_secret(key, chain);
-            out.extend(wots::chain(&self.hashes, key, chain, secret, 0, digit));
+            let value = wots::chain(&self.hashes, key, chain, secret, 0, digit);
+            out.extend(tap!(ChainOut(key.layer), value));
         }
-        (search_ns, u32::from_be_bytes(counter).saturating_add(1))
+        Ok((search_ns, u32::from_be_bytes(counter).saturating_add(1)))
     }
 
     /// Build the live part of this tree, then fold in each omitted right sibling, timing each
@@ -405,7 +539,10 @@ impl SigningKey {
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
-            pair.push(mac.finalize()[..N].try_into().unwrap());
+            pair.push(tap!(
+                Derived(key.layer),
+                mac.finalize()[..N].try_into().unwrap()
+            ));
             let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
             levels.push(vec![parent]);
         }
@@ -449,6 +586,17 @@ fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM
 }
 
+/// Every counter a search tries, in order. A search that tries them all without success fails
+/// with `exhausted`. Test builds can narrow the range to reach that failure.
+fn counters(exhausted: SignError) -> RangeInclusive<u32> {
+    #[cfg(test)]
+    if let Some(range) = crate::fault::bound(exhausted) {
+        return range;
+    }
+    let _ = exhausted;
+    0..=u32::MAX
+}
+
 impl Drop for SigningKey {
     fn drop(&mut self) {
         self.sk_seed.zeroize();
@@ -488,6 +636,9 @@ fn sibling_path(levels: &Levels, leaf: u32) -> impl Iterator<Item = &Node> {
 fn root(levels: &Levels) -> &Node {
     &levels[levels.len() - 1][0]
 }
+
+#[cfg(test)]
+mod checked_tests;
 
 #[cfg(test)]
 mod streamed_fors_tests {

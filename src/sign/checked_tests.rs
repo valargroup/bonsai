@@ -1,0 +1,165 @@
+//! Tests of the checked signer under the faults of `crate::fault`.
+use super::*;
+use crate::fault::{self, Site};
+use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
+use std::{collections::BTreeMap, panic, vec::Vec};
+
+const SEEDS: [Node; 3] = [[0x11; N], [0x22; N], [0x33; N]];
+const MESSAGE: &[u8] = b"Bonsai checked signing";
+/// The bit selector of every fault (see `fault::Flip`).
+const BIT: u8 = 5;
+
+fn regular_key() -> SigningKey {
+    SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2])
+}
+
+/// How often one signature of [`MESSAGE`] reaches each fault site class.
+fn signing_sites(key: &SigningKey) -> BTreeMap<Site, u64> {
+    fault::record(|| key.sign(MESSAGE)).1
+}
+
+#[test]
+fn checked_signing_gives_the_unchecked_signature_in_both_modes() {
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        let key = SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2]);
+        for message in [&b""[..], MESSAGE, &[0xa5; 52]] {
+            let signature = key.sign_checked(message).unwrap();
+            assert!(signature == key.sign(message), "{mode:?}");
+        }
+    }
+}
+
+/// Each class of fault site that one signature reaches: every kind of F and T output that
+/// signing computes in each layer, both derived siblings, both decisions and the accepted digits
+/// of each counter search, and every copy into the signature. One fault in either computation
+/// withholds the signature.
+#[test]
+fn a_fault_in_either_computation_withholds_the_signature() {
+    let key = regular_key();
+    let sites = signing_sites(&key);
+    assert_eq!(sites.len(), 37, "{sites:?}");
+    for (&site, &count) in &sites {
+        // The middle occurrence falls in the first computation and the last in the second.
+        for occurrence in [count / 2, 2 * count - 1] {
+            let (result, fired) =
+                fault::inject(site, occurrence, BIT, || key.sign_checked(MESSAGE));
+            assert!(fired, "{site:?} at {occurrence}");
+            assert_eq!(
+                result.err(),
+                Some(SignError::Mismatch),
+                "{site:?} at {occurrence}"
+            );
+        }
+    }
+}
+
+/// The negative control: without the second computation, verification lets faulted
+/// signatures through that make a one-time key sign a second value. With the middle occurrence
+/// of each class faulted, 16 of the 37 classes do: every class inside the FORS trees and the
+/// two lower trees, and a skipped counter in every layer.
+#[test]
+fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
+    use Site::{Derived, Search, F, T};
+    let key = regular_key();
+    let public_key = key.public_key();
+    let honest = key.sign(MESSAGE);
+    let mut released = Vec::new();
+    for (&site, &count) in &signing_sites(&key) {
+        let (faulty, fired) = fault::inject(site, count / 2, BIT, || key.sign(MESSAGE));
+        assert!(fired, "{site:?}");
+        // No fault site touches the randomizer's computation, so the signature uses the honest
+        // one-time keys. If it verifies and differs from the honest signature, one of those keys
+        // has signed a second value.
+        assert!(faulty[..N] == honest[..N] || site == Site::RandomizerOut);
+        if faulty != honest && verify(&public_key, MESSAGE, &faulty) {
+            released.push(site);
+        }
+    }
+    let fors = [F(0, 3), F(0, 6), T(0, 3)];
+    let lower_trees = (0..TOP_LAYER as u8)
+        .flat_map(|layer| [F(layer, 0), F(layer, 5), T(layer, 1), T(layer, 2)])
+        .chain((0..TOP_LAYER).map(Derived));
+    let skipped_counters = (0..HEIGHTS.len()).map(|layer| Search(layer, true));
+    let mut expected: Vec<Site> = fors
+        .into_iter()
+        .chain(lower_trees)
+        .chain(skipped_counters)
+        .collect();
+    expected.sort();
+    assert_eq!(released, expected);
+}
+
+#[test]
+fn a_changed_key_material_withholds_every_signature() {
+    type Corruption = (&'static str, fn(&mut SigningKey));
+    let corruptions: [Corruption; 6] = [
+        ("SK.seed", |key| key.sk_seed[7] ^= 0x10),
+        ("SK.prf", |key| key.sk_prf[3] ^= 0x10),
+        ("mode", |key| key.mode = KeyMode::Custody),
+        ("public seed of the hashes", |key| {
+            key.hashes.pk_seed[0] ^= 1
+        }),
+        ("public seed of the public key", |key| {
+            key.public_key[0] ^= 1
+        }),
+        ("root", |key| key.public_key[N] ^= 1),
+    ];
+    for (name, corrupt) in corruptions {
+        let mut key = regular_key();
+        corrupt(&mut key);
+        assert_eq!(
+            key.sign_checked(MESSAGE).err(),
+            Some(SignError::KeyMaterialChanged),
+            "{name}"
+        );
+    }
+
+    // A flipped bit of SK.prf changes the derived siblings of both lower trees. Both
+    // computations agree on a signature that verifies, and the top one-time key signs another
+    // value than it should. Only the key-material check withholds it.
+    let mut key = regular_key();
+    key.sk_prf[3] ^= 0x10;
+    let signature = key.sign(MESSAGE);
+    assert!(signature == key.sign(MESSAGE));
+    assert!(verify(&key.public_key(), MESSAGE, &signature));
+    assert!(signature != regular_key().sign(MESSAGE));
+}
+
+#[test]
+fn an_exhausted_search_returns_an_error_and_no_signature() {
+    let key = regular_key();
+    let honest = key.sign(MESSAGE);
+    // The first counter that succeeds in each search.
+    let (_, _, tries) = key.randomizer(MESSAGE).unwrap();
+    let mut searches = vec![(SignError::RandomizerExhausted, tries - 1)];
+    let mut at = N + FORS_TREES * FORS_PROOF_BYTES;
+    for (layer, height) in HEIGHTS.into_iter().enumerate() {
+        let counter = u32::from_be_bytes(honest[at..at + 4].try_into().unwrap());
+        searches.push((SignError::CounterExhausted { layer }, counter));
+        at += WOTS_BYTES + height * N;
+    }
+    for (exhausted, first) in searches {
+        assert!(first > 0, "{exhausted:?}");
+        let short = 0..=first - 1;
+        let result = fault::bounded(exhausted, short.clone(), || key.sign_checked(MESSAGE));
+        assert_eq!(result.err(), Some(exhausted));
+        // `sign` keeps its contract and panics.
+        let unwound = fault::bounded(exhausted, short, || {
+            panic::catch_unwind(panic::AssertUnwindSafe(|| key.sign(MESSAGE)))
+        });
+        assert!(unwound.is_err(), "{exhausted:?}");
+        let result = fault::bounded(exhausted, 0..=first, || key.sign_checked(MESSAGE));
+        assert!(result == Ok(honest), "{exhausted:?}");
+    }
+    // Each search stops after the last 32-bit counter. Neither of the last two counters
+    // succeeds for this key and message.
+    let searches = [SignError::RandomizerExhausted]
+        .into_iter()
+        .chain((0..HEIGHTS.len()).map(|layer| SignError::CounterExhausted { layer }));
+    for exhausted in searches {
+        let result = fault::bounded(exhausted, u32::MAX - 1..=u32::MAX, || {
+            key.sign_checked(MESSAGE)
+        });
+        assert_eq!(result.err(), Some(exhausted));
+    }
+}

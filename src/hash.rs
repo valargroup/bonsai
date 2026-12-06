@@ -121,9 +121,12 @@ impl<B: Backend> Hashes<B> {
             block[56..].copy_from_slice(&(((64 + F_TAIL) * 8) as u64).to_be_bytes());
             let mut state = self.short_mid;
             compress::sha256(&mut state, &block);
-            return compress::node256(&state);
+            return tap!(F(address[0], address[9]), compress::node256(&state));
         }
-        truncate(&self.short.clone().hash(&[&address, value]))
+        tap!(
+            F(address[0], address[9]),
+            truncate(&self.short.clone().hash(&[&address, value]))
+        )
     }
 
     /// T: several nodes to one node, with SHA-512.
@@ -140,9 +143,12 @@ impl<B: Backend> Hashes<B> {
             block[112..].copy_from_slice(&(((128 + T2_TAIL) * 8) as u128).to_be_bytes());
             let mut state = self.long_mid;
             compress::sha512(&mut state, &block);
-            return compress::node512(&state);
+            return tap!(T(address[0], address[9]), compress::node512(&state));
         }
-        truncate(&self.long.clone().hash(&[&address, nodes.as_flattened()]))
+        tap!(
+            T(address[0], address[9]),
+            truncate(&self.long.clone().hash(&[&address, nodes.as_flattened()]))
+        )
     }
 }
 

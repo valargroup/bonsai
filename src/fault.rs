@@ -1,0 +1,167 @@
+//! A fault hook for tests of the checked signer. Test builds of the signer only.
+//!
+//! A test arms one fault at one site class. The `occurrence`-th time (from zero) this thread
+//! reaches that class, the hook flips one bit of the value there, or inverts the decision there,
+//! and then disarms. The sites are the outputs of F and T, the derived right siblings, the
+//! decisions and the accepted digits of the counter search, and each value as the signer copies
+//! it into the signature. A test can also record how often one computation reaches each class,
+//! and narrow the range of counters a search tries.
+use crate::hash::Node;
+use crate::sign::SignError;
+use core::cell::RefCell;
+use core::ops::RangeInclusive;
+use std::collections::BTreeMap;
+
+/// A class of fault site. Layers count from the bottom of the hypertree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Site {
+    /// An output of F at an address with this layer and kind byte.
+    F(u8, u8),
+    /// An output of T at an address with this layer and kind byte.
+    T(u8, u8),
+    /// A derived right sibling of a regular key's tree in this layer.
+    Derived(usize),
+    /// The counter search's decision in this layer on a counter that qualifies (`true`) or
+    /// does not (`false`). A fault skips a qualifying counter or accepts another one.
+    Search(usize, bool),
+    /// The digit words of the counter that the search in this layer accepted.
+    Digits(usize),
+    /// The randomizer as the signer copies it into the signature.
+    RandomizerOut,
+    /// A revealed FORS secret as the signer copies it into the signature.
+    ForsSecretOut,
+    /// A FORS authentication path as the signer copies it into the signature.
+    ForsPathOut,
+    /// The counter of this layer as the signer copies it into the signature.
+    CounterOut(usize),
+    /// A chain value of this layer as the signer copies it into the signature.
+    ChainOut(usize),
+    /// A hypertree sibling of this layer as the signer copies it into the signature.
+    PathOut(usize),
+}
+
+/// A value the hook can corrupt.
+pub(crate) trait Flip {
+    /// Flips the bit that `bit` selects, or inverts a decision.
+    fn flip(&mut self, bit: u8);
+}
+
+impl<const LEN: usize> Flip for [u8; LEN] {
+    fn flip(&mut self, bit: u8) {
+        self[usize::from(bit / 8) % LEN] ^= 1 << (bit % 8);
+    }
+}
+
+impl<const LEN: usize> Flip for [Node; LEN] {
+    fn flip(&mut self, bit: u8) {
+        self[usize::from(bit) % LEN].flip(bit);
+    }
+}
+
+impl Flip for [u32; 5] {
+    fn flip(&mut self, bit: u8) {
+        self[usize::from(bit / 32) % 5] ^= 1 << (bit % 32);
+    }
+}
+
+impl Flip for bool {
+    fn flip(&mut self, _: u8) {
+        *self = !*self;
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// The armed fault: its site class, how many occurrences to pass over first, and the bit.
+    armed: Option<(Site, u64, u8)>,
+    /// Whether the armed fault fired.
+    fired: bool,
+    /// How often each site class was reached, while a test records.
+    counts: Option<BTreeMap<Site, u64>>,
+    /// A narrowed counter range for the search that fails with this error.
+    bound: Option<(SignError, RangeInclusive<u32>)>,
+}
+
+std::thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+/// Returns `value`, corrupted if this is the armed occurrence of `site`.
+pub(crate) fn tap<T: Flip>(site: Site, mut value: T) -> T {
+    let bit = STATE.with_borrow_mut(|state| {
+        let state = state.as_mut()?;
+        if let Some(counts) = &mut state.counts {
+            *counts.entry(site).or_default() += 1;
+        }
+        let (armed, skip, bit) = state.armed.as_mut()?;
+        if *armed != site {
+            return None;
+        }
+        if *skip > 0 {
+            *skip -= 1;
+            return None;
+        }
+        let bit = *bit;
+        state.armed = None;
+        state.fired = true;
+        Some(bit)
+    });
+    if let Some(bit) = bit {
+        value.flip(bit);
+    }
+    value
+}
+
+/// The narrowed counter range for the search that fails with `exhausted`, if a test set one.
+pub(crate) fn bound(exhausted: SignError) -> Option<RangeInclusive<u32>> {
+    STATE.with_borrow(|state| {
+        let (search, range) = state.as_ref()?.bound.as_ref()?;
+        (*search == exhausted).then(|| range.clone())
+    })
+}
+
+/// Runs `run` with `state` installed on this thread, and returns the state it leaves.
+fn with<R>(state: State, run: impl FnOnce() -> R) -> (R, State) {
+    STATE.set(Some(state));
+    let result = run();
+    (result, STATE.take().expect("the state stays installed"))
+}
+
+/// Runs `run` and counts how often it reaches each site class.
+pub(crate) fn record<R>(run: impl FnOnce() -> R) -> (R, BTreeMap<Site, u64>) {
+    let state = State {
+        counts: Some(BTreeMap::new()),
+        ..State::default()
+    };
+    let (result, state) = with(state, run);
+    (result, state.counts.expect("recording"))
+}
+
+/// Runs `run` with one fault armed at occurrence `occurrence` of `site`. Also returns whether
+/// the fault fired.
+pub(crate) fn inject<R>(
+    site: Site,
+    occurrence: u64,
+    bit: u8,
+    run: impl FnOnce() -> R,
+) -> (R, bool) {
+    let state = State {
+        armed: Some((site, occurrence, bit)),
+        ..State::default()
+    };
+    let (result, state) = with(state, run);
+    (result, state.fired)
+}
+
+/// Runs `run` with the search that fails with `exhausted` trying only `range`.
+pub(crate) fn bounded<R>(
+    exhausted: SignError,
+    range: RangeInclusive<u32>,
+    run: impl FnOnce() -> R,
+) -> R {
+    let state = State {
+        bound: Some((exhausted, range)),
+        ..State::default()
+    };
+    with(state, run).0
+}
