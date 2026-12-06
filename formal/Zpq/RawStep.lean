@@ -134,7 +134,7 @@ structure HonestLink (mode : Mode) (x : Sample) (w : Naming) (u l : Bytes) where
     Linked mode x w s.history log qs rs → extra s.history log rs →
     let d := source mode x
     let z := eval x.pool (policy x.seed w) (sign mode (hashes .internal) u l d.base.pk m) s
-    clean z.2.history = true → ∀ sig, z.1 = some sig →
+    SafeAt d.base.pk z.2.history → ∀ sig, z.1 = some sig →
     ∃ priv, sign mode (d.base.hashes m) d.base.secret d.base.prf d.base.pk m = (some priv : Option Bytes) ∧
       render (w m) priv = sig ∧
       Linked mode x w z.2.history ((m,sig)::log) qs ((m,w m)::rs) ∧
@@ -147,7 +147,8 @@ def HonestLink.steps (valid : Widths x) (hon : HonestLink mode x w u l) :
   raw h log qs rs alg input inv ok := by
     obtain ⟨reply,next⟩ := inv.1.raw valid alg input ok
     exact ⟨reply,next,hon.extend h log rs alg input inv.2 ok⟩
-  request s log qs rs m inv := hon.signStep s log qs rs m inv.1 inv.2
+  enabled := True
+  request _ s log qs rs m inv := hon.signStep s log qs rs m inv.1 inv.2
 
 attribute [local irreducible] source eval keys sample
 
@@ -160,7 +161,7 @@ theorem followsOfHonest (mode : Mode) (a : Bytes → Strategy s q)
   refine followsOfSteps mode a (fun w => everyMap _ (sampleWidths mode a) ?_)
   intro x valid
   obtain ⟨pk,base,hon,ready⟩ := init x valid w
-  exact ⟨pk,hon.steps valid,base,ready⟩
+  exact ⟨pk,hon.steps valid,⟨base,ready⟩,fun _ => trivial⟩
 
 end
 end Zpq.Game.Selection.Reserve

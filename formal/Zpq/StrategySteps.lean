@@ -80,6 +80,60 @@ theorem cleanPast {h b : History} (sub : b <:+ h) (ok : clean h = true) : clean 
 
 attribute [local irreducible] sign verify keygen derive policy prior blind source realReply
 
+/-- A private prefix can contain no public calls at all. Its safety comes
+from a completed clean execution that actually uses this public key. -/
+def SafeAt (pk : Bytes) (b : History) : Prop :=
+  ∃ h, b <:+ h ∧ PublicKey pk h ∧ clean h = true
+
+theorem SafeAt.past {pk : Bytes} {b h : History} (safe : SafeAt pk h) (sub : b <:+ h) :
+    SafeAt pk b := by
+  obtain ⟨l,s,key,ok⟩ := safe
+  exact ⟨l,sub.trans s,key,ok⟩
+
+theorem SafeAt.excludes {pk : Bytes} {b : History} (safe : SafeAt pk b) :
+    ¬InnerCollision pk b ∧ ¬OuterGuess pk b := by
+  obtain ⟨h,⟨l,rfl⟩,key,ok⟩ := safe
+  unfold clean at ok
+  obtain ⟨coll,guess⟩ := of_decide_eq_true ok pk key
+  constructor
+  · rintro ⟨o,u,m,j,r,a,y,f,g,ne⟩
+    exact coll ⟨o,u,m,j,r,a,y,List.mem_append_right _ f,List.mem_append_right _ g,ne⟩
+  · rintro ⟨o,m,r,y,k,t,row,⟨xs,v,e⟩,missing⟩
+    exact guess ⟨o,m,r,y,k,t,List.mem_append_right _ row,
+      ⟨l ++ xs,v,by rw [e,List.append_assoc]⟩,missing⟩
+
+theorem reachedKey (pool : Pool) (p : Policy) (mode : Mode) (u l pk : Bytes)
+    (a : Strategy s q) (log : Transcript) (t : State) (pre : Source.BeforeVerify t.history) :
+    let h := (eval pool p (interact mode u l pk log a) t).2.history
+    Reached h → PublicKey pk h := by
+  induction a generalizing t log with
+  | finish m sig =>
+    rw [interact]
+    split
+    · rintro _ ⟨a,b,h,alg,i,o⟩
+      exact (pre a b h alg i o).elim
+    · have inv := preserve pool p _ t (onlyVerify (.verifier pk log) pk m sig)
+        (fun z => Source.BeforeVerify z.history ∨ PublicKey pk z.history) (Or.inl pre) (by
+          rintro z ⟨o,alg,i⟩ y _ (rfl : o = _)
+          exact Or.inr ⟨_,log,alg,i,Or.inr (.here _ _ _)⟩)
+      rintro _ ⟨a,b,h,alg,i,o⟩
+      exact inv.resolve_left (fun no => no a b h alg i o)
+  | coins bits k ih =>
+    rw [interact,eval]
+    exact ih _ _ ⟨t.history,t.pos+1⟩ pre
+  | hash alg input k ih =>
+    rw [interact,eval]
+    exact ih _ log ⟨_,t.pos⟩ (Source.extend pre _ _ (by simp))
+  | request m k ih =>
+    have no := (before pool p _ t (onlySign mode u l pk m) (Or.inr rfl) pre).1
+    rw [interact,eval_bind]
+    dsimp only
+    cases (eval pool p (sign mode (hashes .internal) u l pk m) t).1 with
+    | none =>
+      rintro ⟨a,b,h,alg,i,o⟩
+      exact (no a b h alg i o).elim
+    | some sig => exact ih sig _ _ no
+
 /-- A local invariant only has to survive signing and raw calls. Strategy
 coins, early termination, freshness and verification are handled below. -/
 structure Steps (mode : Mode) (x : Sample) (w : Naming) (d : Source) (u l : Bytes) where
@@ -91,9 +145,10 @@ structure Steps (mode : Mode) (x : Sample) (w : Naming) (d : Source) (u l : Byte
     clean ((c,y)::h) = true →
     y = d.reply log qs rs (fun j r => w j r) alg input ∧
       link ((c,y)::h) log ((alg,input)::qs) rs
-  request : ∀ s log qs rs m, link s.history log qs rs →
+  enabled : Prop
+  request : enabled → ∀ s log qs rs m, link s.history log qs rs →
     let z := eval x.pool (policy x.seed w) (sign mode (hashes .internal) u l d.base.pk m) s
-    clean z.2.history = true → ∀ sig, z.1 = some sig →
+    SafeAt d.base.pk z.2.history → ∀ sig, z.1 = some sig →
     ∃ priv, sign mode (d.base.hashes m) d.base.secret d.base.prf d.base.pk m = (some priv : Option Bytes) ∧
       render (w m) priv = sig ∧ link z.2.history ((m,sig)::log) qs ((m,w m)::rs)
 
@@ -101,7 +156,7 @@ variable {mode : Mode} {x : Sample} {w : Naming} {d : Source} {u l : Bytes}
 
 theorem Steps.replay (step : Steps mode x w d u l) (a : Strategy s q)
     (t : State) (log : Transcript) (qs : Requests) (rs : Released)
-    (pre : Source.BeforeVerify t.history) (inv : step.link t.history log qs rs) :
+    (pre : Source.BeforeVerify t.history) (inv : step.link t.history log qs rs) (can : 0 < s → step.enabled) :
     let z := eval x.pool (policy x.seed w) (interact mode u l d.base.pk log a) t
     let out := d.direct mode w a log qs rs t.pos
     clean z.2.history = true → Reached z.2.history →
@@ -117,7 +172,7 @@ theorem Steps.replay (step : Steps mode x w d u l) (a : Strategy s q)
         finalLog x.pool (policy x.seed w) d.base.pk m sig log t pre)
   | coins bits k ih =>
     rw [interact,eval,step.coins]
-    exact ih _ ⟨t.history,t.pos+1⟩ _ _ _ pre inv
+    exact ih _ ⟨t.history,t.pos+1⟩ _ _ _ pre inv can
   | hash alg input k ih =>
     let c : Call := ⟨.adversary d.base.pk log,alg,input⟩
     let y := realReply x.pool (policy x.seed w) t.history c
@@ -126,7 +181,7 @@ theorem Steps.replay (step : Steps mode x w d u l) (a : Strategy s q)
     intro result out ok reached
     have sub := suffix x.pool (policy x.seed w) (interact mode u l d.base.pk log (k y)) z
     obtain ⟨eq,next⟩ := step.raw _ _ _ _ alg input inv (cleanPast sub ok)
-    have s := ih y z log ((alg,input)::qs) rs (Source.extend pre c y (by simp [c])) next ok reached
+    have s := ih y z log ((alg,input)::qs) rs (Source.extend pre c y (by simp [c])) next can ok reached
     dsimp only [out]
     rw [← eq]
     simpa only [z,c,y,visible,List.append_assoc,List.singleton_append] using s
@@ -147,8 +202,9 @@ theorem Steps.replay (step : Steps mode x w d u l) (a : Strategy s q)
       intro ok reached
       have sub := suffix x.pool (policy x.seed w)
         (interact mode u l d.base.pk ((m,sig)::log) (k sig)) z.2
-      obtain ⟨priv,hs,hr,link⟩ := step.request t _ _ _ m inv (cleanPast sub ok) _ e
-      have answer := ih sig z.2 _ _ _ no link ok reached
+      obtain ⟨priv,hs,hr,link⟩ := step.request (can (Nat.succ_pos _)) t _ _ _ m inv
+        ⟨_,sub,reachedKey _ _ mode u l d.base.pk (k sig) _ z.2 no reached,ok⟩ _ e
+      have answer := ih sig z.2 _ _ _ no link (fun _ => can (Nat.succ_pos _)) ok reached
       simpa only [hs,hr,z,vis,pos] using answer
 
 theorem keyCalls (mode : Mode) (x : Sample) (pool : Pool) (p : Policy) :
@@ -170,7 +226,7 @@ theorem keyCalls (mode : Mode) (x : Sample) (pool : Pool) (p : Policy) :
 theorem replaySession (mode : Mode) (a : Bytes → Strategy s q) (x : Sample) (w : Naming)
     (d : Source)
     (init : let z := eval x.pool (policy x.seed w) (keys mode x) ⟨[],0⟩
-      z.1.2.2 = d.base.pk ∧ ∃ step : Steps mode x w d z.1.1 z.1.2.1, step.link z.2.history [] [] [])
+      z.1.2.2 = d.base.pk ∧ ∃ step : Steps mode x w d z.1.1 z.1.2.1, step.link z.2.history [] [] [] ∧ (0 < s → step.enabled))
     (good : required (outcome mode a w x)) :
     visible (outcome mode a w x).2 = forecast mode d.tape w (a d.tape.pk) {} := by
   let z := eval x.pool (policy x.seed w) (keys mode x) ⟨[],0⟩
@@ -181,12 +237,12 @@ theorem replaySession (mode : Mode) (a : Bytes → Strategy s q) (x : Sample) (w
     rw [readSession]
     simp only [session,z,keys,eval_bind]
     rfl
-  obtain ⟨pk,step,ready⟩ := init
+  obtain ⟨pk,step,ready,can⟩ := init
   change z.1.2.2 = d.base.pk at pk
   rw [pk] at sessionEq
   rw [sessionEq] at good ⊢
   obtain ⟨pre,vis,pos⟩ := keyCalls mode x x.pool (policy x.seed w)
-  have rep := step.replay (a d.base.pk) z.2 [] [] [] pre ready good.1 good.2
+  have rep := step.replay (a d.base.pk) z.2 [] [] [] pre ready can good.1 good.2
   change visible z.2.history = _ at vis
   change z.2.pos = 0 at pos
   rw [vis,pos,d.publicReplay] at rep
@@ -199,7 +255,7 @@ theorem followsOfSteps (mode : Mode) (a : Bytes → Strategy s q)
       let z := eval x.pool (policy x.seed w) (keys mode x) ⟨[],0⟩
       let d := source mode x
       z.1.2.2 = d.base.pk ∧ ∃ step : Steps mode x w d z.1.1 z.1.2.1,
-        step.link z.2.history [] [] []) (sample mode a)) :
+        step.link z.2.history [] [] [] ∧ (0 < s → step.enabled)) (sample mode a)) :
     (concrete mode a).Follows := by
   intro w _ i result ok v
   have support {d : Coins Sample} {n} {p : Sample → Prop} (l : Layout d n)

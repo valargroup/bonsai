@@ -76,12 +76,14 @@ theorem binding_row (shape : Shape seed pk h) {z : Binding}
     subst alg addr
     exact ⟨rfl,o,y,mem,eq⟩
 
-theorem binding_unique (shape : Shape seed pk h) (key : PublicKey pk h) (ok : clean h = true)
+theorem binding_unique (shape : Shape seed pk h) (safe : SafeAt pk h)
     {z z' : Binding} (hz : Bound seed h input z) (hz' : Bound seed h input z') : z = z' := by
   obtain ⟨p,o,y,row,eq⟩ := binding_row shape hz
   obtain ⟨p',o',y',row',eq'⟩ := binding_row shape hz'
-  obtain ⟨a,m⟩ := uniqueBinding key ok row row' (eq.symm.trans eq')
-  exact Prod.ext (p.trans p'.symm) (Prod.ext m a)
+  obtain ⟨a,rfl⟩ := outer_injective (eq.symm.trans eq')
+  refine Prod.ext (p.trans p'.symm) (Prod.ext ?_ a)
+  by_contra this
+  exact safe.excludes.1 ⟨_,_,_,_,_,_,_,row,row',fun e => this (Prod.mk.inj e).2⟩
 
 theorem liftBound (sub : b <:+ h) {z : Binding} (hz : Bound seed b input z) :
     Bound seed h input z := by
@@ -141,10 +143,13 @@ theorem rawShape (shape : Shape seed pk h) (log : Transcript) (a : Algorithm) (x
   exact ⟨rawParse _ _ _ _,fun _ _ _ => Or.inl ⟨log,rfl⟩⟩
 
 theorem address_stable {H : History} (shape : Shape seed pk H) (memo : Memo H)
-    (ok : clean H = true) (key : PublicKey pk H) (sub : h <:+ H)
+    (safe : SafeAt pk H) (sub : h <:+ H)
     {c d : Call} (occ : Occurs H b c) (sub' : b <:+ h) (next : Occurs H h d)
     (a : c.alg = .blake2b) (a' : d.alg = .blake2b) (eq : c.input = d.input) :
     (policy seed w).address b c = (policy seed w).address h d := by
+  have ok : clean H = true := by
+    obtain ⟨_,ss,_,good⟩ := safe
+    exact cleanPast ss good
   simp only [policy,a,a',(shape _ _ occ a).1,(shape _ _ next a').1,
     long_address a,long_address a',eq]
   cases (readInner pk .blake2b d.input).map (pk,·) with
@@ -155,7 +160,7 @@ theorem address_stable {H : History} (shape : Shape seed pk H) (memo : Memo H)
     · next old =>
       split
       · next now =>
-        rw [binding_unique shape key ok (liftBound (earlier occ) old.choose_spec)
+        rw [binding_unique shape safe (liftBound (earlier occ) old.choose_spec)
           (liftBound sub now.choose_spec)]
       · next missing => exact (missing ⟨_,liftBound sub' old.choose_spec⟩).elim
     · next missing =>
@@ -164,6 +169,30 @@ theorem address_stable {H : History} (shape : Shape seed pk H) (memo : Memo H)
         have used : ∃ z, Bound seed H c.input z := by rw [eq]; exact ⟨_,liftBound sub now.choose_spec⟩
         exact (missing (eq ▸ priorBound shape ok memo occ a used)).elim
       · rfl
+
+theorem cachedLong {x : Sample} (allocated : Allocated x w h) (memo : Memo h)
+    (origin : Origin) (input : Bytes) :
+    let c : Call := ⟨origin,.blake2b,input⟩
+    let y := realReply x.pool (policy x.seed w) h c
+    let H := (c,y)::h
+    Shape x.seed pk H → SafeAt pk H →
+    y = read x.pool .blake2b ((policy x.seed w).address h c) := by
+  intro c y H hs safe
+  have hm : Memo H := memo_cons memo _ _ (fun v e => by simp [y,realReply,e])
+  have o : Occurs H h c := .here _ _ _
+  change y = read _ _ ((policy _ _).address h c)
+  unfold y realReply
+  cases e : prior blind h c with
+  | none => rfl
+  | some v =>
+    obtain ⟨d,b,old,a,k,z⟩ := allocated c.alg _ _ e
+    change d.alg = .blake2b at a
+    rw [long_address a,long_address (show c.alg = .blake2b from rfl)] at k
+    have eq := List.cons.inj k |>.2
+    have same := address_stable (w := w) hs hm safe (earlier o) (old.later _)
+      (earlier old) o a rfl eq
+    simp only [Option.getD_some,z,twist,a,same]
+    rfl
 
 theorem long_direct {x : Sample} (allocated : Allocated x w h) (memo : Memo h)
     (shape : Shape x.seed pk h) (log : Transcript) (input : Bytes)
@@ -174,23 +203,10 @@ theorem long_direct {x : Sample} (allocated : Allocated x w h) (memo : Memo h)
   let c := rawLong pk log input
   let y := realReply x.pool (policy x.seed w) h c
   let H := (c,y)::h
-  have hm : Memo H := memo_cons memo _ _ (fun v e => by simp [y,realReply,e])
   have hs : Shape x.seed pk H := rawShape shape _ _ _ _
   have o : Occurs H h c := .here _ _ _
   have pub : PublicKey pk H := ⟨h,log,_,_,Or.inl o⟩
-  change y = read _ _ ((policy _ _).address h c)
-  unfold y realReply
-  cases e : prior blind h c with
-  | none => rfl
-  | some v =>
-    obtain ⟨d,b,old,a,k,z⟩ := allocated c.alg _ _ e
-    change d.alg = .blake2b at a
-    rw [long_address a,long_address (show c.alg = .blake2b from rfl)] at k
-    have eq := List.cons.inj k |>.2
-    have same := address_stable (w := w) hs hm ok pub (earlier o) (old.later _)
-      (earlier old) o a rfl eq
-    simp only [Option.getD_some,z,twist,a,same]
-    rfl
+  exact cachedLong allocated memo _ _ hs ⟨_,List.suffix_refl _,pub,ok⟩
 
 theorem raw_agreement {x : Sample} (valid : Widths x) (allocated : Allocated x w h) (memo : Memo h)
     (shape : Shape x.seed pk h) (q : Requests) (log : Transcript)

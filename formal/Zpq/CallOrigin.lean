@@ -9,33 +9,35 @@ noncomputable section
 
 /-- Honest programs draw no strategy coins and issue calls only under
 the origin carried by the supplied oracle. -/
-def Only (o : Origin) : Program α → Prop
+def Allows (P : Call → Prop) : Program α → Prop
   | .done _ => True
   | .bits _ _ => False
-  | .ask c k => c.origin = o ∧ ∀ y, Only o (k y)
+  | .ask c k => P c ∧ ∀ y, Allows P (k y)
 
-variable {o : Origin}
+abbrev Only (o : Origin) (prog : Program α) := Allows (fun c => c.origin = o) prog
+
+variable {o : Origin} {P : Call → Prop}
 
 theorem onlyBind {p : Program α} {k : α → Program β}
-    (hp : Only o p) (hk : ∀ x, Only o (k x)) : Only o (p >>= k) := by
+    (hp : Allows P p) (hk : ∀ x, Allows P (k x)) : Allows P (p >>= k) := by
   induction p with
   | done => exact hk _
   | bits => contradiction
   | ask c g ih => exact ⟨hp.1,fun y => ih y (hp.2 y)⟩
 
-theorem onlyPure {x : α} : Only o (pure x) := by trivial
+theorem onlyPure {x : α} : Allows P (pure x) := by trivial
 theorem short {b} : Only o ((hashes o).blake2s b) := ⟨rfl,fun _ => trivial⟩
 theorem long {b} : Only o ((hashes o).blake2b b) := ⟨rfl,fun _ => trivial⟩
 theorem keyed {k b} : Only o ((hashes o).keyed k b) := ⟨rfl,fun _ => trivial⟩
 
 theorem onlyFold {xs : List α} {f : β → α → Program β} {b : β}
-    (h : ∀ y x, Only o (f y x)) : Only o (xs.foldlM f b) := by
+    (h : ∀ y x, Allows P (f y x)) : Allows P (xs.foldlM f b) := by
   induction xs generalizing b with
   | nil => trivial
   | cons => rw [List.foldlM_cons]; exact onlyBind (h _ _) (fun _ => by apply_assumption)
 
 theorem onlyMap {xs : List α} {f : α → Program β}
-    (h : ∀ x, Only o (f x)) : Only o (xs.mapM f) := by
+    (h : ∀ x, Allows P (f x)) : Allows P (xs.mapM f) := by
   unfold List.mapM
   generalize ([] : List β) = ys
   induction xs generalizing ys with
@@ -43,7 +45,7 @@ theorem onlyMap {xs : List α} {f : α → Program β}
   | cons x xs ih => simp only [List.mapM.loop]; exact onlyBind (h _) fun _ => ih _
 
 theorem onlyFor {xs : List α} {f : α → β → Program (ForInStep β)} {b : β}
-    (h : ∀ x y, Only o (f x y)) : Only o (forIn xs b f) := by
+    (h : ∀ x y, Allows P (f x y)) : Allows P (forIn xs b f) := by
   induction xs generalizing b with
   | nil => trivial
   | cons x xs ih =>
@@ -54,8 +56,8 @@ theorem onlyFor {xs : List α} {f : α → β → Program (ForInStep β)} {b : �
     · exact ih
 
 theorem onlyTree {leaf : ℕ → Program Bytes} {parent : ℕ → ℕ → Bytes → Program Bytes}
-    {height i : ℕ} (l : ∀ x, Only o (leaf x)) (p : ∀ x y z, Only o (parent x y z)) :
-    Only o (subtree leaf parent height i) := by
+    {height i : ℕ} (l : ∀ x, Allows P (leaf x)) (p : ∀ x y z, Allows P (parent x y z)) :
+    Allows P (subtree leaf parent height i) := by
   induction height generalizing i with
   | zero => exact l _
   | succ _ ih =>
@@ -63,7 +65,7 @@ theorem onlyTree {leaf : ℕ → Program Bytes} {parent : ℕ → ℕ → Bytes 
     exact onlyBind ih fun _ => onlyBind ih fun _ => p _ _ _
 
 theorem onlyFirst {f : ℕ → Program α} {score : α → ℕ} {target count i : ℕ}
-    (h : ∀ j, Only o (f j)) : Only o (firstAccepted f score target count i) := by
+    (h : ∀ j, Allows P (f j)) : Allows P (firstAccepted f score target count i) := by
   induction count generalizing i with
   | zero => trivial
   | succ _ ih =>
