@@ -113,8 +113,10 @@ def run_phases(bench, keygen):
         while chunk := bench.app.send(READ):
             output += chunk
     info = bench.app.send(INFO)
+    if len(info) != 80:
+        raise ValueError(f"expected an 80-byte INFO response, got {len(info)} bytes")
     counts = dict(zip(("F", "T", "Tblk", "dig", "msg", "H"), struct.unpack(">6I", info[40:64])))
-    return times, bytes(output), info[:40], counts, struct.unpack(">4I", info[64:80])
+    return times, bytes(output), info[:40], counts, struct.unpack(">4I", info[64:])
 
 
 def trace_line(scheme, step, iteration, times, counts, fields):

@@ -63,6 +63,9 @@ jobs:
             sleep 2
           done
           python3 ${{ matrix.check }}
+      - name: Check benchmark counters for one setup and signature
+        if: matrix.options == '--features bench'
+        run: python3 host/check_benchmark.py
       - name: Emulator log
         if: failure()
         run: tail -n 100 emulator.log
