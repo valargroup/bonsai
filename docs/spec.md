@@ -21,7 +21,6 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Counter per layer | 4 bytes, big-endian |
 | Message label | ASCII `ZPQ-SHA2-160/FORS/v1` |
 | Digest label | ASCII `ZPQ-SHA2-160/DGST/v1` |
-| Digit label | ASCII `ZPQ-SHA2-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-SHA2-160/pruned-node/v1` |
 | Key label | ASCII `ZPQ-SHA2-160/key/v2` |
 | Public key | 40 bytes |
@@ -33,7 +32,7 @@ All ASCII labels in this specification are literal bytes without a terminator.
 
 `||` concatenates bytes. `first20` keeps the first 20 bytes. `be32(x)` is x as four big-endian bytes. S is the public seed, the first half of the public key.
 
-An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with the same type numbers.
+An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with the same type numbers for types 0 to 6. FIPS 205 has no type 7.
 
 | Type | Used for | (a, b, c) |
 | --- | --- | --- |
@@ -44,13 +43,14 @@ An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number
 | 4 | FORS roots to FORS public key | (hypertree leaf, 0, 0) |
 | 5 | One-time signature secret | (leaf, chain, 0) |
 | 6 | FORS secret | (hypertree leaf, 0, index) |
+| 7 | One-time signature digit hash | (leaf, 0, 0) |
 
 FORS node indices count across all eighteen trees: the node at height j and position i of tree t has index t·2^(10−j) + i.
 
 - **F**(A, X) = first20(SHA-256(S || 44 zero bytes || A || X)), for a 20-byte X.
 - **T**(A, X) = first20(SHA-512(S || 108 zero bytes || A || X)), for X of any whole number of nodes. A Merkle parent is T over its left child followed by its right child. A node with an even index is a left child.
 - **Message digest.** For caller-supplied message bytes M, I = SHA-512(message label || R || public key || M), then D = SHA-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
-- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(SHA-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
+- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(SHA-256(S || 44 zero bytes || A || V || c)), where A has type 7 and words (leaf, 0, 0). G has F's layout with c appended. Its input is 110 bytes: the 64-byte seed block, then the address at bytes 64 to 85, V at bytes 86 to 105 and c at bytes 106 to 109. Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
 **Separate inputs for separate roles.** The table lists every hash call. An HMAC-SHA-512 call is two SHA-512 calls: the inner one over the key padded with zeros to 128 bytes and XORed with 0x36, followed by the message, and the outer one over the padded key XORed with 0x5c, followed by the 64-byte inner result. |M| is the message length.
@@ -58,18 +58,18 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | Call | Hash | Input, in order | Bytes |
 | --- | --- | --- | ---: |
 | F: chain step, FORS leaf, one-time and FORS secret | SHA-256 | S, 44 zero bytes, A, one node | 106 |
-| Digit hash G | SHA-256 | digit label, S, A, signed node, counter | 86 |
+| Digit hash G | SHA-256 | S, 44 zero bytes, A, signed node, counter | 110 |
 | T: tree parent, FORS roots, one-time public key | SHA-512 | S, 108 zero bytes, A, 2, 18 or 53 nodes | 190, 510 or 1,210 |
 | First digest stage I | SHA-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | SHA-512 | digest label, R, S, I, four zero bytes | 128 |
-| Parameter hash | SHA-512 | P | 167 |
+| Parameter hash | SHA-512 | P | 143 |
 | Seeds SK.seed, SK.prf and S (section 4) | HMAC-SHA-512 keyed by the secret K (40 bytes) | key label, mode, role, SHA-512(P) | 85 |
 | Randomizer R | HMAC-SHA-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
 | Derived sibling | HMAC-SHA-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
 Why no two calls share an input:
 
-- The two SHA-256 calls differ in length. Within F, and within T, the address differs in type or words. The three uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
+- The two SHA-256 calls differ in length: G is 110 bytes and F is 106. G also has address type 7, which F never takes. Within F, within G, and within T, the address differs in type or words. The three uses of T also differ in length.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
 - T and every HMAC call are longer than 128 bytes. In T, bytes 20 to 127 are zero. In an HMAC call they are 0x36 or 0x5c from byte 20 or 40 on. P is one fixed input that starts with the bytes 0, 0, 0, 20, and its bytes 20 to 127 are neither all zero nor all one pad value.
 - The randomizer and derived-sibling HMACs share the key SK.prf. Both messages start with S and then differ in the label that follows it. The seed derivation has another key, and its message has the role byte 0, 1 or 2 at offset 20, where both SK.prf messages have the first byte of a label.
@@ -88,9 +88,9 @@ first20(HMAC-SHA-512(key = K, message = ASCII `ZPQ-SHA2-160/key/v2` || mode byte
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed, role 1 gives SK.prf and role 2 gives the public seed S. No derived seed is an input to another, so S does not depend on itself or on SK.seed or SK.prf. The mode must be retained for recovery.
 
-**The public seed.** S begins every input of F and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S would therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key would be a second-preimage target in the same function as the other key's: an attacker would attack all of them at once. A predictable S would let an attacker start that work before the key exists. The derivation gives every key its own unpredictable S. No one without K can choose, influence or predict it. The two modes of one K get different public seeds, and so does a retuned parameter set. Version 1 of the key label took S from the caller, who could reuse one S across keys or across the two modes of one key.
+**The public seed.** S begins every input of F, G and T, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S would therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key would be a second-preimage target in the same function as the other key's: an attacker would attack all of them at once. A predictable S would let an attacker start that work before the key exists. The derivation gives every key its own unpredictable S. No one without K can choose, influence or predict it. The two modes of one K get different public seeds, and so does a retuned parameter set. Version 1 of the key label took S from the caller, who could reuse one S across keys or across the two modes of one key.
 
-P is 167 bytes. Every integer is be32, and every label is be32 of its length followed by its bytes. Heights are listed bottom layer first.
+P is 143 bytes. Every integer is be32, and every label is be32 of its length followed by its bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -112,10 +112,9 @@ P is 167 bytes. Every integer is be32, and every label is be32 of its length fol
 | 60 | 4 | Counter bytes | 4 |
 | 64 | 24 | Message label, length 20 | `ZPQ-SHA2-160/FORS/v1` |
 | 88 | 24 | Digest label, length 20 | `ZPQ-SHA2-160/DGST/v1` |
-| 112 | 24 | Digit label, length 20 | `ZPQ-SHA2-160/WOTS/v1` |
-| 136 | 31 | Derived sibling label, length 27 | `ZPQ-SHA2-160/pruned-node/v1` |
+| 112 | 31 | Derived sibling label, length 27 | `ZPQ-SHA2-160/pruned-node/v1` |
 
-SHA-512(P) is `37098baae7b6f8107f3a801069d7f031bb9a922adc615360d71fe2eda8d2835341992a48f998278f3dd3a5d804cc5c40aafa7497bf506830d8718fa76b875b2b`.
+SHA-512(P) is `c7f23176d208ac9d2a8508fe13131dbd3841b7603e17a2324809cc38d875ce6f08b88fb95a56aeba58679ab2dded686a388fc59dcf545ece653a260aab6cb219`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. A change to the construction that P does not describe, such as the hash functions, the address layout or how digits are read, MUST change the key label.
 

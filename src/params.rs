@@ -69,19 +69,19 @@ pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
 /// Label of the second stage of the message digest. A label of its own keeps the two stages
 /// apart whatever the message length.
 pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
-/// Label hashed when deriving one-time-signature digits.
-pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 /// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
 pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v1";
 /// Label of the seed derivation, which gives SK.seed, SK.prf and the public seed. Its version
 /// must change with any change to the construction that [`PARAMETER_BLOCK`] does not describe,
 /// such as the hash functions, the address layout or how digits are read. Version 1 took the
-/// public seed from the caller; version 2 derives it.
+/// public seed from the caller and hashed a digit label in the digit hash; version 2 derives
+/// the public seed and gives the digit hash address type 7.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-SHA2-160/key/v2";
 
-/// The labels in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];
+/// The labels in [`PARAMETER_BLOCK`], in order. The digit hash takes no label: its address type
+/// sets it apart.
+const PARAMETER_LABELS: [&[u8]; 3] = [MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL];
 /// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
 const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5;
 /// Bytes of [`PARAMETER_BLOCK`].
@@ -163,7 +163,6 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x04\
     \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-SHA2-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-SHA2-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-SHA2-160/pruned-node/v1";
 
 struct BlockWriter {

@@ -14,6 +14,8 @@
 //!
 //! Rather than implementing a generic `setTypeAndClear` as specified in FIPS-205, we define specific transitions for those
 //! address conversions which are actually used.
+//!
+//! Types 0 to 6 are those of FIPS-205. Type 7, the digit hash of a one-time key, is this scheme's own.
 
 use hybrid_array::Array;
 use typenum::U22;
@@ -58,6 +60,18 @@ pub struct WotsPk {
     pub tree_adrs_high: U32,
     pub tree_adrs_low: U64,
     type_const: U32, // 1
+    pub key_pair_adrs: U32,
+    padding: U64, // 0
+}
+
+/// The address of a one-time key's digit hash.
+#[derive(Clone, AsBytes)]
+#[repr(C)]
+pub struct WotsDigits {
+    pub layer_adrs: U32,
+    pub tree_adrs_high: U32,
+    pub tree_adrs_low: U64,
+    type_const: U32, // 7
     pub key_pair_adrs: U32,
     padding: U64, // 0
 }
@@ -139,6 +153,15 @@ impl AsRef<[u8]> for WotsPk {
     }
 }
 
+impl Address for WotsDigits {
+    const TYPE_CONST: u32 = 7;
+}
+impl AsRef<[u8]> for WotsDigits {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
 impl Address for HashTree {
     const TYPE_CONST: u32 = 2;
 }
@@ -203,6 +226,17 @@ impl WotsHash {
             tree_adrs_low: self.tree_adrs_low,
             tree_adrs_high: self.tree_adrs_high,
             type_const: WotsPk::TYPE_CONST.into(),
+            key_pair_adrs: self.key_pair_adrs,
+            padding: 0.into(),
+        }
+    }
+
+    pub fn digits_adrs(&self) -> WotsDigits {
+        WotsDigits {
+            layer_adrs: self.layer_adrs,
+            tree_adrs_low: self.tree_adrs_low,
+            tree_adrs_high: self.tree_adrs_high,
+            type_const: WotsDigits::TYPE_CONST.into(),
             key_pair_adrs: self.key_pair_adrs,
             padding: 0.into(),
         }

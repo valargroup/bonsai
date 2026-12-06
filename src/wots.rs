@@ -7,11 +7,10 @@
 #[cfg(feature = "sign")]
 use crate::backend::compress;
 use crate::backend::Backend;
-use crate::backend::State;
 use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
 use crate::params::{
-    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LABEL,
-    WOTS_LEADING_ZERO_BITS, WOTS_MAX_DIGIT,
+    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+    WOTS_MAX_DIGIT,
 };
 
 pub(crate) type Digits = [u32; WOTS_CHAINS];
@@ -22,17 +21,11 @@ pub(crate) fn digits<B: Backend>(
     hashes: &Hashes<B>,
     key: Position,
     message: &Node,
-    counter: &[u8],
+    counter: &[u8; WOTS_COUNTER_BYTES],
 ) -> (bool, Digits) {
     #[cfg(feature = "trace")]
     crate::trace::count_digits();
-    let digest = B::Short::new().hash(&[
-        WOTS_LABEL,
-        &hashes.pk_seed,
-        &key.address(Kind::WotsChain, [key.leaf, 0, 0]),
-        message,
-        counter,
-    ]);
+    let digest = hashes.g(key.digits_address(), message, counter);
     let digits = core::array::from_fn(|chain| {
         bits(
             &digest,
@@ -47,59 +40,54 @@ pub(crate) fn digit_sum(digits: &Digits) -> u32 {
     digits.iter().sum()
 }
 
-/// The signer's counter search for one signed node. A digit hash is two SHA-256 blocks, and
-/// only the counter in the second changes between tries. So the first block is compressed once,
-/// each try compresses only the second, and the leading bit and digit sum are read straight
-/// from the state words. Gives the same results as [`digits`] and [`digit_sum`].
+/// The signer's counter search for one signed node. A digit hash is the key's seed block and
+/// one final block, and only the counter in the final block changes between tries. So each try
+/// compresses one block from the key's state after the seed block, and the leading bit and digit
+/// sum are read straight from the state words. Gives the same results as [`digits`] and
+/// [`digit_sum`].
 #[cfg(feature = "sign")]
 pub(crate) struct DigitSearch {
-    /// SHA-256 state after the first block of the digit hash.
+    /// SHA-256 state after the seed block.
     midstate: [u32; 8],
-    /// The second and final block, with the counter at [`SEARCH_COUNTER`].
-    tail: [u8; 64],
+    /// The final block: the address, the signed node, the counter at [`SEARCH_COUNTER`], the
+    /// padding and the length.
+    block: [u8; 64],
 }
 
-/// Bytes of the digit hash before the signed node: the label, public seed and address.
+/// Bytes of an address.
 #[cfg(feature = "sign")]
-const SEARCH_PREFIX: usize = WOTS_LABEL.len() + N + core::mem::size_of::<crate::hash::Address>();
-/// Bytes of the whole digit-hash input: the prefix, the signed node and the counter.
+const ADDRESS_BYTES: usize = core::mem::size_of::<crate::hash::Address>();
+/// Where the counter sits in the final block, after the address and the signed node.
 #[cfg(feature = "sign")]
-const SEARCH_INPUT: usize = SEARCH_PREFIX + N + WOTS_COUNTER_BYTES;
-/// Bytes of the signed node that fall in the first block.
-#[cfg(feature = "sign")]
-const SEARCH_SPLIT: usize = 64 - SEARCH_PREFIX;
-/// Where the counter sits in the final block.
-#[cfg(feature = "sign")]
-const SEARCH_COUNTER: usize = N - SEARCH_SPLIT;
-// The input spans exactly two blocks, and the digits are 3-bit fields within the first five
+const SEARCH_COUNTER: usize = ADDRESS_BYTES + N;
+// The search starts from the seed-block state that `Hashes` computes only for a direct backend.
+// The counter ends the digit-hash input, and the digits are 3-bit fields within the first five
 // state words.
 #[cfg(feature = "sign")]
 const _: () = assert!(
-    SEARCH_PREFIX <= 64
-        && SEARCH_INPUT > 64
-        && SEARCH_INPUT - 64 + 1 + 8 <= 64
+    <crate::backend::Signer as Backend>::DIRECT
+        && SEARCH_COUNTER + WOTS_COUNTER_BYTES == crate::hash::G_TAIL
         && WOTS_DIGIT_BITS == 3
         && WOTS_LEADING_ZERO_BITS + WOTS_CHAINS * WOTS_DIGIT_BITS <= 5 * 32
 );
 
 #[cfg(feature = "sign")]
 impl DigitSearch {
-    pub(crate) fn new(pk_seed: &Node, key: Position, message: &Node) -> Self {
-        let address = key.address(Kind::WotsChain, [key.leaf, 0, 0]);
-        let mut first = [0; 64];
-        let mut at = 0;
-        let parts: [&[u8]; 4] = [WOTS_LABEL, pk_seed, &address, &message[..SEARCH_SPLIT]];
-        for part in parts {
-            first[at..at + part.len()].copy_from_slice(part);
-            at += part.len();
+    pub(crate) fn new(
+        hashes: &Hashes<crate::backend::Signer>,
+        key: Position,
+        message: &Node,
+    ) -> Self {
+        let tail = crate::hash::G_TAIL;
+        let mut block = [0; 64];
+        block[..ADDRESS_BYTES].copy_from_slice(&key.digits_address());
+        block[ADDRESS_BYTES..SEARCH_COUNTER].copy_from_slice(message);
+        block[tail] = 0x80;
+        block[56..].copy_from_slice(&(((64 + tail) * 8) as u64).to_be_bytes());
+        Self {
+            midstate: hashes.short_mid,
+            block,
         }
-        let mut midstate = compress::SHA256_IV;
-        compress::sha256(&mut midstate, &first);
-        let mut tail = [0; 64];
-        tail[..SEARCH_COUNTER].copy_from_slice(&message[SEARCH_SPLIT..]);
-        tail[SEARCH_INPUT - 64] = 0x80;
-        tail[56..].copy_from_slice(&((SEARCH_INPUT * 8) as u64).to_be_bytes());
-        Self { midstate, tail }
     }
 
     /// Hashes one counter. Returns whether the leading bit is clear, the digit sum, and the
@@ -110,9 +98,9 @@ impl DigitSearch {
     ) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
         crate::trace::count_digits();
-        self.tail[SEARCH_COUNTER..SEARCH_INPUT - 64].copy_from_slice(counter);
+        self.block[SEARCH_COUNTER..SEARCH_COUNTER + WOTS_COUNTER_BYTES].copy_from_slice(counter);
         let mut state = self.midstate;
-        compress::sha256(&mut state, &self.tail);
+        compress::sha256(&mut state, &self.block);
         let words = [state[0], state[1], state[2], state[3], state[4]];
         let clear = words[0] >> (32 - WOTS_LEADING_ZERO_BITS) == 0;
         (clear, sum_of_digits(&words), words)
@@ -217,7 +205,11 @@ pub(crate) fn public_key_from_signature(
     message: &Node,
     signature: &mut Reader,
 ) -> Option<Node> {
-    let (clear, digits) = digits(hashes, key, message, signature.take(WOTS_COUNTER_BYTES));
+    let counter = signature
+        .take(WOTS_COUNTER_BYTES)
+        .try_into()
+        .expect("a 4-byte counter");
+    let (clear, digits) = digits(hashes, key, message, counter);
     (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
         .then(|| public_key_from_digits(hashes, key, &digits, signature))
 }

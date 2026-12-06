@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
-                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
+                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, NODE_BYTES, address,
                     chain, message_digest, message_hash, tree_hashes, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
@@ -33,7 +33,7 @@ def parameter_block():
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
-                       for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL)))
+                       for label in (MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL)))
 
 
 def derive_secret(secret, mode, role):
@@ -99,7 +99,7 @@ class Vectors(unittest.TestCase):
         honest = [case for case in cases if "one_time_counters" in case]
         self.assertGreaterEqual(len(honest), 5)
         for case in honest:
-            pk_seed = bytes.fromhex(case["public_key"])[:NODE_BYTES]
+            hash256, _ = tree_hashes(bytes.fromhex(case["public_key"])[:NODE_BYTES])
             signed = [case["fors_public_key"], *case["layer_roots"][:-1]]
             index = case["hypertree_index"]
             for layer, height in enumerate(reversed(HEIGHTS)):
@@ -108,7 +108,7 @@ class Vectors(unittest.TestCase):
                 node = bytes.fromhex(signed[layer])
 
                 def qualifies(counter):
-                    digits = wots_digits(pk_seed, layer, tree, leaf, node, counter.to_bytes(4, "big"))
+                    digits = wots_digits(hash256, layer, tree, leaf, node, counter.to_bytes(4, "big"))
                     return digits is not None and sum(digits) == WOTS_DIGIT_SUM
 
                 counter = case["one_time_counters"][layer]
@@ -119,7 +119,7 @@ class Vectors(unittest.TestCase):
     def test_key_derivation_follows_the_specification(self):
         kat = json.loads((VECTORS / "kat.json").read_text())
         block = parameter_block()
-        self.assertEqual(len(block), 167)
+        self.assertEqual(len(block), 143)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.sha512(block).hexdigest(), kat["parameter_block_sha512"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])

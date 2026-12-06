@@ -23,12 +23,12 @@ OS_ROWS = 2
 # The reference signer's public key and the SHA-256 of its signature for the first three
 # iterations of these seeds and this message (src/sign.rs at the pinned commit).
 REFERENCE = [
-    ("25a34b19765c6dfa1fba941123ce25454a627fa6e46fd01ab8959a29c0b11baa73d968a06b93e304",
-     "f4f6fc14534130ac73b59494c0553622e94bc2b4616a2546fbcc057666310110"),
-    ("f3f68d54e2956be840e3551ce9cf4c49dcb46f2cc88183ea25409074d40963194e162ace8998a2bd",
-     "2ad0afce12906ae8cdf441a63d37918ba8b6b78a423561aff1af24f261047ea0"),
-    ("55bae79e47d9e9705f941542588b63bfed0ab9e2797e4a758c292022ed7a2234da61a88ae7870eb8",
-     "5f28f2f6061d471786503e6f11747c3ece481dc47ee5e6174a02f509ed1ce2d5"),
+    ("df240ef8f3cf381be5d2f964d21f71df5d8da86554fbb56f9debb38990dc1ad880e3291b92d6bc8a",
+     "8079149530c53d0f7aa2fa74e1a1e313f1a34452d9a583c398eaeb55d12cb468"),
+    ("e98b09e211008d302b02a962c2627f6eb2d73943974255debe878792afcbeaa0108cc7d4e4be2ed7",
+     "b2b0d9c4902f9bbf374dcb8f2033fa1cf730ded492e8000baf6b3210efe4ee08"),
+    ("de866c444c62b4103434797ece1896c1646e6fa73bdf0f7fcf8f7bad86b4aa31640bca26c51f3039",
+     "a28c15f5e68602f5e8ba60bcaa89f99cb6e767863b2fa5a2cfb7ca9d6c89e49e"),
 ]
 # Row names in the Keystone order, and how many compressions each row's command runs.
 HASH_ROWS = (

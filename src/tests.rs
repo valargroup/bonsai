@@ -94,10 +94,10 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
     let mut digit_sums = [0; HEIGHTS.len()];
     let layer_roots = core::array::from_fn(|layer| {
         let key = Position::new(layer, index);
-        let counter = signature.take(WOTS_COUNTER_BYTES);
+        let counter = signature.take(WOTS_COUNTER_BYTES).try_into().unwrap();
         let (clear, digits) = wots::digits(&hashes, key, &signed, counter);
         leading_zero[layer] = clear;
-        counters[layer] = u32::from_be_bytes(counter.try_into().unwrap());
+        counters[layer] = u32::from_be_bytes(*counter);
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
         let path = signature.take(HEIGHTS[layer] * N);
@@ -714,25 +714,48 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     }
 }
 
+/// The digit hash G is SHA-256 of the public seed padded to 64 bytes, the 22-byte address of
+/// type 7 with words (leaf, 0, 0), the signed node and the 4-byte counter: 110 bytes in all.
 #[test]
 fn digits_skip_exactly_the_leading_bit() {
     let seed = [7; N];
     let hashes = Hashes::<Signer>::new(&seed);
     let key = Position::new(1, 12345);
+    let mut address = [0; 22];
+    address[0] = 1;
+    address[1..9].copy_from_slice(&u64::from(key.tree).to_be_bytes());
+    address[9] = 7;
+    address[10..14].copy_from_slice(&key.leaf.to_be_bytes());
+    assert_eq!(key.digits_address(), address);
     for counter in 0..64u32 {
         let c = counter.to_be_bytes();
         let (clear, digits) = wots::digits(&hashes, key, &[9; N], &c);
-        let digest = Sha256::new()
-            .chain_update(crate::params::WOTS_LABEL)
-            .chain_update(seed)
-            .chain_update(key.address(crate::hash::Kind::WotsChain, [key.leaf, 0, 0]))
-            .chain_update([9; N])
-            .chain_update(c)
-            .finalize();
+        let input = [&seed[..], &[0; 64 - N], &address, &[9; N], &c].concat();
+        assert_eq!(input.len(), 110);
+        let digest = Sha256::digest(&input);
         assert_eq!(clear, digest[0] & 0x80 == 0);
         assert_eq!(digits[0], (digest[0] as u32 >> 4) & 7);
         assert_eq!(digits[WOTS_CHAINS - 1], digest[N - 1] as u32 & 7);
     }
+}
+
+/// F and G hash under one public seed, so they must never share an input. G's input is 110
+/// bytes and F's is 106, and G's address type, 7, is one that F never takes. G with a zero
+/// counter is F's input plus four zero bytes, so it would match F's padded block if the lengths
+/// were not part of SHA-256's padding.
+#[test]
+fn digit_hash_never_shares_an_input_with_f() {
+    let seed = [3; N];
+    let hashes = Hashes::<Signer>::new(&seed);
+    let key = Position::new(2, 77);
+    let node = [0x42; N];
+    let address = key.digits_address();
+    let g = hashes.g(address, &node, &[0; 4]);
+    let padded_seed = [&seed[..], &[0; 64 - N]].concat();
+    let f_input = [&padded_seed[..], &address, &node].concat();
+    assert_eq!(hashes.f(address, &node)[..], Sha256::digest(&f_input)[..N]);
+    assert_eq!(g[..], Sha256::digest([&f_input[..], &[0; 4]].concat())[..N]);
+    assert_ne!(hashes.f(address, &node), g);
 }
 
 /// Key derivation hashes the parameter block, and the specification publishes that hash.
@@ -742,8 +765,8 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Sha512::digest(PARAMETER_BLOCK)),
-        "37098baae7b6f8107f3a801069d7f031bb9a922adc615360d71fe2eda8d28353\
-         41992a48f998278f3dd3a5d804cc5c40aafa7497bf506830d8718fa76b875b2b"
+        "c7f23176d208ac9d2a8508fe13131dbd3841b7603e17a2324809cc38d875ce6f\
+         08b88fb95a56aeba58679ab2dded686a388fc59dcf545ece653a260aab6cb219"
     );
     let secret: Secret = core::array::from_fn(|i| 9 + (i / N) as u8);
     let mut seeds = Vec::new();
@@ -902,7 +925,7 @@ fn direct_digit_search_matches_the_reference_digits() {
     for (layer, index, fill) in [(0, 3, 0x11), (1, 200, 0x7e), (2, 65_535, 0xc4)] {
         let key = Position::new(layer, index);
         let message = core::array::from_fn(|i| fill ^ (i as u8).wrapping_mul(13));
-        let mut search = wots::DigitSearch::new(&hashes.pk_seed, key, &message);
+        let mut search = wots::DigitSearch::new(&hashes, key, &message);
         for counter in 0..3_000u32 {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);

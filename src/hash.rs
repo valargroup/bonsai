@@ -2,15 +2,14 @@
 use crate::backend::{compress, Backend, State};
 use crate::params::{
     DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
-    TOTAL_HEIGHT,
+    TOTAL_HEIGHT, WOTS_COUNTER_BYTES,
 };
 
 pub(crate) type Node = [u8; N];
 pub(crate) type Address = [u8; 22];
 
-/// What a hash call computes, stored in the address. Every tree hash and chain step has its own
-/// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
-/// it is kept apart from chain steps by its label prefix and its input length, not its address.
+/// What a hash call computes, stored in the address. Every tree hash, chain step and digit hash
+/// has its own address. Kinds 0 to 6 are the address types of FIPS 205.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     WotsChain = 0,
@@ -22,6 +21,8 @@ pub(crate) enum Kind {
     WotsSecret = 5,
     #[cfg_attr(not(feature = "sign"), allow(dead_code))]
     ForsSecret = 6,
+    /// The digit hash of a one-time key, with words (leaf, 0, 0). FIPS 205 has no type 7.
+    WotsDigits = 7,
 }
 
 /// One leaf of one hypertree tree: a one-time key, or at the bottom layer also a FORS key.
@@ -64,15 +65,20 @@ impl Position {
     pub(crate) fn fors_node(self, height: u32, index: u32) -> Address {
         self.address(Kind::Fors, [self.leaf, height, index])
     }
+
+    /// Address of the digit hash of the one-time key at this position.
+    pub(crate) fn digits_address(self) -> Address {
+        self.address(Kind::WotsDigits, [self.leaf, 0, 0])
+    }
 }
 
 /// The two tree hashes, each started from the public seed padded to one hash block.
 pub(crate) struct Hashes<B: Backend> {
-    pub pk_seed: Node,
     short: B::Short,
     long: B::Long,
-    /// SHA-256 and SHA-512 states after the padded public seed, for the direct paths.
-    short_mid: [u32; 8],
+    /// SHA-256 and SHA-512 states after the padded public seed, for the direct paths. Only a
+    /// backend with [`Backend::DIRECT`] computes them.
+    pub(crate) short_mid: [u32; 8],
     long_mid: [u64; 8],
 }
 
@@ -80,10 +86,12 @@ pub(crate) struct Hashes<B: Backend> {
 const ADDRESS_BYTES: usize = core::mem::size_of::<Address>();
 /// Bytes F hashes after the seed block: an address and a node.
 const F_TAIL: usize = ADDRESS_BYTES + N;
+/// Bytes the digit hash hashes after the seed block: an address, a node and a counter.
+pub(crate) const G_TAIL: usize = ADDRESS_BYTES + N + WOTS_COUNTER_BYTES;
 /// Bytes a tree parent hashes after the seed block: an address and two nodes.
 const T2_TAIL: usize = ADDRESS_BYTES + 2 * N;
 // Each tail, its 0x80 pad byte and the bit length fit in the one block after the seed block.
-const _: () = assert!(F_TAIL + 1 + 8 <= 64 && T2_TAIL + 1 + 16 <= 128);
+const _: () = assert!(F_TAIL + 1 + 8 <= 64 && G_TAIL + 1 + 8 <= 64 && T2_TAIL + 1 + 16 <= 128);
 
 impl<B: Backend> Hashes<B> {
     pub(crate) fn new(pk_seed: &Node) -> Self {
@@ -99,7 +107,6 @@ impl<B: Backend> Hashes<B> {
             compress::sha512(&mut long_mid, &padded);
         }
         Self {
-            pk_seed: *pk_seed,
             short,
             long,
             short_mid,
@@ -124,6 +131,30 @@ impl<B: Backend> Hashes<B> {
             return compress::node256(&state);
         }
         truncate(&self.short.clone().hash(&[&address, value]))
+    }
+
+    /// G: the digit hash of a signed node and a counter, with SHA-256 in F's layout. The address
+    /// has type 7, and the counter makes the input four bytes longer than F's, so G and F never
+    /// share an input.
+    pub(crate) fn g(
+        &self,
+        address: Address,
+        value: &Node,
+        counter: &[u8; WOTS_COUNTER_BYTES],
+    ) -> Node {
+        if B::DIRECT {
+            // As in `f`, one final block follows the seed block.
+            let mut block = [0; 64];
+            block[..ADDRESS_BYTES].copy_from_slice(&address);
+            block[ADDRESS_BYTES..F_TAIL].copy_from_slice(value);
+            block[F_TAIL..G_TAIL].copy_from_slice(counter);
+            block[G_TAIL] = 0x80;
+            block[56..].copy_from_slice(&(((64 + G_TAIL) * 8) as u64).to_be_bytes());
+            let mut state = self.short_mid;
+            compress::sha256(&mut state, &block);
+            return compress::node256(&state);
+        }
+        truncate(&self.short.clone().hash(&[&address, value, counter]))
     }
 
     /// T: several nodes to one node, with SHA-512.

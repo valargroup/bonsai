@@ -6,7 +6,7 @@ use super::{
     bits, find_randomizer, regular_seeds, tree_address, wots_digits, Key, Node, TreeHash,
     DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHT, LOWER_LIVE_HEIGHT, MESSAGE_LABEL,
     N, PRUNED_POSITION_BITS, TOP_HEIGHT, TOTAL_HEIGHT, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES,
-    WOTS_DIGIT_SUM, WOTS_LABEL, WOTS_STEPS,
+    WOTS_DIGIT_SUM, WOTS_STEPS,
 };
 use crate::address::{Address, ForsTree, HashTree, WotsHash};
 use crate::AppSW;
@@ -169,18 +169,18 @@ impl Portable {
     }
 }
 
-/// The reference signer's digit search, hashing the whole input with RustCrypto for each counter.
-/// Returns what [`Key::digit_search`] returns.
+/// The reference signer's digit search, hashing the input after the seed block with RustCrypto
+/// for each counter. Returns what [`Key::digit_search`] returns.
 fn portable_digit_search(
-    pk_seed: &Node,
+    portable: &Portable,
     address: &WotsHash,
     message: &Node,
 ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-    let address = address.compressed();
+    let address = address.digits_adrs().compressed();
     (0..=u32::MAX).find_map(|counter| {
-        let hash = Sha256::new()
-            .chain_update(WOTS_LABEL)
-            .chain_update(pk_seed)
+        let hash = portable
+            .short
+            .clone()
             .chain_update(address)
             .chain_update(message)
             .chain_update(counter.to_be_bytes())
@@ -815,8 +815,8 @@ impl Signer {
     #[inline(never)]
     fn digit_search(&self, layer: usize) -> (u32, [u32; WOTS_CHAINS]) {
         let address = self.wots_address(layer);
-        let found = match self.portable {
-            Some(_) => portable_digit_search(&self.key.pk_seed, &address, &self.signed),
+        let found = match &self.portable {
+            Some(portable) => portable_digit_search(portable, &address, &self.signed),
             None => self.key.digit_search(&address, &self.signed, &mut [0; 64]),
         };
         let (counter, digits) = found.expect("one-time counter exhausted");

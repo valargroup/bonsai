@@ -40,7 +40,6 @@ const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
-const WOTS_LABEL: &[u8] = b"ZPQ-SHA2-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-SHA2-160/pruned-node/v1";
 /// Label of the seed derivation, which gives SK.seed, SK.prf and the public seed. Its version
 /// changes with any change to the construction that [`PARAMETER_BLOCK`] does not describe.
@@ -74,8 +73,9 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The labels in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];
+/// The labels in [`PARAMETER_BLOCK`], in order. The digit hash takes no label: its address type
+/// sets it apart.
+const PARAMETER_LABELS: [&[u8]; 3] = [MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL];
 const PARAMETER_BLOCK_BYTES: usize = {
     let mut bytes = 4 * (5 + 2 * HEIGHTS.len() + 5);
     let mut label = 0;
@@ -145,7 +145,6 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x04\
     \x00\x00\x00\x14ZPQ-SHA2-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-SHA2-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-SHA2-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-SHA2-160/pruned-node/v1";
 
 struct BlockWriter {
@@ -613,36 +612,27 @@ impl Key {
 
     /// The smallest counter whose digit hash of `message` at `address` has a clear leading bit
     /// and digits that add up to the required sum, with those digits; about one in 4,140
-    /// qualifies. The 86-byte input spans two blocks and only the second holds the counter, so
-    /// the first is compressed once.
+    /// qualifies. The 110-byte input is the seed block, which [`TreeHash`] compressed once, and
+    /// one final block: the type-7 address, the node, the counter, the padding and the length.
     fn digit_search(
         &self,
         address: &WotsHash,
         message: &Node,
         w: &mut [u32; 64],
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-        const { assert!(WOTS_LABEL.len() + N + 22 + N + WOTS_COUNTER_BYTES == 86) };
-        let mut first = [0; 64];
-        first[..20].copy_from_slice(WOTS_LABEL);
-        first[20..40].copy_from_slice(&self.pk_seed);
-        first[40..62].copy_from_slice(&address.compressed());
-        first[62..].copy_from_slice(&message[..2]);
-        let mut start = lean::SHA256_IV;
-        lean::compress256(&mut start, &lean::be32(&first), w);
+        const { assert!(22 + N + WOTS_COUNTER_BYTES == 46) };
         let mut last = [0; 64];
-        last[..18].copy_from_slice(&message[2..]);
-        last[22] = 0x80;
-        last[56..].copy_from_slice(&(86u64 * 8).to_be_bytes());
+        last[..22].copy_from_slice(&address.digits_adrs().compressed());
+        last[22..42].copy_from_slice(message);
+        last[46] = 0x80;
+        last[56..].copy_from_slice(&((64 + 46) as u64 * 8).to_be_bytes());
         let mut words = lean::be32(&last);
-        // The counter's high half ends word 4 and its low half starts word 5, so one prefix
-        // serves each run of 2^16 counters.
-        let mut rounds = Prefix256::new(&start, &words);
+        // Words 0 to 4 hold only address bytes, so one prefix serves every counter. The
+        // counter's high half ends word 10 and its low half starts word 11.
+        let rounds = Prefix256::new(&self.hash.short, &words);
         for counter in 0..=u32::MAX {
-            words[4] = (words[4] & 0xffff_0000) | (counter >> 16);
-            words[5] = (counter << 16) | 0x8000;
-            if counter != 0 && counter & 0xffff == 0 {
-                rounds = Prefix256::new(&start, &words);
-            }
+            words[10] = (words[10] & 0xffff_0000) | (counter >> 16);
+            words[11] = (counter << 16) | 0x8000;
             let hash = lean::words_node(&lean::f_output(&rounds.compress(&words, w)));
             if hash[0] & 0x80 != 0 {
                 continue;

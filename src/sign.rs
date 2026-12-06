@@ -352,7 +352,7 @@ impl SigningKey {
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
+        let mut search = wots::DigitSearch::new(&self.hashes, key, message);
         let (counter, words) = (0..=u32::MAX)
             .find_map(|counter| {
                 let counter = counter.to_be_bytes();
