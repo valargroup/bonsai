@@ -31,7 +31,13 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 `from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
-The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier. All five scheme labels remain at v1. Key derivation now commits to the binary parent hash, separating signing keys from the 0.3.0 scheme. Re-deriving from the same inputs produces different secrets and public roots. Select the revision before verification and keep earlier keys and signatures with their original verifier.
+The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
+
+## Upgrading from 0.3.0
+
+Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. All five scheme labels remain at v1. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
+
+For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
 
 ## Parameters
 
