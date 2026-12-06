@@ -86,6 +86,17 @@ fn watch(f: impl FnOnce()) -> [usize; 4] {
 
 #[test]
 fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
+    // The test looks for the seeds that the vectors record for these inputs. Stale seeds would
+    // let it pass without checking them.
+    let vectors = include_str!("../vectors/kat.json");
+    for (field, seed) in [("derived_sk_seed", SK_SEED), ("derived_sk_prf", SK_PRF)] {
+        let hex: String = seed.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(
+            vectors.contains(&format!("\"{field}\": \"{hex}\"")),
+            "{field}"
+        );
+    }
+
     // The inspection finds a seed and a signature in blocks freed without a wipe, and tells a
     // wiped seed box apart.
     // `black_box` keeps the compiler from removing the allocations.
