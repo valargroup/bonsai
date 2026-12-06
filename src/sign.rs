@@ -6,7 +6,7 @@
 //! not hardened against side channels. [`SigningKey::sign`] computes a signature once
 //! and checks nothing. [`SigningKey::sign_checked`] and [`SigningKey::from_seeds_checked`] withhold
 //! their output unless two computations agree, which guards against a single computation fault.
-use crate::backend::{Backend, Hmac, Sha512Core, Signer, State};
+use crate::backend::KeyedBlake2b;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
@@ -18,11 +18,9 @@ use crate::trace::KeygenTrace;
 use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, verify, wots};
 use alloc::{boxed::Box, vec, vec::Vec};
+use blake2::{Blake2b512, Blake2s256, Digest};
 use core::{fmt, ops::RangeInclusive};
 use zeroize::{Zeroize, Zeroizing};
-
-/// HMAC-SHA512 on the crate's SHA-512 core, whose keyed states wipe themselves on drop.
-type SignerHmac = Hmac<Sha512Core>;
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
@@ -37,13 +35,13 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
-/// first input followed by the second, so changing either input changes both secrets. The HMAC
-/// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
+/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The BLAKE2b key is the
+/// first input followed by the second, so changing either input changes both secrets. The BLAKE2b
+/// message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of the parameter
 /// block, so a change to any parameter or label also gives unrelated secrets.
 ///
-/// The concatenated key, the HMAC states and tags, and both returned secrets are wiped when they
-/// go out of scope.
+/// The concatenated key, the keyed BLAKE2b states and tags, and both returned secrets are wiped
+/// when they go out of scope.
 pub(crate) fn derive_secrets(
     first: &Node,
     second: &Node,
@@ -52,15 +50,14 @@ pub(crate) fn derive_secrets(
     let mut key = Zeroizing::new([0; 2 * N]);
     key[..N].copy_from_slice(first);
     key[N..].copy_from_slice(second);
-    let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
+    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut mac = SignerHmac::new(&key[..]);
-        mac.update(KEY_LABEL);
+        let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         let tag = Zeroizing::new(mac.finalize());
         let mut secret = Zeroizing::new([0; N]);
-        secret.copy_from_slice(&tag[..N]);
+        secret.copy_from_slice(&tap!(Secret, *tag)[..N]);
         secret
     };
     (derive(0), derive(1))
@@ -110,33 +107,38 @@ pub struct SigningKey {
     sk_seed: Box<Node>,
     sk_prf: Box<Node>,
     public_key: [u8; PUBLIC_KEY_BYTES],
-    hashes: Hashes<Signer>,
+    hashes: Hashes,
     top: Levels,
     /// [`Self::material_digest`] when the key was generated.
     key_digest: [u8; 32],
 }
 
 impl SigningKey {
-    /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
-    /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
+    /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
+    /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     ///
-    /// The function wipes its own copies of `sk_seed` and `sk_prf` and every value it derives
-    /// from them, except the secret seeds the key keeps and wipes on drop. The arrays are `Copy`:
-    /// the caller wipes the ones it holds. A panic that unwinds out of the function, such as a
-    /// failure to start a custody setup thread, skips the wipe of its own copies.
+    /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
+    /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
+    /// `Copy`: the caller wipes the ones it holds. A panic that unwinds out of the function, such
+    /// as a failure to start a custody setup thread, skips the wipe of its own copies.
     #[must_use]
-    pub fn from_seeds(mode: KeyMode, mut sk_seed: Node, mut sk_prf: Node, pk_seed: Node) -> Self {
+    pub fn from_seeds(
+        mode: KeyMode,
+        mut first_secret: Node,
+        mut second_secret: Node,
+        pk_seed: Node,
+    ) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        let key = Self::build(mode, &sk_seed, &sk_prf, pk_seed, workers);
-        sk_seed.zeroize();
-        sk_prf.zeroize();
+        let key = Self::build(mode, &first_secret, &second_secret, pk_seed, workers);
+        first_secret.zeroize();
+        second_secret.zeroize();
         key
     }
 
@@ -145,24 +147,24 @@ impl SigningKey {
     ///
     /// One wrong value during key generation gives a public key that the honest key cannot sign
     /// for: after a restart the signer derives the honest key again, and funds sent to the
-    /// faulty public key are lost. Each build derives its secret seeds from the inputs and builds
-    /// its own top tree, so the two share no intermediate value. Costs twice
-    /// [`Self::from_seeds`]. The builds run one after the other, each with the threads that
-    /// [`Self::from_seeds`] uses.
+    /// faulty public key are lost. Each build derives `SK.seed` and `SK.prf` from the two secret
+    /// inputs, prepares its own hash states and builds its own top tree, so the two share no
+    /// intermediate value. Costs twice [`Self::from_seeds`]. The builds run one after the other,
+    /// each with the threads that [`Self::from_seeds`] uses.
     ///
     /// # Errors
     ///
     /// [`SignError::Mismatch`] if the two builds differ.
     pub fn from_seeds_checked(
         mode: KeyMode,
-        mut sk_seed: Node,
-        mut sk_prf: Node,
+        mut first_secret: Node,
+        mut second_secret: Node,
         pk_seed: Node,
     ) -> Result<Self, SignError> {
-        let first = Self::from_seeds(mode, sk_seed, sk_prf, pk_seed);
-        let second = Self::from_seeds(mode, sk_seed, sk_prf, pk_seed);
-        sk_seed.zeroize();
-        sk_prf.zeroize();
+        let first = Self::from_seeds(mode, first_secret, second_secret, pk_seed);
+        let second = Self::from_seeds(mode, first_secret, second_secret, pk_seed);
+        first_secret.zeroize();
+        second_secret.zeroize();
         // No public key leaves before two computations of it agree.
         if first.public_key != second.public_key
             || first.key_digest != second.key_digest
@@ -179,8 +181,8 @@ impl SigningKey {
     #[must_use]
     pub fn from_seeds_traced(
         mode: KeyMode,
-        mut sk_seed: Node,
-        mut sk_prf: Node,
+        mut first_secret: Node,
+        mut second_secret: Node,
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
@@ -189,9 +191,9 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let secrets = derive_secrets(&sk_seed, &sk_prf, mode);
-        sk_seed.zeroize();
-        sk_prf.zeroize();
+        let secrets = derive_secrets(&first_secret, &second_secret, mode);
+        first_secret.zeroize();
+        second_secret.zeroize();
         let secrets_ns = stopwatch.lap();
         let (key, top) = Self::build_derived(
             mode,
@@ -206,12 +208,12 @@ impl SigningKey {
 
     pub(crate) fn build(
         mode: KeyMode,
-        sk_seed: &Node,
-        sk_prf: &Node,
+        first_secret: &Node,
+        second_secret: &Node,
         pk_seed: Node,
         workers: usize,
     ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
         Self::build_derived(
             mode,
             &sk_seed,
@@ -238,7 +240,7 @@ impl SigningKey {
             sk_seed: boxed(sk_seed),
             sk_prf: boxed(sk_prf),
             public_key: [0; PUBLIC_KEY_BYTES],
-            hashes: Hashes::<Signer>::new(&pk_seed),
+            hashes: Hashes::new(&pk_seed),
             top: Vec::new(),
             key_digest: [0; 32],
         };
@@ -301,7 +303,12 @@ impl SigningKey {
     /// verifies and whose one-time key has signed a second value, which brings a forgery within
     /// reach. Verification alone misses it, and the comparison of step 2 catches it.
     /// Verification catches a wrong value common to both computations in code the verifier
-    /// does not share, such as a corrupted top-tree node.
+    /// does not share, such as a corrupted top-tree node or prepared hash state.
+    ///
+    /// A skipped randomizer counter gives a valid signature at another position, and the
+    /// comparison withholds it too. A fault can also make a computation panic, for example when
+    /// the randomizer search accepts a position outside a regular key's live subtrees. A panic
+    /// releases nothing.
     ///
     /// The checks assume one fault per call. Two faults, such as one that corrupts a
     /// computation and one that skips the comparison, can release a faulty signature.
@@ -338,9 +345,10 @@ impl SigningKey {
         Ok(to_signature(&first))
     }
 
-    /// SHA-256 of the long-lived values that every signature depends on and that no signature
-    /// recomputes: the mode, both secret seeds, the public seed the hash functions start from,
-    /// and the public key.
+    /// BLAKE2s-256 of the long-lived values that every signature depends on and that no
+    /// signature recomputes: the mode, `SK.seed`, `SK.prf`, the public seed the hash functions
+    /// start from, and the public key. The digest starts from a fresh BLAKE2s state, not from
+    /// the prepared state of F.
     ///
     /// The digest leaves out the top tree and the hash states prepared from the public seed,
     /// which both computations also share. A changed top-tree node either stays out of the
@@ -348,13 +356,14 @@ impl SigningKey {
     /// the sibling path. A changed hash state either goes unused or makes every signature fail
     /// verification, because the verifier prepares its own.
     fn material_digest(&self) -> [u8; 32] {
-        <Signer as Backend>::Short::new().hash(&[
-            &[self.mode as u8],
-            &self.sk_seed[..],
-            &self.sk_prf[..],
-            &self.hashes.pk_seed,
-            &self.public_key,
-        ])
+        Blake2s256::new()
+            .chain_update([self.mode as u8])
+            .chain_update(&self.sk_seed[..])
+            .chain_update(&self.sk_prf[..])
+            .chain_update(self.hashes.pk_seed)
+            .chain_update(self.public_key)
+            .finalize()
+            .into()
     }
 
     /// Fails unless the key material still matches the digest recorded at key generation.
@@ -464,14 +473,13 @@ impl SigningKey {
         Ok(out)
     }
 
-    /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
+    /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
     /// takes the message, so the randomizer depends on it through the secret key. The counter
-    /// comes last, so the HMAC state after the message is computed once and each trial appends
+    /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> Result<(Node, MessageDigest, u32), SignError> {
-        let mut mac = SignerHmac::new(&self.sk_prf[..]);
-        mac.update(&self.public_key[..N]);
+        let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
         let exhausted = SignError::RandomizerExhausted;
@@ -481,11 +489,11 @@ impl SigningKey {
             let tag = attempt.finalize();
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest::<Signer>(&randomizer, &self.public_key, message);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
-                return Ok((randomizer, digest, counter.saturating_add(1)));
+            let digest = message_digest(&randomizer, &self.public_key, message);
+            let accepted = digest.grind == 0
+                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0);
+            if tap!(RandomizerSearch(accepted), accepted) {
+                return Ok((randomizer, tap!(Digest, digest), counter.saturating_add(1)));
             }
         }
         Err(exhausted)
@@ -511,7 +519,7 @@ impl SigningKey {
     /// it goes out of scope.
     fn fors_secret(&self, key: Position, first: u32, leaf: u32) -> Zeroizing<Node> {
         let address = key.address(Kind::ForsSecret, [key.leaf, 0, first + leaf]);
-        Zeroizing::new(self.hashes.f_secret(address, &self.sk_seed))
+        Zeroizing::new(self.hashes.f(address, &self.sk_seed))
     }
 
     /// Builds the FORS tree whose first leaf is `first` one leaf at a time, holding one waiting
@@ -524,9 +532,7 @@ impl SigningKey {
         let mut tree_root = [0; N];
         for leaf in 0..1u32 << FORS_HEIGHT {
             let secret = self.fors_secret(key, first, leaf);
-            let mut node = self
-                .hashes
-                .f_secret(key.fors_node(0, first + leaf), &secret);
+            let mut node = self.hashes.f(key.fors_node(0, first + leaf), &secret);
             let (mut height, mut index) = (0, leaf);
             loop {
                 if height == FORS_HEIGHT {
@@ -555,17 +561,17 @@ impl SigningKey {
     /// of scope.
     fn wots_secret(&self, key: Position, chain: usize) -> Zeroizing<Node> {
         let address = key.address(Kind::WotsSecret, [key.leaf, chain as u32, 0]);
-        Zeroizing::new(self.hashes.f_secret(address, &self.sk_seed))
+        Zeroizing::new(self.hashes.f(address, &self.sk_seed))
     }
 
     /// Chain `chain` of the one-time key at `key` from its secret start to step `to`, by the
-    /// steps of [`wots::chain`]. Every value below the step a signature reveals is secret, so each
-    /// step runs through the wiping F, and the value is wiped when it goes out of scope.
+    /// steps of [`wots::chain`]. Every value below the step a signature reveals is secret, so the
+    /// value stays in one place that is wiped when it goes out of scope.
     fn secret_chain(&self, key: Position, chain: usize, to: u32) -> Zeroizing<Node> {
         let mut value = self.wots_secret(key, chain);
         for step in 0..to {
             let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
-            *value = self.hashes.f_secret(address, &value);
+            *value = self.hashes.f(address, &value);
         }
         value
     }
@@ -591,7 +597,7 @@ impl SigningKey {
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> Result<(u64, u32), SignError> {
-        let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
+        let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
         let exhausted = SignError::CounterExhausted { layer: key.layer };
         let (counter, words) = counters(exhausted)
             .find_map(|counter| {
@@ -629,8 +635,7 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = SignerHmac::new(&self.sk_prf[..]);
-            mac.update(&self.public_key[..N]);
+            let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
@@ -712,7 +717,7 @@ impl Drop for SigningKey {
 }
 
 fn merkle_levels(
-    hashes: &Hashes<Signer>,
+    hashes: &Hashes,
     leaves: Vec<Node>,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Levels {

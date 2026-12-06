@@ -7,7 +7,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use zpq_sha2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
+use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
 /// The inputs and derived seeds of the regular `vectors/kat.json` case whose secret inputs count
 /// up from zero.
@@ -15,9 +15,9 @@ const K1: [u8; 20] = counting(0x00);
 const K2: [u8; 20] = counting(0x14);
 const PK_SEED: [u8; 20] = counting(0x28);
 const SK_SEED: [u8; 20] =
-    *b"\x1f\xd6\x6e\x4c\x7d\x37\x49\xc5\x17\x4c\x0f\x12\x2b\x62\xd9\xaf\xbe\xba\x93\x82";
+    *b"\xda\x2d\x1a\x12\x2e\xc7\xb4\x30\xeb\xcc\x31\x7c\xbd\xe8\x74\xd4\x7a\x58\xd6\x68";
 const SK_PRF: [u8; 20] =
-    *b"\x0c\x5b\xce\x7d\x2e\xa7\xab\x18\xbf\xee\xc0\xa5\xa2\xb6\x35\xeb\x97\x6c\x25\x01";
+    *b"\x96\xfa\x1c\x7d\x38\x25\x9d\x03\x9d\x97\xfe\x62\x23\x48\x57\x8a\xfd\xb7\x47\x7e";
 const SECRETS: [[u8; 20]; 4] = [K1, K2, SK_SEED, SK_PRF];
 
 const fn counting(start: u8) -> [u8; 20] {

@@ -2,11 +2,13 @@
 //!
 //! A test arms one fault at one site class. The `occurrence`-th time (from zero) this thread
 //! reaches that class, the hook flips one bit of the value there, or inverts the decision there,
-//! and then disarms. The sites are the outputs of F and T, the derived right siblings, the
-//! decisions and the accepted digits of the counter search, and each value as the signer copies
-//! it into the signature. A test can also record how often one computation reaches each class,
-//! and narrow the range of counters a search tries.
-use crate::hash::Node;
+//! and then disarms. The sites are the derived secret seeds, the outputs of F and T, the derived
+//! right siblings, the decisions of the randomizer search and the digest of the randomizer it
+//! accepts, the decisions and the accepted digits of the counter search, and each value as the
+//! signer copies it into the signature. A test can also record how often one computation reaches
+//! each class, and narrow the range of counters a search tries.
+use crate::hash::{MessageDigest, Node};
+use crate::params::{FORS_HEIGHT, FORS_TREES};
 use crate::sign::SignError;
 use core::cell::RefCell;
 use core::ops::RangeInclusive;
@@ -15,12 +17,19 @@ use std::collections::BTreeMap;
 /// A class of fault site. Layers count from the bottom of the hypertree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Site {
+    /// `SK.seed` or `SK.prf` as key generation derives it from the two secret inputs.
+    Secret,
     /// An output of F at an address with this layer and kind byte.
     F(u8, u8),
     /// An output of T at an address with this layer and kind byte.
     T(u8, u8),
     /// A derived right sibling of a regular key's tree in this layer.
     Derived(usize),
+    /// The randomizer search's decision on a counter that it accepts (`true`) or rejects
+    /// (`false`). A fault skips the accepted counter or accepts another one.
+    RandomizerSearch(bool),
+    /// The message digest of the randomizer that the search accepted.
+    Digest,
     /// The counter search's decision in this layer on a counter that qualifies (`true`) or
     /// does not (`false`). A fault skips a qualifying counter or accepts another one.
     Search(usize, bool),
@@ -61,6 +70,13 @@ impl<const LEN: usize> Flip for [Node; LEN] {
 impl Flip for [u32; 5] {
     fn flip(&mut self, bit: u8) {
         self[usize::from(bit / 32) % 5] ^= 1 << (bit % 32);
+    }
+}
+
+impl Flip for MessageDigest {
+    /// Flips one bit of the leaf that one FORS tree opens.
+    fn flip(&mut self, bit: u8) {
+        self.fors_leaves[usize::from(bit) % FORS_TREES] ^= 1 << (usize::from(bit) % FORS_HEIGHT);
     }
 }
 

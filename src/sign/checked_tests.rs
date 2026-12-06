@@ -37,33 +37,57 @@ fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
 }
 
 /// Each class of fault site that one signature reaches: every kind of F and T output that
-/// signing computes in each layer, both derived siblings, both decisions and the accepted digits
-/// of each counter search, and every copy into the signature. One fault in either computation
-/// withholds the signature.
+/// signing computes in each layer, both derived siblings, both decisions of the randomizer
+/// search and the digest it accepts, both decisions and the accepted digits of each counter
+/// search, and every copy into the signature. One fault in either computation withholds the
+/// signature.
 #[test]
 fn a_fault_in_either_computation_withholds_the_signature() {
     let key = regular_key();
     let sites = signing_sites(&key);
-    assert_eq!(sites.len(), 37, "{sites:?}");
+    assert_eq!(sites.len(), 40, "{sites:?}");
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first computation and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
-            let (result, fired) =
-                fault::inject(site, occurrence, BIT, || key.sign_checked(MESSAGE));
+            let (result, fired) = fault::inject(site, occurrence, BIT, || {
+                panic::catch_unwind(panic::AssertUnwindSafe(|| key.sign_checked(MESSAGE)))
+            });
             assert!(fired, "{site:?} at {occurrence}");
-            assert_eq!(
-                result.err(),
-                Some(SignError::Mismatch),
-                "{site:?} at {occurrence}"
-            );
+            if site == Site::RandomizerSearch(false) {
+                // An accepted randomizer that a regular key must reject selects a leaf outside
+                // the live subtrees. The signer panics on that leaf before it returns.
+                assert!(result.is_err(), "{site:?} at {occurrence}");
+            } else {
+                assert_eq!(
+                    result.expect("no panic").err(),
+                    Some(SignError::Mismatch),
+                    "{site:?} at {occurrence}"
+                );
+            }
         }
     }
 }
 
+/// A skipped randomizer counter makes the signer take the next qualifying randomizer. The
+/// signature verifies and selects another position, so verification alone releases it.
+/// `a_fault_in_either_computation_withholds_the_signature` shows that the comparison withholds
+/// it.
+#[test]
+fn a_skipped_randomizer_gives_a_valid_signature_at_another_position() {
+    let key = regular_key();
+    let honest = key.sign(MESSAGE);
+    let (skipped, fired) =
+        fault::inject(Site::RandomizerSearch(true), 0, BIT, || key.sign(MESSAGE));
+    assert!(fired);
+    assert!(skipped[..N] != honest[..N]);
+    assert!(verify(&key.public_key(), MESSAGE, &skipped));
+}
+
 /// The negative control: without the second computation, verification lets faulted
 /// signatures through that make a one-time key sign a second value. With the middle occurrence
-/// of each class faulted, 16 of the 37 classes do: every class inside the FORS trees and the
-/// two lower trees, and a skipped counter in every layer.
+/// of each class faulted, 16 of the 38 classes outside the randomizer search's decisions do:
+/// every class inside the FORS trees and the two lower trees, and a skipped counter in every
+/// layer.
 #[test]
 fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     use Site::{Derived, Search, F, T};
@@ -72,11 +96,16 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     let honest = key.sign(MESSAGE);
     let mut released = Vec::new();
     for (&site, &count) in &signing_sites(&key) {
+        // A changed decision of the randomizer search changes the position or panics (see
+        // `a_skipped_randomizer_gives_a_valid_signature_at_another_position`).
+        if matches!(site, Site::RandomizerSearch(_)) {
+            continue;
+        }
         let (faulty, fired) = fault::inject(site, count / 2, BIT, || key.sign(MESSAGE));
         assert!(fired, "{site:?}");
-        // No fault site touches the randomizer's computation, so the signature uses the honest
-        // one-time keys. If it verifies and differs from the honest signature, one of those keys
-        // has signed a second value.
+        // No other fault site touches the randomizer's computation, so the signature uses the
+        // honest one-time keys. If it verifies and differs from the honest signature, one of
+        // those keys has signed a second value.
         assert!(faulty[..N] == honest[..N] || site == Site::RandomizerOut);
         if faulty != honest && verify(&public_key, MESSAGE, &faulty) {
             released.push(site);
@@ -154,8 +183,27 @@ fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
     assert!(faulty[top_path..] != honest[top_path..]);
 }
 
-/// Each class of fault site that key generation reaches: the F and T outputs and the derived
-/// siblings of the top tree.
+/// Both computations also read the hash states that key generation prepared from the public
+/// seed, and the key-material digest does not cover them. A changed state of F or of T changes
+/// nodes that the signature links to the public key, and the verifier prepares its own states,
+/// so the signature does not verify. Only the verification step withholds it.
+#[test]
+fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
+    let other = Hashes::new(&[0x44; N]);
+    for (short, long) in [(true, false), (false, true)] {
+        let mut key = regular_key();
+        key.hashes.take_states(&other, short, long);
+        assert_eq!(
+            key.sign_checked(MESSAGE).err(),
+            Some(SignError::DoesNotVerify),
+            "F state changed: {short}, T state changed: {long}"
+        );
+        assert!(!verify(&key.public_key(), MESSAGE, &key.sign(MESSAGE)));
+    }
+}
+
+/// Each class of fault site that key generation reaches: the derived secret seeds, and the F
+/// and T outputs and the derived siblings of the top tree.
 #[test]
 fn a_fault_in_key_generation_withholds_the_key() {
     let honest = regular_key().public_key();
@@ -163,6 +211,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
     assert_eq!(
         sites.keys().copied().collect::<Vec<_>>(),
         [
+            Site::Secret,
             Site::F(2, 0),
             Site::F(2, 5),
             Site::T(2, 1),
@@ -188,6 +237,20 @@ fn a_fault_in_key_generation_withholds_the_key() {
         assert!(fired, "{site:?}");
         assert_ne!(faulty.public_key(), honest, "{site:?}");
     }
+
+    // A custody key's top tree does not depend on SK.prf, so a wrong SK.prf (the second
+    // occurrence of `Secret`) leaves the public key unchanged. Only the comparison of the
+    // key-material digests withholds that key.
+    let custody = || SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2]);
+    let (faulty, fired) = fault::inject(Site::Secret, 1, BIT, custody);
+    assert!(fired);
+    assert_eq!(faulty.public_key(), custody().public_key());
+    assert_ne!(faulty.key_digest, custody().key_digest);
+    let (result, fired) = fault::inject(Site::Secret, 1, BIT, || {
+        SigningKey::from_seeds_checked(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2])
+    });
+    assert!(fired);
+    assert_eq!(result.err(), Some(SignError::Mismatch));
 }
 
 #[test]
