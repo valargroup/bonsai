@@ -31,7 +31,7 @@ theorem expect_add (c : Coins α) (f g : α → ℚ) :
   | result => rfl
   | draw bits next ih => simp only [expect, ih, sum_add_distrib, add_div]
 
-theorem prefix_single (width : Nat) (target : Bytes) (enough : target.length ≤ width) :
+private theorem prefix_single (width : Nat) (target : Bytes) (enough : target.length ≤ width) :
     expect (sampleBytes width) (fun bs => if bs.take target.length = target then 1 else 0) =
       1 / (256:ℚ)^target.length := by
   induction width generalizing target with

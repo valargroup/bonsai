@@ -15,21 +15,21 @@ private theorem notSecret {x : Bytes} (hx : protectedF x = true) : secretF x = f
   rcases hx with ⟨_,h⟩ | ⟨_,h⟩ <;> simp [h]
 
 private theorem shape (h : History) (o : Origin) (x : Bytes) (hx : protectedF x = true) :
-    splitKeys h ⟨o,.sha256,x⟩ = ordinary x ∧
-    blind h ⟨o,.sha256,x⟩ = (if dummy h o x then ordinary x else 6 :: x) := by
-  cases o <;> simp [blind,splitKeys,dummy,hx,notSecret hx] <;> split <;> simp_all
+    splitKeys h ⟨o,.blake2s,x⟩ = ordinary x ∧
+    blind h ⟨o,.blake2s,x⟩ = (if dummy h o x then ordinary x else 6 :: x) := by
+  cases o <;> simp [blind,splitKeys,privateCall,dummy,hx,notSecret hx] <;> split <;> simp_all
 
 private theorem other (h : History) (o : Origin) (x y : Bytes)
     (hx : protectedF x = true) (hy : protectedF y ≠ true) :
-    splitKeys h ⟨o,.sha256,y⟩ ≠ ordinary x ∧ splitKeys h ⟨o,.sha256,y⟩ ≠ 6 :: x := by
+    splitKeys h ⟨o,.blake2s,y⟩ ≠ ordinary x ∧ splitKeys h ⟨o,.blake2s,y⟩ ≠ 6 :: x := by
   have ne : y ≠ x := by rintro rfl; contradiction
-  cases o <;> simp [splitKeys,ordinary,ne]
-  split <;> simp [ne]
+  unfold splitKeys
+  split <;> simp [ordinary,ne]
 
 /-- This event names a real, exact public test. The other lookup may be
 later in the trace, so no assumption that the signer queried first is needed. -/
 def HiddenPair (h : History) : Prop :=
-  ∃ b b' o o' x, Occurs h b ⟨o,.sha256,x⟩ ∧ Occurs b b' ⟨o',.sha256,x⟩ ∧
+  ∃ b b' o o' x, Occurs h b ⟨o,.blake2s,x⟩ ∧ Occurs b b' ⟨o',.blake2s,x⟩ ∧
     protectedF x = true ∧ dummy b o x ≠ dummy b' o' x
 
 theorem hiddenWitness (h : History) (bad : conflict splitKeys blind h = true) : HiddenPair h := by
@@ -37,8 +37,8 @@ theorem hiddenWitness (h : History) (bad : conflict splitKeys blind h = true) : 
   change a = a' at alg
   subst a'
   cases a with
-  | sha512 => exact (ne Iff.rfl).elim
-  | sha256 =>
+  | blake2b | keyed => exact (ne Iff.rfl).elim
+  | blake2s =>
     by_cases hx : protectedF x = true
     · obtain ⟨sx,bx⟩ := shape b o x hx
       rw [sx,bx] at ne
@@ -49,10 +49,10 @@ theorem hiddenWitness (h : History) (bad : conflict splitKeys blind h = true) : 
         · subst y
           exact ⟨b,b',o,o',x,oc,od,hx,fun same => ne (by rw [same]; simp)⟩
         · exact (ne (by split_ifs <;> simp [ordinary,eq])).elim
-      · have hy' : blind b' ⟨o',.sha256,y⟩ = splitKeys b' ⟨o',.sha256,y⟩ := by simp [blind,hy]
+      · have hy' : blind b' ⟨o',.blake2s,y⟩ = splitKeys b' ⟨o',.blake2s,y⟩ := by simp [blind,hy]
         obtain ⟨s,t⟩ := other b' o' x y hx hy
         exact (ne (by rw [hy']; split <;> simp [Ne.symm s,Ne.symm t])).elim
-    · have hx' : blind b ⟨o,.sha256,x⟩ = splitKeys b ⟨o,.sha256,x⟩ := by simp [blind,hx]
+    · have hx' : blind b ⟨o,.blake2s,x⟩ = splitKeys b ⟨o,.blake2s,x⟩ := by simp [blind,hx]
       rw [hx'] at ne
       by_cases hy : protectedF y = true
       · obtain ⟨sy,by'⟩ := shape b' o' y hy

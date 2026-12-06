@@ -5,77 +5,46 @@ public import Zpq.HiddenConflict
 @[expose] public section
 namespace Zpq.Game.ByteTrace
 
-def block (key : Bytes) (pad : UInt8) := (key ++ zeros (128-key.length)).map (· ^^^ pad)
+/-- A raw keyed query names at most one legal key and payload, even when
+the two zero-padded key blocks would be equal. -/
+theorem keyedInjective {a b m n : Bytes} (ha : a.length ≤ 64) (hb : b.length ≤ 64)
+    (h : keyedInput a m = keyedInput b n) : a = b ∧ m = n := by
+  unfold keyedInput at h
+  obtain ⟨len,tail⟩ := List.cons.inj h
+  have eq := congrArg UInt8.toNat len
+  change a.length % 256 = b.length % 256 at eq
+  rw [Nat.mod_eq_of_lt (show a.length < 256 by omega),
+    Nat.mod_eq_of_lt (show b.length < 256 by omega)] at eq
+  exact List.append_inj tail eq
 
-theorem blockLength {key : Bytes} (len : key.length ≤ 40) (pad : UInt8) :
-    (block key pad).length = 128 := by
-  simp [block,zeros]
-  omega
+theorem distinctKeys {a b k : Bytes} (ha : a.length = 20) (hb : b.length = 20)
+    (hk : k.length = 20) (m n : Bytes) : keyedInput (a ++ b) m ≠ keyedInput k n := by
+  intro eq
+  have len := congrArg List.length (keyedInjective (by simp [ha,hb]) (by omega) eq).1
+  simp [ha,hb,hk] at len
 
-theorem padWindow {key : Bytes} (len : key.length ≤ 40) (pad : UInt8) (tail : Bytes) :
-    ((block key pad ++ tail).drop 60).take 20 = List.replicate 20 pad := by
-  rw [List.drop_append_of_le_length (by rw [blockLength len]; decide),
-    List.take_append_of_le_length (by rw [List.length_drop, blockLength len]; decide)]
-  simp only [block,zeros,List.map_append,List.map_replicate,List.drop_append,List.length_map,
-    List.drop_of_length_le (show (key.map (· ^^^ pad)).length ≤ 60 by simp; omega),
-    List.nil_append,List.drop_replicate,List.take_replicate]
-  rw [show 0 ^^^ pad = pad by bv_decide, min_eq_left (by omega)]
+/-- Distinct roles of the same master key reserve distinct messages. -/
+theorem roleDistinct (mode : Mode) (params : Bytes) (key : Bytes) :
+    let label := "ZPQ-B2SB-160/key/v1".toUTF8.data.toList
+    let tag : UInt8 := if mode == .regular then 0 else 1
+    keyedInput key (label ++ [tag,0] ++ params) ≠
+      keyedInput key (label ++ [tag,1] ++ params) := by
+  simp [keyedInput]
 
-private theorem strip {key : Bytes} (len : key.length ≤ 40) (pad : UInt8) (tail : Bytes) :
-    (block key pad ++ tail).drop 128 = tail := by
-  rw [List.drop_append,blockLength len,List.drop_of_length_le (blockLength len pad).le]
-  simp
-
-theorem innerRow (h : History) (i o : UInt8) {key payload : Bytes}
-    (len : key.length ≤ 40) (pos : 0 < payload.length) :
-    keyed i o h (block key 0x36 ++ payload) = i :: payload := by
-  simp [keyed,padWindow len,blockLength len,pos,strip len]
-
-theorem outerRow (h : History) (i o : UInt8) (source : Origin) {key inner : Bytes}
-    (payload : Bytes) (len : key.length ≤ 40) (pos : 0 < inner.length) :
-    keyed i o ((⟨source,.sha512,block key 0x36 ++ payload⟩, inner)::h)
-      (block key 0x5c ++ inner) = o :: payload := by
-  simp [keyed,padWindow len,blockLength len,pos,strip len]
-
-/-- Both query directions identify just one candidate at each key width.
-Read the pad direction from the common constant window before unmasking. -/
-def recover (width : ℕ) (input : Bytes) : Bytes :=
-  let pad := ((input.drop 60).take 20).headD 0
-  (input.take width).map (· ^^^ pad)
-
-theorem recoverKey {key : Bytes} (len : key.length ≤ 40) (pad : UInt8) (tail : Bytes) :
-    recover key.length (block key pad ++ tail) = key := by
-  unfold recover
-  simp only [padWindow len]
-  rw [List.take_append_of_le_length (by rw [blockLength len]; omega)]
-  unfold block
-  rw [List.map_append,List.take_append_of_le_length (by simp),List.take_of_length_le (by simp),
-    List.map_map]
-  have twice : (fun x : UInt8 => x ^^^ pad) ∘ (fun x => x ^^^ pad) = id := by
-    funext x
-    simp
-    bv_decide
-  change List.map ((fun x : UInt8 => x ^^^ pad) ∘ (fun x => x ^^^ pad)) key = key
-  simp [twice]
-
-/-- The only way pads for different key widths can coincide. -/
-theorem equalPads {a b l : Bytes} (ha : a.length = 20) (hb : b.length = 20)
-    (hl : l.length = 20) (x y : UInt8) (eq : block (a ++ b) x = block l y) :
-    b = zeros 20 := by
-  have wide : (a ++ b).length ≤ 40 := by simp [ha,hb]
-  have small : l.length ≤ 40 := by omega
-  have w := padWindow wide x []
-  rw [eq,padWindow small] at w
-  have pad : y = x := congrArg (fun t : Bytes => t.headD 0) w
-  subst y
-  have inj : Function.Injective (fun v : UInt8 => v ^^^ x) := by
-    intro i j hij
-    bv_decide
-  have raw := (List.map_injective_iff.mpr inj) eq
-  simp only [List.length_append,ha,hb,hl,List.append_assoc] at raw
-  have rest := (List.append_inj raw (ha.trans hl.symm)).2
-  exact (List.append_inj (show b ++ zeros 88 = zeros 20 ++ zeros 88 from rest)
-    (by simpa [zeros] using hb)).1
+/-- The same-key first digest and addressed tree inputs disagree even for a
+zero root. The shared seed occurs at different, incompatible offsets. -/
+theorem digestTreeDistinct {seed r : Bytes} (hs : seed.length = 20) (hr : r.length = 20)
+    (root msg addr nodes : Bytes) :
+    innerInput r (seed ++ root) msg ≠ seed ++ zeros 108 ++ addr ++ nodes := by
+  intro eq
+  have labelLen : label.length = 20 := by decide
+  have layout : label ++ (r ++ (seed ++ (root ++ msg))) =
+      seed ++ (zeros 20 ++ (zeros 20 ++ (zeros 68 ++ (addr ++ nodes)))) := by
+    simpa only [innerInput, show zeros 108 = zeros 20 ++ zeros 20 ++ zeros 68 by decide, List.append_assoc] using eq
+  obtain ⟨first, rest⟩ := List.append_inj layout (labelLen.trans hs.symm)
+  obtain ⟨_,rest⟩ := List.append_inj rest (by simpa [zeros] using hr)
+  have last := (List.append_inj rest (by simpa [zeros] using hs)).1
+  exact (by decide : label ≠ zeros 20) (first.trans last)
 
 theorem addrLength (layer tree kind a b c : ℕ) :
     (address layer tree kind a b c).length = 22 := by simp [address,be]

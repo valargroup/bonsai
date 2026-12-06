@@ -56,7 +56,7 @@ private theorem corresponding (r t : Route) (h : History) (alg : Algorithm) (x y
     · simp only [ha, true_and, same h d (.here h d v) ha]
     · simp [ha]
 
-/-- A conflicting lookup requires two calls with the same SHA width for
+/-- A conflicting lookup requires two calls with the same hash algorithm for
 which the two ways of indexing the tables disagree about equality. -/
 theorem conflictWitness (r t : Route) (h : History) (bad : conflict r t h = true) :
     ∃ b c b' d, Occurs h b c ∧ Occurs b b' d ∧ c.alg = d.alg ∧

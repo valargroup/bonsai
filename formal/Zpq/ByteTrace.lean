@@ -18,7 +18,7 @@ structure Call where
   alg : Algorithm
   input : Bytes
 
-/-- A finite adaptive program. Its continuation receives the entire SHA reply. -/
+/-- A finite adaptive program. Its continuation receives the entire hash reply. -/
 inductive Program (α : Type) where
   | done (x : α)
   | bits (n : ℕ) (k : Fin (2^n) → Program α)
@@ -59,7 +59,8 @@ theorem real_bind (p : Program α) (f : α → Program β) :
 theorem real_pure (x : α) : Program.real (pure x) = pure x := rfl
 
 def hashes (o : Origin) : Hashes Program :=
-  ⟨fun b => .ask ⟨o,.sha256,b⟩ .done, fun b => .ask ⟨o,.sha512,b⟩ .done⟩
+  ⟨fun b => .ask ⟨o,.blake2s,b⟩ .done, fun b => .ask ⟨o,.blake2b,b⟩ .done,
+    fun key msg => .ask ⟨o,.keyed,keyedInput key msg⟩ .done⟩
 
 private theorem coins_id (c : Coins α) : c.bind Coins.result = c := by
   induction c with
@@ -72,10 +73,14 @@ theorem real_ask (c : Call) :
   exact coins_id _
 
 theorem real_short (o : Origin) (b : Bytes) :
-    Program.real ((hashes o).sha256 b) = oracles.sha256 b := real_ask ⟨o,.sha256,b⟩
+    Program.real ((hashes o).blake2s b) = oracles.blake2s b := real_ask ⟨o,.blake2s,b⟩
 
 theorem real_long (o : Origin) (b : Bytes) :
-    Program.real ((hashes o).sha512 b) = oracles.sha512 b := real_ask ⟨o,.sha512,b⟩
+    Program.real ((hashes o).blake2b b) = oracles.blake2b b := real_ask ⟨o,.blake2b,b⟩
+
+theorem real_keyed (o : Origin) (key msg : Bytes) :
+    Program.real ((hashes o).keyed key msg) = oracles.keyed key msg :=
+  real_ask ⟨o,.keyed,keyedInput key msg⟩
 
 theorem real_fold (f : β → α → Program β) (b : β) (xs : List α) :
     Program.real (xs.foldlM f b) = xs.foldlM (fun b a => (f b a).real) b := by
@@ -122,17 +127,17 @@ theorem real_tree (leaf : ℕ → Program Bytes) (parent : ℕ → ℕ → Bytes
   | zero => rfl
   | succ h ih => simp only [subtree,real_bind,ih]
 
-attribute [local simp] real_bind real_pure real_short real_long real_for real_fold real_map
+attribute [local simp] real_bind real_pure real_short real_long real_keyed real_for real_fold real_map
   real_first real_tree
 
 theorem real_derive (mode : Mode) (role : UInt8) (a b : Bytes) :
     Program.real (derive (hashes .derive) mode role a b) = derive oracles mode role a b := by
-  simp [derive, hmac]
+  simp [derive, keyedNode]
 
 theorem real_keygen (mode : Mode) (u l seed : Bytes) :
     Program.real (keygen mode (hashes .internal) u l seed) = keygen mode oracles u l seed := by
-  simp only [real_bind, real_pure, real_short, real_long, real_tree, real_fold, real_map, keygen, treeLeaf, treeParent, wotsEndpoints, chain, f, t, upperPath, omittedSibling,
-    hmac, ascend]
+  simp only [real_bind, real_pure, real_short, real_long, real_keyed, real_tree, real_fold, real_map, keygen, treeLeaf, treeParent, wotsEndpoints, chain, f, t, upperPath, omittedSibling,
+    keyedNode, ascend]
   rfl
 
 theorem real_read (o : Origin) (seed : Bytes) (layer height index : ℕ) (value sig : Bytes) :
@@ -155,7 +160,7 @@ theorem real_signFors (u seed : Bytes) (v : View) :
 theorem real_find (mode : Mode) (l pk msg : Bytes) :
     Program.real (findRandomizer mode (hashes .internal) l pk msg) =
       findRandomizer mode oracles l pk msg := by
-  simp [findRandomizer, randomizerSearch, randomizerInput, randomizer, hmac]
+  simp [findRandomizer, randomizerSearch, randomizerInput, randomizer, keyedNode]
 
 attribute [local simp] real_read real_fors real_signFors real_find
 
@@ -208,8 +213,8 @@ theorem real_sign (mode : Mode) (u l pk msg : Bytes) :
     rcases enc with _ | ⟨counter,hashed⟩
     · rfl
     simp only [real_bind, real_pure, real_read, real_map, real_fold, real_tree, real_short,
-      real_long, wotsEndpoints, treeLeaf, treeParent, chain, f, t, openTree, upperPath,
-      omittedSibling, hmac]
+      real_long, real_keyed, wotsEndpoints, treeLeaf, treeParent, chain, f, t, openTree, upperPath,
+      omittedSibling, keyedNode]
     iterate 4 (apply cont; intro x)
     split <;> rfl
   · funext acc
