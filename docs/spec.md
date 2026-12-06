@@ -19,7 +19,7 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Grinding bits | 0 |
 | One-time signature | 53 base-8 digits, seven steps per chain, leading digest bit zero and digit sum 232 |
 | Counter per layer | 4 bytes, big-endian |
-| Message label | ASCII `ZPQ-B2SB-160/FORS/v1` |
+| Message label | ASCII `ZPQ-B2S/I/v1` |
 | Digest label | ASCII `ZPQ-B2SB-160/DGST/v1` |
 | Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
@@ -54,7 +54,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **F**(A, X) = first20(BLAKE2s-256(S || 44 zero bytes || A || X)), for a 20-byte X.
 - **H**(A, L, R) = first20(BLAKE2s-256(S || 44 zero bytes || A || L || R)). Each FORS or XMSS parent takes its 20-byte left child first, then its 20-byte right child. A node with an even index is a left child.
 - **T**(A, X) = first20(BLAKE2b-512(S || 108 zero bytes || A || X)), for X of 18 FORS roots or 53 chain ends.
-- **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
+- **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 72 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
 - **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
@@ -66,23 +66,23 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | Digit hash G | BLAKE2s-256 | digit label, S, A, signed node, counter | 86 |
 | H: FORS and XMSS parents | BLAKE2s-256 | S, 44 zero bytes, A, left and right children | 126 |
 | T: FORS roots, one-time public key | BLAKE2b-512 | S, 108 zero bytes, A, 18 or 53 nodes | 510 or 1,210 |
-| First digest stage I | BLAKE2b-512 | message label, R, public key, M | 80 + \|M\| |
+| First digest stage I | BLAKE2b-512 | message label, R, public key, M | 72 + \|M\| |
 | Digest D | BLAKE2b-512 | digest label, R, S, I, four zero bytes | 128 |
-| Parameter hash | BLAKE2b-512 | P | 182 |
+| Parameter hash | BLAKE2b-512 | P | 174 |
 | Secret seeds (section 4) | BLAKE2b-512 keyed by both secret inputs (40 bytes) | key label, mode, role, BLAKE2b-512(P) | 85 |
-| Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
+| Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 36 + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
 The following distinctions separate the roles.
 
 - The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
-- I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
+- I and D begin with distinct labels that differ in their first 12 bytes. R, S and the public key always follow a label, so no choice of them moves one.
 - BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
 - Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
 
-Within one key, I and T cannot share an input. In bytes 0–19, equality would require the public seed of T to equal the nonzero message label. In bytes 40–59, the same seed in I would have to be zero because T pads its seed with zeros through byte 127.
+Within one key, I and T cannot share an input. The first 12 bytes of S would have to match the message label, but S at offsets 32–51 of I would have to be all zeros to match the padding of T.
 
-Across keys, equality requires the tree key's seed to equal the message label. The digest input must have an all-zero randomizer, public seed and root (bytes 20–79). M must then equal 48 zero bytes followed by the exact address and node bytes of T. An arbitrary public-key string can encode a zero root, but producing a valid tree with that root requires a preimage of H for a fixed value. Both calls are unkeyed, so keyed initialization plays no part in this argument.
+Across keys, the tree seed would have to equal the message label followed by the first eight bytes of R. The remaining 12 bytes of R, the public seed and root of the digest key and the first 56 bytes of M must be zero. The rest of M must match the address and node bytes of T. Producing a valid tree with the required zero root needs a preimage of H for a fixed value.
 
 ## 4. Key generation
 
@@ -98,7 +98,7 @@ first20(BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
-P is 182 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 174 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -118,13 +118,13 @@ P is 182 bytes. Encode each integer as be32 and each label and the parent hash n
 | 52 | 4 | Required digit sum | 232 |
 | 56 | 4 | Leading digit-hash bits required to be zero | 1 |
 | 60 | 4 | Counter bytes | 4 |
-| 64 | 24 | Message label, length 20 | `ZPQ-B2SB-160/FORS/v1` |
-| 88 | 24 | Digest label, length 20 | `ZPQ-B2SB-160/DGST/v1` |
-| 112 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
-| 136 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
-| 167 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
+| 64 | 16 | Message label, length 12 | `ZPQ-B2S/I/v1` |
+| 80 | 24 | Digest label, length 20 | `ZPQ-B2SB-160/DGST/v1` |
+| 104 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
+| 128 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
+| 159 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf`.
+BLAKE2b-512(P) is `6ed898712cb104ee380f0354e30688f9f51258283f5f00fdb3aa0318b2c496a306d600d8f1df69ee568a29c0e2cebbdb676694496643215d336f7ece43a44fc9`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. All five scheme labels remain at v1. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 
@@ -153,7 +153,7 @@ The randomizer search in step 1 needs no such rule. Whatever randomizer a signer
 
 The randomizer takes M, so an attacker who chooses messages cannot predict it, and so cannot predict which FORS secrets a signature will reveal. The counter comes last, so the keyed BLAKE2b state after M is computed once per signature and each candidate hashes the final buffered bytes and counter.
 
-**Cost of a candidate.** Prepare the keyed state once through M and clone it before appending each counter. For a 36-byte fixture message, the randomizer message occupies 80 bytes after the key block, I takes 116 bytes and D takes 128. Each needs one compression, for three BLAKE2b compressions per candidate. Longer messages can require extra blocks, including hashing M again in I on every attempt. Regular signing tries about 512 candidates on average and custody tries one. Fewer compressions per attempt need not reduce total signing time because the number of attempts changes with the derived key.
+**Cost of a candidate.** Prepare the keyed state once through M and clone it before appending each counter. For a 36-byte fixture message, the randomizer message occupies 72 bytes after the key block, I takes 108 bytes and D takes 128. Each needs one compression, for three BLAKE2b compressions per candidate. Messages of 52 and 55 bytes also fit, taking 124 and 127 bytes in I. Messages over 56 bytes require extra blocks, including hashing M again in I on every attempt. Regular signing tries about 512 candidates on average and custody tries one. Fewer compressions per attempt need not reduce total signing time because the number of attempts changes with the derived key.
 
 Signing is deterministic. A verifier cannot tell which counters the signer skipped: it verifies the position selected by R and checks both the leading bit and digit sum at every layer. The verifier never applies the regular signer’s live-position restriction.
 

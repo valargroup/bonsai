@@ -35,7 +35,7 @@ The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer
 
 ## Upgrading from 0.3.0
 
-Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. All five scheme labels remain at v1. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
+Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. The first digest stage uses the 12-byte label `ZPQ-B2S/I/v1`. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
 
 For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
 

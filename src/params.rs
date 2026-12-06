@@ -62,7 +62,7 @@ pub const SIGNATURE_BYTES: usize =
 
 /// Label of the message hash. It opens the first stage of the message digest and follows the
 /// public seed in the randomizer derivation.
-pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
+pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-B2S/I/v1";
 /// Label of the second stage of the message digest. A label of its own keeps the two stages
 /// apart whatever the message length.
 pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
@@ -163,7 +163,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
+    \x00\x00\x00\x0cZPQ-B2S/I/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
