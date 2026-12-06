@@ -1,6 +1,6 @@
 # Ledger Nano S Plus research signer
 
-The regular-mode fixture app, `ZPQ 7812 Test`, signs numbered test messages with seeds that anyone can compute. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
+The regular-mode fixture app, `ZPQ 7812 Test`, signs messages of up to 67 bytes with seeds that anyone can compute. That covers the messages a Zcash spend signs: 52 bytes on Mainnet and Testnet and 55 on Regtest. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
 
 For a reproducible application hash, use a fresh checkout or move an existing `ledger/target/` aside before building. The SDK can reuse the app name from an earlier build in that directory. From the repository root, with Docker running and network access to GitHub Container Registry, GitHub and crates.io:
 
@@ -26,9 +26,9 @@ python3 host/sign_fixture.py 130 ledger/target/reproduced-130.sig
 cmp ledger/target/reproduced-130.sig vectors/130.sig
 ```
 
-A successful comparison exits with status zero. The emulator listens on localhost port 9999. Set `APDU_PORT` on the emulator and pass `--port` to the host to choose another port. The host also supports `--usb` for an already-running research app through the optional `ledgercomm[hid]` package.
+A successful comparison exits with status zero. In place of a number, the host takes a file that holds the message, such as `vectors/spend-main.msg` (52 bytes) or `vectors/spend-regtest.msg` (55 bytes). The emulator listens on localhost port 9999. Set `APDU_PORT` on the emulator and pass `--port` to the host to choose another port. The host also supports `--usb` for an already-running research app through the optional `ledgercomm[hid]` package.
 
-With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup.
+With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup, and reproduces both spend signatures.
 
 The signer's modules also build for the computer, without the device SDK. From the repository root, `cargo test --manifest-path ledger/host-test/Cargo.toml` runs their tests against the reference signer. Run it from the root so that the firmware's toolchain and build settings in `ledger/` do not apply.
 
@@ -64,7 +64,7 @@ All commands use class 0xE0 and short APDUs.
 | 0x27 | None | Read the next twelve public leaves of the top tree, in order. The 43rd read returns the last eight and completes the key |
 | 0x2C | None | Read the seven derived right siblings, 140 bytes in increasing height order |
 | 0x28 | None | Read the public key, once setup is complete |
-| 0x25 | Message number, four bytes big-endian | Start a signature and return the selected top-tree leaf |
+| 0x25 | The message, at most 67 bytes | Start a signature and return the selected top-tree leaf |
 | 0x26 | Sibling path of that leaf (P1 = 1 when more follows) | The device checks the path against its own root before releasing anything |
 | 0x21 | None | Read the next piece of the signature; an empty reply ends it |
 | 0x29 | None (P1 = layer 0 or 1) | Compute this bottom tree's path and a tag over its root |

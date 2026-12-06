@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from sign_fixture import path_for, setup_key, sign
+from sign_fixture import fixture_message, path_for, setup_key, sign
 from transport import ApduError, App, SpeculosTransport
 
 
@@ -51,8 +51,10 @@ def check(port):
     expect_status(lambda: app.send(0x27), 0x6985)
     for ins in (0x03, 0x21, 0x27, 0x28, 0x29, 0x2b, 0x2c):
         expect_status(lambda: app.send(ins, data=b"x"), 0x6e03)
+    # The device signs messages of up to 67 bytes.
+    expect_status(lambda: app.send(0x25, data=bytes(68)), 0x6e03)
     number = 130
-    leaf = int.from_bytes(app.send(0x25, data=number.to_bytes(4, "big")), "big")
+    leaf = int.from_bytes(app.send(0x25, data=fixture_message(number)), "big")
     expect_status(lambda: app.send(0x21), 0x6985)
     expect_status(lambda: app.send(0x26, data=bytes(180)), 0x6a80)
     expect_status(lambda: app.send(0x21), 0x6985)
@@ -67,7 +69,7 @@ def check(port):
     cache = {}
     for instruction in (0x29, 0x2a):
         app.accepted.clear()
-        if sign(app, pk, top, cache, number) != expected:
+        if sign(app, pk, top, cache, fixture_message(number)) != expected:
             raise ValueError("signature differs from the reference vector")
         if app.accepted != [(instruction, 0), (instruction, 1)]:
             raise ValueError(f"unexpected cache commands: {app.accepted}")
@@ -77,17 +79,23 @@ def check(port):
     if setup() != (pk, top):
         raise ValueError("a second setup of the same key gave different leaves")
     app.accepted.clear()
-    if sign(app, pk, top, cache, number) != expected:
+    if sign(app, pk, top, cache, fixture_message(number)) != expected:
         raise ValueError("failed to recover after key setup")
     if app.accepted != [(0x29, 0), (0x29, 1)]:
         raise ValueError("expected a fresh fill for each stale certificate")
     if any(tag == old_tags[key] for key, (_, tag) in cache.items()):
         raise ValueError("stale authentication tag survived a new key setup")
     for number in range(131, 140):
-        signature = sign(app, pk, top, cache, number)
+        signature = sign(app, pk, top, cache, fixture_message(number))
         if signature != (vectors / f"{number}.sig").read_bytes():
             raise ValueError(f"signature {number} differs from the reference vector")
-    print("All ten fixture signatures reproduced. Vector 130 reproduced with empty and populated caches. Stale certificates rejected.")
+    # The 52-byte Mainnet and 55-byte Regtest messages a Zcash spend signs.
+    for name in ("spend-main", "spend-regtest"):
+        signature = sign(app, pk, top, cache, (vectors / f"{name}.msg").read_bytes())
+        if signature != (vectors / f"{name}.sig").read_bytes():
+            raise ValueError(f"signature {name} differs from the reference vector")
+    print("All ten fixture signatures and both spend signatures reproduced. Vector 130 reproduced "
+          "with empty and populated caches. Stale certificates rejected.")
 
 
 if __name__ == "__main__":

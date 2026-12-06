@@ -62,9 +62,13 @@ def path_for(levels, leaf):
     return b"".join(nodes[(leaf >> height) ^ 1] for height, nodes in enumerate(levels[:-1]))
 
 
-def sign(app, pk, top, cache, number):
-    """Assemble and verify one signature. Cache certificates belong to this key setup."""
-    message = fixture_message(number)
+def sign(app, pk, top, cache, message):
+    """Assemble and verify one signature of `message`. Cache certificates belong to this key setup.
+
+    The device streams the signature as it computes it, so an error at any piece leaves earlier
+    pieces with the host. This returns nothing until the device has sent the last piece and the
+    whole signature verifies; any error raises and drops the pieces received.
+    """
     signature = bytearray()
 
     def drain(end):
@@ -74,7 +78,7 @@ def sign(app, pk, top, cache, number):
                 raise ValueError("device crossed a signature piece boundary")
             signature.extend(piece)
 
-    top_index = app.send(0x25, data=number.to_bytes(4, "big"))
+    top_index = app.send(0x25, data=message)
     if len(top_index) != 2:
         raise ValueError("invalid top leaf response")
     selected = int.from_bytes(top_index, "big")
@@ -123,19 +127,24 @@ def sign(app, pk, top, cache, number):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("number", type=int)
+    parser.add_argument("message", help="a fixture message number, or a file that holds the message, "
+                        "such as vectors/spend-main.msg")
     parser.add_argument("output", type=Path)
     parser.add_argument("--port", type=int, default=9999, help="localhost Speculos APDU port")
     parser.add_argument("--usb", action="store_true", help="connect to an already-running test app over USB")
     args = parser.parse_args()
-    if not 0 <= args.number < 2**32:
-        parser.error("number must fit an unsigned 32-bit integer")
+    if args.message.isdigit():
+        if int(args.message) >= 2**32:
+            parser.error("number must fit an unsigned 32-bit integer")
+        message = fixture_message(int(args.message))
+    else:
+        message = Path(args.message).read_bytes()
     transport = HidTransport() if args.usb else SpeculosTransport("127.0.0.1", args.port, 240)
     app = App(transport)
     pk, top = setup_key(app, 0)
     if pk != (Path(__file__).resolve().parents[1] / "vectors" / "pk.bin").read_bytes():
         raise ValueError("device fixture key mismatch")
-    signature = sign(app, pk, top, {}, args.number)
+    signature = sign(app, pk, top, {}, message)
     with args.output.open("xb") as output:
         output.write(signature)
 

@@ -1,0 +1,96 @@
+//! Host tests of the signer's commands against the reference signer. Only `ledger/host-test`
+//! builds them.
+use super::*;
+use crate::scheme::MAX_MESSAGE_BYTES;
+use std::{fs, path::Path};
+use zpq_sha2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
+
+const FORS_END: usize = N + 18 * 11 * N;
+const WOTS_BYTES: usize = 4 + 53 * N;
+const LOWER_PATH_BYTES: usize = 8 * N;
+const TOP_PATH_BYTES: usize = 16 * N;
+
+fn vector(name: &str) -> Vec<u8> {
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vectors")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// Sets up fixture key 0 as the host does and returns its public key.
+fn setup(signer: &mut Signer) -> [u8; 2 * N] {
+    signer.begin_setup(0);
+    let mut page = [0; LEAF_PAGE_BYTES];
+    while signer.public_key().is_none() {
+        signer.top_leaf_page(&mut page).unwrap();
+    }
+    signer.public_key().unwrap()
+}
+
+/// Reads signature chunks until the signature reaches `end` bytes.
+fn drain(signer: &mut Signer, signature: &mut Vec<u8>, end: usize) {
+    let mut chunk = [0; CHUNK_BYTES];
+    while signature.len() < end {
+        let len = signer.next_chunk(&mut chunk).unwrap();
+        assert!(
+            len > 0 && signature.len() + len <= end,
+            "a chunk crossed a piece"
+        );
+        signature.extend_from_slice(&chunk[..len]);
+    }
+}
+
+/// Signs `message` through the device's commands and assembles the signature as the host does.
+/// `top_path` is the selected top leaf's sibling path. Each lower layer reuses the cached path
+/// and tag in `cache` if there is one, and fills the cache otherwise.
+fn sign(
+    signer: &mut Signer,
+    message: &[u8],
+    top_path: &[u8],
+    cache: &mut [Option<Vec<u8>>; 2],
+) -> Vec<u8> {
+    signer.start(message).unwrap();
+    assert!(signer.top_path(&top_path[..240], true));
+    assert!(signer.top_path(&top_path[240..], false));
+    let mut signature = Vec::new();
+    drain(signer, &mut signature, FORS_END);
+    for (layer, entry) in (0..).zip(cache.iter_mut()) {
+        let end = signature.len() + WOTS_BYTES;
+        drain(signer, &mut signature, end);
+        if let Some(entry) = entry {
+            signer.use_cache(layer, entry).unwrap();
+        } else {
+            let (filled, len) = signer.fill_cache(layer).unwrap();
+            *entry = Some(filled[..len].to_vec());
+        }
+        signature.extend_from_slice(&entry.as_ref().unwrap()[..LOWER_PATH_BYTES]);
+    }
+    drain(signer, &mut signature, SIGNATURE_BYTES);
+    assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), Some(0));
+    signature
+}
+
+/// The device reproduces the reference signer's signature of a 36-byte fixture message and of
+/// the 52-byte Mainnet and 55-byte Regtest messages a Zcash spend signs, with an empty cache and
+/// with the entries it filled.
+#[test]
+fn signs_the_fixture_and_spend_messages_like_the_reference() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed);
+    let mut signer = Signer::new();
+    assert_eq!(setup(&mut signer), reference.public_key());
+    for (name, bytes) in [("130", 36), ("spend-main", 52), ("spend-regtest", 55)] {
+        let message = vector(&format!("{name}.msg"));
+        assert_eq!(message.len(), bytes, "{name}");
+        let expected = reference.sign(&message);
+        let top_path = &expected[SIGNATURE_BYTES - TOP_PATH_BYTES..];
+        let mut cache = [None, None];
+        for pass in ["fill", "reuse"] {
+            let signature = sign(&mut signer, &message, top_path, &mut cache);
+            assert!(signature == expected, "{name}, {pass} the cache");
+        }
+    }
+    assert_eq!(signer.start(&[0; MAX_MESSAGE_BYTES + 1]), None);
+}

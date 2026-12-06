@@ -316,16 +316,16 @@ pub(super) fn compress512(state: &mut [u64; 8], block: &[u64; 16], w: &mut [u64;
     }
 }
 
-/// SHA-512's message schedule, with the round constants added, of a final block that holds only
-/// padding: the `0x80` byte if `pad_byte` (the input filled the blocks before it), zeros, then
-/// the bit length of a `bytes`-byte input. [`finish512`] compresses it without a schedule.
-pub(super) const fn padding_rounds(pad_byte: bool, bytes: u16) -> [u64; 80] {
+/// SHA-512's message schedule of the 16 message words `block`, with the round constants added.
+/// [`finish512`] compresses a block given this way without a schedule, so a block that many
+/// compressions share is scheduled once.
+pub(super) const fn block_rounds(block: &[u64; 16]) -> [u64; 80] {
     let mut w = [0u64; 80];
-    if pad_byte {
-        w[0] = 1 << 63;
+    let mut i = 0;
+    while i < 16 {
+        w[i] = block[i];
+        i += 1;
     }
-    w[15] = bytes as u64 * 8;
-    let mut i = 16;
     while i < 80 {
         let (x, y) = (w[i - 15], w[i - 2]);
         w[i] = w[i - 16]
@@ -342,7 +342,18 @@ pub(super) const fn padding_rounds(pad_byte: bool, bytes: u16) -> [u64; 80] {
     w
 }
 
-/// Compresses a block given as its [`padding_rounds`] into `state`, one round per pass.
+/// [`block_rounds`] of a final block that holds only padding: the `0x80` byte if `pad_byte` (the
+/// input filled the blocks before it), zeros, then the bit length of a `bytes`-byte input.
+pub(super) const fn padding_rounds(pad_byte: bool, bytes: u16) -> [u64; 80] {
+    let mut block = [0u64; 16];
+    if pad_byte {
+        block[0] = 1 << 63;
+    }
+    block[15] = bytes as u64 * 8;
+    block_rounds(&block)
+}
+
+/// Compresses a block given as its [`block_rounds`] into `state`, one round per pass.
 pub(super) fn finish512(state: &mut [u64; 8], rounds: &[u64; 80]) {
     let mut v = *state;
     for word in rounds.iter().copied() {

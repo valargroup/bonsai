@@ -10,6 +10,8 @@ use typenum::{U18, U20, U53};
 pub mod bench;
 mod lean;
 mod lower_cache;
+#[cfg(test)]
+mod tests;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
 const HEIGHTS: [u8; 3] = [8, 8, 16];
@@ -35,8 +37,9 @@ const WOTS_STEPS: u32 = 7;
 const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
-/// Bytes of every message the fixture signs.
-const MESSAGE_BYTES: usize = 36;
+/// Bytes in the longest message the device signs. Zcash signs 52 bytes on Mainnet and Testnet
+/// and 55 on Regtest: the context's length, the context, then a 32-byte digest.
+pub const MAX_MESSAGE_BYTES: usize = 67;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-SHA2-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-SHA2-160/DGST/v1";
@@ -281,19 +284,6 @@ impl TreeHash {
     }
 }
 
-/// The randomizer digest's first stage for an `M`-byte message: label, randomizer, public
-/// seed, root, message. It fits in one block, but its length spills into a second.
-struct FirstStage<const M: usize>;
-
-impl<const M: usize> FirstStage<M> {
-    const BYTES: usize = MESSAGE_LABEL.len() + 3 * N + M;
-    /// The fixed schedule of the block holding only the stage's length.
-    const LENGTH_ROUNDS: [u64; 80] = {
-        assert!(Self::BYTES < 128 && Self::BYTES + 17 > 128);
-        lean::padding_rounds(false, Self::BYTES as u16)
-    };
-}
-
 /// The fixed schedule of the digest's second-stage padding block. The stage is exactly one
 /// block: label, randomizer, public seed, first stage, four zeros.
 static SECOND_STAGE_PADDING: [u64; 80] = {
@@ -303,14 +293,18 @@ static SECOND_STAGE_PADDING: [u64; 80] = {
 
 /// Tries randomizer counters from zero until the message digest puts the signature in the live
 /// subtrees, as the reference signer does. Returns the randomizer, the first 31 digest bytes and
-/// how many counters were tried. The HMAC key blocks are hashed once, and each try compresses
-/// one block for each HMAC half and two for each digest stage, the second from a fixed schedule.
-fn find_randomizer<const M: usize>(
+/// how many counters were tried, or `None` for a message longer than [`MAX_MESSAGE_BYTES`]. The
+/// HMAC key blocks are hashed once, and each try compresses one block for each HMAC half and
+/// up to two for each digest stage, the second from a schedule made once.
+fn find_randomizer(
     sk_prf: &[u8; N],
     pk_seed: &[u8; N],
     root: &[u8; N],
-    message: &[u8; M],
+    message: &[u8],
 ) -> Option<([u8; N], [u8; 31], u32)> {
+    if message.len() > MAX_MESSAGE_BYTES {
+        return None;
+    }
     let mut w = [0; 80];
     let mut key_state = |pad: u8| {
         let mut block = [pad; 128];
@@ -322,9 +316,10 @@ fn find_randomizer<const M: usize>(
         state
     };
     let (inner, outer) = (key_state(0x36), key_state(0x5c));
-    // The HMAC message after the key block: public seed, label, message, counter.
-    let counter_at = N + MESSAGE_LABEL.len() + M;
-    const { assert!(N + MESSAGE_LABEL.len() + M + 4 + 17 <= 128) };
+    // The HMAC message after the key block: public seed, label, message, counter. It fits in one
+    // block with its padding.
+    let counter_at = N + MESSAGE_LABEL.len() + message.len();
+    const { assert!(N + MESSAGE_LABEL.len() + MAX_MESSAGE_BYTES + 4 + 17 <= 128) };
     let mut candidate = [0; 128];
     candidate[..N].copy_from_slice(pk_seed);
     candidate[N..N + MESSAGE_LABEL.len()].copy_from_slice(MESSAGE_LABEL);
@@ -334,13 +329,26 @@ fn find_randomizer<const M: usize>(
     let mut tag = [0; 128];
     tag[64] = 0x80;
     tag[112..].copy_from_slice(&(((128 + 64) * 8) as u128).to_be_bytes());
+    // The digest's first stage: label, randomizer, public seed, root, message, then padding. It
+    // takes one block for a message of up to 31 bytes and two for a longer one, such as the 52
+    // or 55 bytes Zcash signs. Only the first block holds the randomizer, so the second block is
+    // scheduled once.
     let label = MESSAGE_LABEL.len();
-    let mut first = [0; 128];
-    first[..label].copy_from_slice(MESSAGE_LABEL);
-    first[label + N..label + 2 * N].copy_from_slice(pk_seed);
-    first[label + 2 * N..label + 3 * N].copy_from_slice(root);
-    first[label + 3 * N..FirstStage::<M>::BYTES].copy_from_slice(message);
-    first[FirstStage::<M>::BYTES] = 0x80;
+    let first_bytes = label + 3 * N + message.len();
+    let first_blocks = if first_bytes + 17 <= 128 { 1 } else { 2 };
+    const { assert!(MESSAGE_LABEL.len() + 3 * N + MAX_MESSAGE_BYTES + 17 <= 256) };
+    let mut padded = [0; 256];
+    padded[..label].copy_from_slice(MESSAGE_LABEL);
+    padded[label + N..label + 2 * N].copy_from_slice(pk_seed);
+    padded[label + 2 * N..label + 3 * N].copy_from_slice(root);
+    padded[label + 3 * N..first_bytes].copy_from_slice(message);
+    padded[first_bytes] = 0x80;
+    padded[128 * first_blocks - 16..128 * first_blocks]
+        .copy_from_slice(&((first_bytes * 8) as u128).to_be_bytes());
+    let (head, tail) = padded.split_at(128);
+    let mut first: [u8; 128] = head.try_into().unwrap();
+    let first_tail =
+        (first_blocks == 2).then(|| lean::block_rounds(&lean::be64(tail.try_into().unwrap())));
     let mut second = [0; 128];
     second[..label].copy_from_slice(DIGEST_LABEL);
     second[label + N..label + 2 * N].copy_from_slice(pk_seed);
@@ -359,7 +367,9 @@ fn find_randomizer<const M: usize>(
         second[label..label + N].copy_from_slice(&randomizer);
         let mut state = lean::SHA512_IV;
         lean::compress512(&mut state, &lean::be64(&first), &mut w);
-        lean::finish512(&mut state, &FirstStage::<M>::LENGTH_ROUNDS);
+        if let Some(rounds) = &first_tail {
+            lean::finish512(&mut state, rounds);
+        }
         let stage = &mut second[label + 2 * N..label + 2 * N + 64];
         for (bytes, word) in stage.chunks_exact_mut(8).zip(state) {
             bytes.copy_from_slice(&word.to_be_bytes());
@@ -541,8 +551,9 @@ impl Key {
         output
     }
 
-    /// Searches randomizers from counter zero for a position in the live subtree.
-    pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
+    /// Searches randomizers from counter zero for a position in the live subtree. Returns `None`
+    /// for a message longer than [`MAX_MESSAGE_BYTES`].
+    pub fn start(&self, message: &[u8]) -> Option<Stream> {
         let (randomizer, digest, _) =
             find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, message)?;
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;

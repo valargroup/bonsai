@@ -3,6 +3,9 @@ use crate::{
     fixture,
     scheme::{Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
+#[cfg(test)]
+mod tests;
+
 pub const CHUNK_BYTES: usize = 255;
 /// Public leaves per reply, for the top tree at setup and for cached bottom trees.
 pub const LEAF_PAGE_BYTES: usize = 12 * N;
@@ -83,13 +86,15 @@ impl Signer {
         Some(self.session.as_ref()?.0.upper_siblings())
     }
 
-    pub fn start(&mut self, iteration: u32) -> Option<u16> {
+    /// Drops any signature in progress and starts one of `message`. Returns the selected top
+    /// leaf, or `None` without a key or for a message longer than `scheme::MAX_MESSAGE_BYTES`.
+    pub fn start(&mut self, message: &[u8]) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
-        let stream = key.start(&fixture::message(iteration))?;
+        let stream = key.start(message)?;
         let index = stream.top_index(key);
         *current = Some(stream);
         Some(index)

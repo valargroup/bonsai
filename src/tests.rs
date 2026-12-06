@@ -40,6 +40,17 @@ fn fixture_message(number: u32) -> Vec<u8> {
     message
 }
 
+/// The message a Zcash PQ spend signs: the context's length as one byte, the context
+/// (`ZCASH/PQ/OUT/`, the network name, format 0 and scheme 1), then a 32-byte transaction digest,
+/// here a fixed stand-in. It is 52 bytes on Mainnet and Testnet and 55 on Regtest.
+fn spend_message(network: &str) -> Vec<u8> {
+    let context = [b"ZCASH/PQ/OUT/".as_slice(), network.as_bytes(), &[0, 1]].concat();
+    let mut message = vec![u8::try_from(context.len()).unwrap()];
+    message.extend(context);
+    message.extend(Sha256::digest(b"ZPQ-SHA2-160 fixture transaction digest"));
+    message
+}
+
 fn counting_seeds() -> Seeds {
     [0, 1, 2].map(|seed| core::array::from_fn(|i| (seed * N + i) as u8))
 }
@@ -509,6 +520,15 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         sums += &format!("{}  {number}.sig\n", hex(&Sha256::digest(signature)));
         files.push((format!("{number}.msg"), message));
         files.push((format!("{number}.sig"), signature.to_vec()));
+    }
+    // The messages a Zcash spend signs, which the firmware must also reproduce.
+    for (network, bytes) in [("main", 52), ("regtest", 55)] {
+        let message = spend_message(network);
+        assert_eq!(message.len(), bytes);
+        let signature = signer.sign(&message);
+        sums += &format!("{}  spend-{network}.sig\n", hex(&Sha256::digest(signature)));
+        files.push((format!("spend-{network}.msg"), message));
+        files.push((format!("spend-{network}.sig"), signature.to_vec()));
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
     let mut cases = cases();

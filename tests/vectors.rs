@@ -22,6 +22,17 @@ fn accepts_the_ten_fixture_signatures() {
 }
 
 #[test]
+fn accepts_the_spend_signatures() {
+    let key = vector("pk.bin");
+    for (network, bytes) in [("main", 52), ("regtest", 55)] {
+        let message = vector(&format!("spend-{network}.msg"));
+        let signature = vector(&format!("spend-{network}.sig"));
+        assert_eq!(message.len(), bytes, "spend-{network}");
+        assert!(verify(&key, &message, &signature), "spend-{network}");
+    }
+}
+
+#[test]
 fn rejects_a_change_to_any_byte() {
     let key = vector("pk.bin");
     let message = vector("130.msg");
