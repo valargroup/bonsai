@@ -555,7 +555,7 @@ enum Instruction {
     Step,
     /// Reads the next piece of what the last phase added to the signature. Empty at the end.
     Read,
-    /// Replies with the public key, then the five hash counters and the four try counts.
+    /// Replies with 80 bytes containing the public key, six hash counters and four try counts.
     Info,
     /// Compare both full chaining values on caller-supplied public F and H inputs.
     Compression,

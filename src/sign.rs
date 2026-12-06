@@ -67,6 +67,8 @@ impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
     /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
+    /// Use separate paths across modes and scheme revisions. Key derivation uses
+    /// `pk_seed` unchanged, even when the signing secrets change.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
