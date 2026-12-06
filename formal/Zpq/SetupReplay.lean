@@ -141,7 +141,7 @@ theorem setupLinked (mode : Mode) (valid : Widths x) (w : Naming) :
       unfold rawLong at wrong
       cases wrong
   · intro input
-    simp [disclosed]
+    simp [disclosed,releasedPath]
 
 /-- With key generation discharged, only the signer invariant remains
 in the deterministic comparison. No restriction on the strategy is used. -/

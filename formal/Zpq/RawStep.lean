@@ -43,10 +43,10 @@ theorem bindings_of_cache (valid : Widths x) (alloc : Allocated x w h) (memo : M
 
 def redacted (x : Sample) : Sample := {x with pool := publicPool x.pool}
 
-def Promotes (mode : Mode) (x : Sample) (h : History) (log : Transcript) (rs : Released) :=
+def Promotes (mode : Mode) (x : Sample) (h : History) (log : Transcript) (_rs : Released) :=
   let z := setup mode (redacted x)
   ∀ input, disclosed h z.pk log input =
-    disclosed (rebuild mode (redacted x) z rs log) z.pk log input
+    releasedPath mode (redacted x) z log input
 
 theorem short_reply (alloc : Allocated x w h) (log : Transcript) (input : Bytes) :
     let c : Call := ⟨.adversary pk log,.blake2s,input⟩
@@ -111,10 +111,10 @@ theorem Linked.raw (link : Linked mode x w h log qs rs) (valid : Widths x)
     | blake2s =>
       let z := setup mode (redacted x)
       have same : blind h ⟨.adversary z.pk log,.blake2s,input⟩ =
-          blind (rebuild mode (redacted x) z rs log) ⟨.adversary z.pk log,.blake2s,input⟩ := by
-        have eq : disclosed h z.pk log input = disclosed (rebuild mode (redacted x) z rs log) z.pk log input :=
+          publicIndex mode (redacted x) z log .blake2s input := by
+        have eq : disclosed h z.pk log input = releasedPath mode (redacted x) z log input :=
           link.promotes input
-        simp only [blind,eq,splitKeys]
+        simp only [blind,eq,publicIndex,splitKeys,privateCall,Bool.false_eq_true,↓reduceIte]
       exact (short_reply (pk := z.pk) link.alloc log input).trans
         (congrArg (fun key => read (publicPool x.pool) .blake2s (0 :: key)) same)
   · refine ⟨allocated_cons link.alloc c,memo_cons link.memo _ _ ?_,

@@ -1,6 +1,6 @@
 module
 
-public import Zpq.Simulation
+public import Zpq.ByteFollows
 
 @[expose] public section
 namespace Zpq
@@ -59,7 +59,7 @@ theorem concreteBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
   · have keys := ByteTrace.keyBound mode a sim.keyTests
     have inputs := ByteTrace.hiddenBound mode a sim.hiddenTests
     have targets := probeBound sim.targets
-    have replay := sim.coupling.removeReplay (sim.coupling.follows_agrees sim.follows)
+    have replay := Selection.Reserve.byteReduction mode a
     have cov := (paddedUnion sim.candidates _ sim.padDisclosures).trans
       (mul_le_mul_of_nonneg_left (coverage hs) (by positivity))
     simp only [show publicCalls q = q + 656 from rfl, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat] at inputs targets cov
