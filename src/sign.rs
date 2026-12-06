@@ -67,19 +67,24 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Derives the key from its three seeds. `sk_seed` and `sk_prf` are secret and together
-    /// derive every secret value and randomizer. Choose a fresh uniform `pk_seed` for each
+    /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
+    /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     #[must_use]
-    pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node, pk_seed: Node) -> Self {
+    pub fn from_seeds(
+        mode: KeyMode,
+        first_secret: Node,
+        second_secret: Node,
+        pk_seed: Node,
+    ) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        Self::build(mode, sk_seed, sk_prf, pk_seed, workers)
+        Self::build(mode, first_secret, second_secret, pk_seed, workers)
     }
 
     /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
@@ -88,8 +93,8 @@ impl SigningKey {
     #[must_use]
     pub fn from_seeds_traced(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        first_secret: Node,
+        second_secret: Node,
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
@@ -98,7 +103,7 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
         let secrets_ns = stopwatch.lap();
         let (key, top) =
             Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
@@ -107,12 +112,12 @@ impl SigningKey {
 
     pub(crate) fn build(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        first_secret: Node,
+        second_secret: Node,
         pk_seed: Node,
         workers: usize,
     ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
         Self::build_derived(
             mode,
             sk_seed,
