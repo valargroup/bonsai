@@ -6,6 +6,7 @@
 #![cfg(feature = "sign")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
@@ -87,9 +88,13 @@ fn watch(f: impl FnOnce()) -> [usize; 4] {
 fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     // The inspection finds a seed and a signature in blocks freed without a wipe, and tells a
     // wiped seed box apart.
-    assert_eq!(watch(|| drop(Box::new(SK_SEED))), [0, 1, 0, 0]);
-    assert_eq!(watch(|| drop(Box::new([0u8; 20]))), [1, 0, 0, 0]);
-    assert_eq!(watch(|| drop(vec![1u8; SIGNATURE_BYTES])), [0, 0, 1, 1]);
+    // `black_box` keeps the compiler from removing the allocations.
+    assert_eq!(watch(|| drop(black_box(Box::new(SK_SEED)))), [0, 1, 0, 0]);
+    assert_eq!(watch(|| drop(black_box(Box::new([0u8; 20])))), [1, 0, 0, 0]);
+    assert_eq!(
+        watch(|| drop(black_box(vec![1u8; SIGNATURE_BYTES]))),
+        [0, 0, 1, 1]
+    );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
         let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED);
