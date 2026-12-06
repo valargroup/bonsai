@@ -3,7 +3,7 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop but is not hardened against side channels or fault injection.
-use crate::backend::{Backend, Hmac, Signer, State};
+use crate::backend::Hmac;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
@@ -15,10 +15,8 @@ use crate::trace::KeygenTrace;
 use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
 use alloc::{vec, vec::Vec};
+use blake2::{Blake2b512, Digest};
 use zeroize::Zeroize;
-
-/// HMAC-SHA512 on the signer's SHA-512 core.
-type SignerHmac = Hmac<<Signer as Backend>::Long>;
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
@@ -35,7 +33,7 @@ pub enum KeyMode {
 
 /// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
 /// first input followed by the second, so changing either input changes both secrets. The HMAC
-/// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
+/// message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of the parameter
 /// block, so a change to any parameter or label also gives unrelated secrets.
 pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
     let mut key = [0; 2 * N];
@@ -43,9 +41,9 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
     key[N..].copy_from_slice(&second);
     first.zeroize();
     second.zeroize();
-    let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
+    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| -> Node {
-        let mut mac = SignerHmac::new(&key);
+        let mut mac = Hmac::new(&key);
         mac.update(KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
@@ -62,7 +60,7 @@ pub struct SigningKey {
     sk_seed: Node,
     sk_prf: Node,
     public_key: [u8; PUBLIC_KEY_BYTES],
-    hashes: Hashes<Signer>,
+    hashes: Hashes,
     top: Levels,
 }
 
@@ -138,7 +136,7 @@ impl SigningKey {
             sk_seed,
             sk_prf,
             public_key: [0; PUBLIC_KEY_BYTES],
-            hashes: Hashes::<Signer>::new(&pk_seed),
+            hashes: Hashes::new(&pk_seed),
             top: Vec::new(),
         };
         let top = Position::new(TOP_LAYER, 0);
@@ -256,7 +254,7 @@ impl SigningKey {
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = SignerHmac::new(&self.sk_prf);
+        let mut mac = Hmac::new(&self.sk_prf);
         mac.update(&self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
@@ -266,7 +264,7 @@ impl SigningKey {
             let tag = attempt.finalize();
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest::<Signer>(&randomizer, &self.public_key, message);
+            let digest = message_digest(&randomizer, &self.public_key, message);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
@@ -359,7 +357,7 @@ impl SigningKey {
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let mut search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
+        let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
         let (counter, words) = (0..=u32::MAX)
             .find_map(|counter| {
                 let counter = counter.to_be_bytes();
@@ -394,7 +392,7 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = SignerHmac::new(&self.sk_prf);
+            let mut mac = Hmac::new(&self.sk_prf);
             mac.update(&self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
@@ -451,7 +449,7 @@ impl Drop for SigningKey {
 }
 
 fn merkle_levels(
-    hashes: &Hashes<Signer>,
+    hashes: &Hashes,
     leaves: Vec<Node>,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Levels {

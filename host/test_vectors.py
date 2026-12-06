@@ -16,8 +16,8 @@ GRIND_BITS = 0
 LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
-PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-SHA2-160/key/v1"
+PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -38,8 +38,8 @@ def parameter_block():
 
 def derive_secret(first, second, mode, role):
     """SK.seed (role 0) or SK.prf (role 1) from both secret inputs. Regular mode is 0, custody 1."""
-    message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
-    return hmac.digest(first + second, message, "sha512")[:NODE_BYTES]
+    message = KEY_LABEL + bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
+    return hmac.digest(first + second, message, hashlib.blake2b)[:NODE_BYTES]
 
 
 class Vectors(unittest.TestCase):
@@ -92,10 +92,11 @@ class Vectors(unittest.TestCase):
 
     def test_key_derivation_follows_the_specification(self):
         kat = json.loads((VECTORS / "kat.json").read_text())
+        self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
         self.assertEqual(len(block), 167)
         self.assertEqual(block.hex(), kat["parameter_block"])
-        self.assertEqual(hashlib.sha512(block).hexdigest(), kat["parameter_block_sha512"])
+        self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
         derived = [case for case in kat["cases"] if "derived_sk_seed" in case]
         self.assertEqual({case["mode"] for case in derived}, {"regular", "custody"})
@@ -125,7 +126,7 @@ class Vectors(unittest.TestCase):
                 for height in range(live, full):
                     node_address = address(layer, position, 2, 0, height, 1)
                     transcript = pk[:NODE_BYTES] + PRUNED_NODE_LABEL + node_address
-                    sibling = hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
+                    sibling = hmac.digest(prf, transcript, hashlib.blake2b)[:NODE_BYTES]
                     start = offset + height * NODE_BYTES
                     self.assertEqual(signature[start:start + NODE_BYTES], sibling)
                     expected.append(sibling.hex())
@@ -145,7 +146,7 @@ class Vectors(unittest.TestCase):
             prf = derive_secret(first, second, mode, 1)
             def randomizer(counter):
                 transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
-                return hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
+                return hmac.digest(prf, transcript, hashlib.blake2b)[:NODE_BYTES]
 
             def position(counter):
                 return message_digest(randomizer(counter), pk, message) & 0xFFFFFFFF
@@ -163,7 +164,7 @@ class Vectors(unittest.TestCase):
     def test_empty_message_digest_layout(self):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
-        first = b"ZPQ-SHA2-160/FORS/v1" + randomizer + pk
-        second = b"ZPQ-SHA2-160/DGST/v1" + randomizer + pk[:20] + hashlib.sha512(first).digest() + bytes(4)
+        first = b"ZPQ-B2SB-160/FORS/v1" + randomizer + pk
+        second = b"ZPQ-B2SB-160/DGST/v1" + randomizer + pk[:20] + hashlib.blake2b(first).digest() + bytes(4)
         self.assertEqual((len(first), len(second)), (80, 128))
-        self.assertEqual(message_hash(randomizer, pk, b""), hashlib.sha512(second).digest())
+        self.assertEqual(message_hash(randomizer, pk, b""), hashlib.blake2b(second).digest())

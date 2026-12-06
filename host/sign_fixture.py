@@ -13,7 +13,7 @@ LEAVES_PER_PAGE = 12
 
 
 def fixture_message(number):
-    return b"ZPQ-SHA2-160 fixture message no." + number.to_bytes(4, "big")
+    return b"ZPQ-B2SB-160 fixture message no." + number.to_bytes(4, "big")
 
 
 def tree_levels(pk_seed, layer, tree, leaves, height=None):
