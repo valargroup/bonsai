@@ -44,7 +44,7 @@ The signer and verifier use the RustCrypto BLAKE2 implementation. Disable defaul
 | Message hash | Two-stage BLAKE2b-512 over a keyed randomizer, the public key and the message itself |
 | Modeled FORS lifetime at 160 classical bits | About 2^21.48 signatures for a regular key and 2^28.78 for a custody key |
 
-See [Nano S Plus streaming measurements](docs/measurements.md#nano-s-plus-streaming-firmware) for build-specific timings and raw samples.
+On a physical Nano S Plus, the [streaming firmware](docs/measurements.md#nano-s-plus-streaming-firmware) with native keyed BLAKE2 took 17.05 s for fresh setup. Across ten signatures, median signing took 16.27 s and p90 took 17.11 s, including USB and host cache work. [Raw measurements](docs/ledger-native-blake2-streaming.csv)
 
 ## Tests
 

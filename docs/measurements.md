@@ -2,6 +2,23 @@
 
 ## Nano S Plus streaming firmware
 
+### Native keyed BLAKE2
+
+On December 6, 2026, a physical Nano S Plus running OS 1.7.0 signed public fixture messages 130–139 in order over USB HID. The [default streaming build](https://github.com/valargroup/bonsai/commit/79f60ac25483082cc2cfd4a9e44d05fd8f98fdc1) had application hash `91e5a45cdd788b5531ccbe81c8aade7ff5295bc5fbfd4a812258f48d4f50b4cc`. The separate benchmark build was excluded.
+
+| Operation | HMAC baseline | Native keyed | Change | Target |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh setup | 17.055 s | 17.051 s | -0.02% | ≤ 30 s |
+| Median signing | 16.089 s | 16.271 s | +1.13% |  |
+| Mean signing | 16.401 s | 16.300 s | -0.62% |  |
+| Signing p90 | 17.512 s | 17.109 s | -2.30% | ≤ 25 s |
+
+The [native keyed samples](ledger-native-blake2-streaming.csv) and [HMAC samples](ledger-blake2-streaming.csv) each repeat one fresh regular setup time across ten rows. Changes use unrounded CSV values relative to HMAC. The nearest-rank p90 is the ninth smallest time. Native signing ranged from 15.528 to 17.193 s.
+
+The host started with an empty companion cache and kept it across all ten messages, recording 20 lower-tree fills and 0 hits. Timing included host work and USB transfers through the last device reply. The host then verified each signature independently in Python and compared the public key and every 7,812-byte signature with the Rust fixtures. Verification and file writes were outside the timer.
+
+The new derivation changes the key, randomizer search and WOTS+C counter searches. Ten messages and one setup per build cannot isolate the cost of keyed mode or establish a repeatable speedup.
+
 ### HMAC baseline
 
 On December 6, 2026, a physical Nano S Plus running OS 1.7.0 completed one fresh regular key setup and signed ten messages over USB HID. This build used HMAC for the three signing operations and cache authentication.
