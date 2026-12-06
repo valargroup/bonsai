@@ -6,7 +6,15 @@ import Zpq.SignerGrinding
 open Lean in
 run_cmd do
   let approved := [``propext, ``Classical.choice, ``Quot.sound]
-  for decl in [``Zpq.PrivateProbe.hiddenGuess, ``Zpq.PrivateProbe.encodingMatch,
+  let coupling := [``Zpq.Game.ByteTrace.real_session, ``Zpq.Game.ByteTrace.original,
+      ``Zpq.Game.ByteTrace.keyedInjective, ``Zpq.Game.ByteTrace.distinctKeys,
+      ``Zpq.Game.ByteTrace.roleDistinct, ``Zpq.Game.ByteTrace.digestTreeDistinct,
+      ``Zpq.Game.ByteTrace.fLayout, ``Zpq.Game.ByteTrace.publicSplit,
+      ``Zpq.Game.ByteTrace.hiddenDummy, ``Zpq.Game.ByteTrace.promoted,
+      ``Zpq.Game.ByteTrace.secretWitness, ``Zpq.Game.ByteTrace.hiddenWitness,
+      ``Zpq.Game.ByteTrace.resampleProbe, ``Zpq.Game.ByteTrace.chargesOfProbes,
+      ``Zpq.Game.ByteTrace.twoHops, ``Zpq.Game.ByteTrace.keyBound, ``Zpq.Game.ByteTrace.hiddenBound]
+  for decl in coupling ++ [``Zpq.PrivateProbe.hiddenGuess, ``Zpq.PrivateProbe.encodingMatch,
       ``Zpq.Game.innerUnique, ``Zpq.Game.discardRejected, ``Zpq.Game.rejectionLaw,
       ``Zpq.Game.firstInterference, ``Zpq.Game.replayBound, ``Zpq.Game.probeBound,
       ``Zpq.Game.paddedUnion, ``Zpq.regularBound, ``Zpq.custodyBound, ``Zpq.commonBound,

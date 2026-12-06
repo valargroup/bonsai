@@ -47,6 +47,8 @@ private theorem wide {mode : Mode} {s q : ℕ} (hs : s ≤ signingLimit mode) (h
     (by positivity)) ?_
   norm_num [N]
 
+attribute [local irreducible] ByteTrace.traces ByteTrace.game probability experiment
+
 /-- Compose the simulation, accounting for verification even at q = 0. -/
 theorem concreteBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
     (hs : s ≤ signingLimit mode) (sim : Simulation mode a) :
@@ -54,14 +56,15 @@ theorem concreteBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
   rw [forgeryBound, ite_eq_left hs]
   refine le_min (atMostOne _) ?_
   by_cases hq : q ≤ 2^160
-  · have inputs := probeBound sim.guesses
+  · have keys := ByteTrace.keyBound mode a sim.keyTests
+    have inputs := ByteTrace.hiddenBound mode a sim.hiddenTests
     have targets := probeBound sim.targets
     have replay := replayBound mode sim.paths
     have cov := (paddedUnion sim.candidates _ sim.padDisclosures).trans
       (mul_le_mul_of_nonneg_left (coverage hs) (by positivity))
     rw [Nat.cast_pow, Nat.cast_ofNat] at replay
     simp only [show publicCalls q = q + 656 from rfl, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat] at inputs targets cov
-    linarith only [sim.replaceKeys, sim.hideInputs, sim.extract, inputs, targets, replay, cov,
+    linarith only [keys, sim.extract, inputs, targets, replay, cov,
       wide hs hq]
   · have large : (2:ℚ)^160 < q := by exact_mod_cast Nat.lt_of_not_ge hq
     refine (atMostOne _).trans ?_

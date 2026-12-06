@@ -1,6 +1,7 @@
 module
 
 public import Zpq.Interference
+public import Zpq.ProbeResampling
 public import Zpq.PreparedEncoding
 public import Zpq.Crossings
 
@@ -102,22 +103,22 @@ theorem paddedUnion {n : ℕ} (rows : Coins (Fin n → Bool)) (p : ℚ)
       ring
   exact (expect_mono rows point).trans_eq (by simpa using linear univ)
 
+attribute [local irreducible] ByteTrace.traces ByteTrace.game probability
+
 /-- Outstanding byte-game simulation obligations. Each field is required for
 the actual adversary. No existence assertion for this structure is assumed as
-an axiom. The two slot families need only have the indicated marginals. -/
+an axiom. The trace tests must cover every conflict on a supported run. -/
 structure Simulation {s q : ℕ} (mode : Mode) (a : Bytes → Strategy s q) where
-  split : Coins Bool
-  blind : Coins Bool
+  keyTests : ByteTrace.Charges (ByteTrace.traces mode a ByteTrace.splitKeys)
+    ByteTrace.SecretPair q
+  hiddenTests : ByteTrace.Charges (ByteTrace.traces mode a ByteTrace.blind)
+    ByteTrace.HiddenPair (publicCalls q)
   candidates : Coins (Fin (q+1) → Bool)
-  secretSize : ℕ
   prefixSize : ℕ
-  guesses : Fin (publicCalls q) → Slot secretSize
   targets : Fin (publicCalls q) → Slot prefixSize
   paths : Coins (Frozen (2^160) q)
-  replaceKeys : probability (experiment mode a) ≤ probability split +
-    (q:ℚ)/2^160
-  hideInputs : probability split ≤ probability blind + probeCost guesses
-  extract : probability blind ≤ expect candidates anyCovered + probeCost targets +
+  extract : probability (ByteTrace.game mode a ByteTrace.blind) ≤
+    expect candidates anyCovered + probeCost targets +
     expect paths (replayCost mode) +
     (pairs (innerCount mode s q) + innerCount mode s q * (q+1) : ℕ)/(2:ℚ)^512
   padDisclosures : ∀ i, expect candidates (fun bs => if bs i then 1 else 0) = coverageCost mode s
