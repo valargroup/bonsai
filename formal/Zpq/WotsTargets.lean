@@ -10,7 +10,7 @@ namespace Zpq.Game
 sampled SHA replies. A missing dependency adds no target. The bounds apply even
 to arbitrary starting tables and logs. -/
 def recordedEncodings (st : Tables) (pk : Bytes) (entry : Bytes × Bytes) : List Bytes :=
-  let read : Hashes Option := ⟨(st.short.lookup ·), (st.long.lookup ·), (st.bindingHash.lookup ·)⟩
+  let read : Hashes Option := ⟨(st.short.lookup ·), (st.long.lookup ·)⟩
   let enc := ((verifiedEncodings read pk entry.1 entry.2).join).getD []
   (enc.take 3).filter (fun b => b.length == 20)
 

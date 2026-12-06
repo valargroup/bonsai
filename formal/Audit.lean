@@ -8,8 +8,14 @@ run_cmd do
   let approved := [``propext, ``Classical.choice, ``Quot.sound]
   for decl in [``Zpq.Game.digest_history, ``Zpq.Game.fresh_passing, ``Zpq.Game.first_randomizer_bound,
       ``Zpq.Game.encodingHitReduction,
+      ``Zpq.regularLifetime, ``Zpq.custodyLifetime, ``Zpq.Coverage.freshCoverage_eq_sum,
       ``Zpq.merkle_binding, ``Zpq.chain_binding, ``Zpq.regularCoverage, ``Zpq.custodyCoverage, ``Zpq.Coverage.freshCoverage_le,
       ``Zpq.digits_antichain, ``Zpq.firstAccepted_some, ``Zpq.firstAccepted_none,
       ``Zpq.iidFirstMass_exact, ``Zpq.Game.StronglyUnforgeable] do
     let extra := (← collectAxioms decl).filter (!approved.contains ·)
     unless extra.isEmpty do throwError "{decl} depends on unapproved axioms {extra}"
+
+-- Check the two-decimal exponents in the security notes without floating point.
+-- Multiplying the rounding boundaries (±0.005) by 200 leaves integer powers.
+example : 2^4295 < (2921618 : ℕ)^200 ∧ (2921618 : ℕ)^200 < 2^4297 := by decide +kernel
+example : 2^5755 < (462276008 : ℕ)^200 ∧ (462276008 : ℕ)^200 < 2^5757 := by decide +kernel

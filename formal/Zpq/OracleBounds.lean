@@ -87,7 +87,7 @@ theorem prefix_hit (width : Nat) (hw : 20 ≤ width) (targets : Finset Bytes)
     norm_num at old ⊢
     linarith
 
-/-- The target set can depend on every previous signing response, all three hash
+/-- The target set can depend on every previous signing response, both hash
 tables, the algorithm, and the query being made. It is fixed before the reply. -/
 abbrev Targets := Transcript → Tables → Algorithm → Bytes → Finset Bytes
 

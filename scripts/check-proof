@@ -19,6 +19,9 @@ esac
 lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
 lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement vectors
 lake env lean -DwarningAsError=true Audit.lean
+echo "Average FORS coverage crosses 2^-160 between these consecutive signature counts:"
+echo "  Regular: 2,921,618 and 2,921,619 (about 2^21.48)"
+echo "  Custody: 462,276,008 and 462,276,009 (about 2^28.78)"
 lake exe vectors ../vectors
 echo 'Checked both FORS lifetimes, first-position search with replay, adaptive encoding hits, and path lemmas.'
 if [[ ${1:-} != --components ]]; then

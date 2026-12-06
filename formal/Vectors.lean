@@ -26,10 +26,10 @@ private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
   let j ← IO.ofExcept <| Json.parse (← IO.FS.readFile (dir / "kat.json"))
   let cases : Array Json ← field j "cases"
   let requiredInvalid := ["high-bit-bottom", "high-bit-middle", "high-bit-top",
-    "missing-binding", "pruned-sibling-changed"] ++
+    "signature-for-another-message", "signature-one-byte-short", "signature-one-byte-long", "pruned-sibling-changed"] ++
     (List.range 3).map (fun layer => s!"digit-sum-wrong-in-layer-{layer}")
   for (name, verdict) in (requiredInvalid.map (·, false)) ++
-      [("empty-message", true), ("custody-high-position", true)] do
+      [("empty-message", true), ("second-counter-in-layer-0", true), ("custody-high-position", true)] do
     unless cases.any (fun c =>
       (c.getObjValAs? String "name").toOption == some name &&
       (c.getObjValAs? Bool "valid").toOption == some verdict) do
@@ -46,8 +46,8 @@ private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
       let secret ← fromHex (← field c "sk_seed")
       let seed ← fromHex (← field c "pk_seed")
       let prf ← fromHex (← field c "sk_prf")
-      let sk ← derive h mode 0 secret
-      let key ← derive h mode 1 prf
+      let sk ← derive h mode 0 secret prf
+      let key ← derive h mode 1 secret prf
       unless (← keygen mode h sk key seed) == pk do throw (IO.userError "wrong generated public key")
       unless (← sign mode h sk key pk msg) == some sig do
         throw (IO.userError s!"reference signature differs at {name}")
@@ -60,4 +60,4 @@ private def checkAll (h : Hashes IO) (dir : System.FilePath) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "usage: vectors <vectors directory>")
-  checkAll ⟨hashCall 32, hashCall 64, hashCall 48⟩ dir
+  checkAll ⟨hashCall 32, hashCall 64⟩ dir

@@ -16,10 +16,10 @@ ECDSA, which Zcash transparent outputs use today, has none of them, and a transp
 
 ## Signing lifetime
 
-| Signer | Possible FORS positions | Required lifetime | Modeled signatures at the 160-bit crossing |
-| --- | ---: | ---: | ---: |
-| Regular, 7, 1 and 1 bits pruned | 2^23 | 2^21 | 2^21.48 |
-| Custody, all layers unpruned | 2^32 | 2^28 | 2^28.78 |
+| Signer | Possible FORS positions | Signing budget | Last count meeting 160 bits | First count below 160 bits |
+| --- | ---: | ---: | ---: | ---: |
+| Regular, 7, 1 and 1 bits pruned | 2^23 | 2^21 | 2,921,618 (≈ 2^21.48) | 2,921,619 |
+| Custody, all layers unpruned | 2^32 | 2^28 | 462,276,008 (≈ 2^28.78) | 462,276,009 |
 
 Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. The specification makes them a requirement on signers ([section 5](spec.md#5-signing)), and the table below shows how quickly security falls past them. [Parameter study](https://bonsai.valargroup.dev/)
 
@@ -88,13 +88,17 @@ No proof covers the whole scheme. The table lists each component, what it needs 
 
 ## Machine-checked component bounds
 
-The [Lean statements](../formal/Statement.lean) bound the chance that one fresh, uniformly random digest uses only previously disclosed FORS secrets. The probability is below 2⁻¹⁶⁰ at up to 2²¹ regular signatures or 2²⁸ custody signatures in the independent-view experiment. Each signature chooses a live position uniformly and opens one uniform leaf in each of eighteen trees. A fresh regular candidate first has to select a live position, with probability 1/512. Conditional on a live position the signer samples from 2²³ positions. For custody both draws range over 2³² positions. These are averages over signing histories.
+The [Lean theorems](../formal/Statement.lean) `regularLifetime` and `custodyLifetime` answer one question. After a fixed number of independent signatures, what is the chance that a fresh uniform digest selects only FORS secrets already revealed? Averaged over signing histories, this chance is at most 2⁻¹⁶⁰ **if and only if** the count is at most 2,921,618 for regular keys or 462,276,008 for custody keys. The signing budgets remain 2²¹ and 2²⁸.
+
+Each signature selects a uniform live position and independently reveals one of 1,024 leaves in each of 18 trees. A fresh digest selects from all 2³² positions. Only 2²³ are live for a regular signer, so a fresh guess has a 1/512 chance of landing on one. All positions are live for custody. Given that the selected position saw *n* signatures, the chance of covering all 18 leaves is `(1 − (1023/1024)^n)^18`.
+
+The [algebraic proof](../formal/Zpq/Lifetime.lean) averages this expression over the number of hits and expands it into 19 terms. The [numerical proof](../formal/Zpq/Crossings.lean) bounds each power by repeated squaring with 256 fractional bits, rounding outwards and reversing bounds for negative coefficients. Lean checks that the probability is strictly below the target at each last count and strictly above it one signature later. Since coverage can only increase, those checks settle every count. The [audit](../formal/Audit.lean) also checks the rounded exponents using integer powers.
 
 The [first-accepted-position theorem](../formal/Zpq/SignerGrinding.lean) concerns the executable signer in a classical random-oracle game. It bounds the chance of returning a view in a given event by the independent first-passing probability plus the probability of encountering a previously queried outer SHA-512 input before the search stops. The fresh pass rate is 1/512 for regular keys and one for custody keys. Bounding replay across a signing lifetime remains open.
 
-The [encoding-match theorem](../formal/Zpq/WotsTargets.lean) bounds the extra winning probability from fresh adversary hash replies whose first 20 bytes match a prior signature’s encoding hash. The cost is at most 3·s·q / 2¹⁶⁰ for s signing requests and q adversary hash queries, in either mode. The three SHA algorithms have independent tables in this idealized game. The [fixed-sum lemma](../formal/Zpq/FixedSum.lean) uses both the zero leading bit and the digit sum to prove that two passing encodings comparable by forward chain steps must coincide. Merkle and chain path lemmas identify hash collisions when distinct inputs converge. Bounding the remaining adaptive forgery probability, including the role of derived siblings and message binding, is open.
+The [encoding-match theorem](../formal/Zpq/WotsTargets.lean) bounds the extra winning probability from fresh adversary hash replies whose first 20 bytes match a prior signature’s encoding hash. The cost is at most 3·s·q / 2¹⁶⁰ for s signing requests and q adversary hash queries, in either mode. SHA-256 and SHA-512 have independent tables in this idealized game. The [fixed-sum lemma](../formal/Zpq/FixedSum.lean) uses both the zero leading bit and the digit sum to prove that two passing encodings comparable by forward chain steps must coincide. Merkle and chain path lemmas identify hash collisions when distinct inputs converge. Bounding the remaining adaptive forgery probability, including the role of derived siblings and message binding, is open.
 
-Run `scripts/check-proof --components` to build the proofs, audit their axiom dependencies and check the byte model against the committed vectors. The default invocation additionally requires a whole-scheme theorem for both modes.
+With Elan installed, run `scripts/check-proof --components` from the repository root to build the proofs, audit their axiom dependencies and check the byte model against the committed vectors. The default invocation additionally requires a whole-scheme theorem for both modes.
 
 ## Signing devices
 

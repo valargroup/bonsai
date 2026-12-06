@@ -9,7 +9,7 @@ public import Mathlib.Data.Rat.Cast.Order
 /-! Single-key classical strong-unforgeability game, with a shared random function for
 each SHA output width. Follows the logging and winning condition in leanVM's
 Statement/SufCma.lean at f2731110. Its permutation-specific experiment mode is replaced by
-three byte-string random oracles. -/
+two byte-string random oracles. -/
 namespace Zpq.Game
 
 open Finset
@@ -43,16 +43,14 @@ theorem probability_draw (bits : Nat) (next : Fin (2^bits) → Coins Bool) :
     probability (.draw bits next) = (∑ x, probability (next x)) / (2:ℚ)^bits := rfl
 
 inductive Algorithm where
-  | sha256 | sha512 | sha384
+  | sha256 | sha512
 
 def Algorithm.width : Algorithm → Nat
   | .sha256 => 32
   | .sha512 => 64
-  | .sha384 => 48
 
-/-- The three oracles each memoize full outputs by their complete input bytes. -/
+/-- The two oracles each memoize full outputs by their complete input bytes. -/
 structure Tables where
-  bindingHash : List (Bytes × Bytes) := []
   short : List (Bytes × Bytes) := []
   long : List (Bytes × Bytes) := []
 
@@ -68,14 +66,12 @@ def Tables.entries (state : Tables) (long : Algorithm) :=
   match long with
   | .sha256 => state.short
   | .sha512 => state.long
-  | .sha384 => state.bindingHash
 
 def Tables.insert (state : Tables) (long : Algorithm) (input output : Bytes) : Tables :=
   let entries := (input,output)::state.entries long
   match long with
   | .sha256 => {state with short := entries}
   | .sha512 => {state with long := entries}
-  | .sha384 => {state with bindingHash := entries}
 
 def query (long : Algorithm) (input : Bytes) : Experiment Bytes := fun tables =>
   match (tables.entries long).lookup input with
@@ -83,7 +79,7 @@ def query (long : Algorithm) (input : Bytes) : Experiment Bytes := fun tables =>
   | none => (sampleBytes long.width).bind fun output =>
       .result (output, tables.insert long input output)
 
-def oracles : Hashes Experiment := ⟨query .sha256, query .sha512, query .sha384⟩
+def oracles : Hashes Experiment := ⟨query .sha256, query .sha512⟩
 
 /-- Every path has at most s signing requests and q adversary hash calls.
 Coins can be fixed ahead of a run, or selected within a strategy. -/
@@ -133,8 +129,8 @@ def generate (mode : Mode) : Coins InitialState := do
   let prf ← sampleBytes 20
   let seed ← sampleBytes 20
   let ((sk, key, pk), tables) ← (do
-    let sk ← derive oracles mode 0 secret
-    let key ← derive oracles mode 1 prf
+    let sk ← derive oracles mode 0 secret prf
+    let key ← derive oracles mode 1 secret prf
     return (sk, key, ← keygen mode oracles sk key seed)).run {}
   return ⟨sk, key, pk, tables⟩
 

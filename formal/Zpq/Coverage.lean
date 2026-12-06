@@ -22,7 +22,7 @@ def avg (bits : Nat) : ℕ → (ℕ → ℚ) → ℕ → ℚ
   | 0, f, n => f n
   | s+1, f, n => (1-p bits) * avg bits s f n + p bits * avg bits s f (n+1)
 
-private theorem avg_mono (s : ℕ) {f g : ℕ → ℚ} (h : ∀ n, f n ≤ g n) :
+theorem avg_mono (s : ℕ) {f g : ℕ → ℚ} (h : ∀ n, f n ≤ g n) :
     ∀ n, avg bits s f n ≤ avg bits s g n := by
   induction s with
   | zero => exact h
@@ -51,13 +51,13 @@ theorem avg_scale (s : ℕ) (c : ℚ) (f : ℕ → ℚ) (n : ℕ) :
   | zero => rfl
   | succ s ih => simp only [avg, ih]; ring
 
-private theorem avg_sum (s : ℕ) (f : ℕ → ℕ → ℚ) (n k : ℕ) :
+theorem avg_sum (s : ℕ) (f : ℕ → ℕ → ℚ) (n k : ℕ) :
     avg bits s (fun x => ∑ j ∈ range k, f j x) n = ∑ j ∈ range k, avg bits s (f j) n := by
   induction k with
   | zero => simp [avg_const]
   | succ k ih => simp only [sum_range_succ, avg_add, ih]
 
-private theorem avg_shift (s : ℕ) (f : ℕ → ℚ) (n : ℕ) :
+theorem avg_shift (s : ℕ) (f : ℕ → ℚ) (n : ℕ) :
     avg bits s f (n+1) = avg bits s (fun i => f (i+1)) n := by
   induction s generalizing n with
   | zero => rfl

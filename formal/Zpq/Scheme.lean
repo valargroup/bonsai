@@ -4,7 +4,7 @@ public import Std
 
 @[expose] public section
 
-/-! Byte-level ZPQ-SHA2-160 for the 7,860-byte profile. The caller supplies the SHA functions.
+/-! Byte-level ZPQ-SHA2-160 for the 7,812-byte profile. The caller supplies the SHA functions.
 All SHA-512 uses, including HMAC, call the same function on their actual input. -/
 namespace Zpq
 
@@ -13,7 +13,6 @@ abbrev Bytes := List UInt8
 structure Hashes (m : Type → Type) where
   sha256 : Bytes → m Bytes
   sha512 : Bytes → m Bytes
-  sha384 : Bytes → m Bytes
 
 def zeros (n : Nat) : Bytes := List.replicate n 0
 
@@ -58,11 +57,9 @@ def positionScore (mode : Mode) (index : Nat) :=
   | .regular => omitted index
   | .custody => 0
 
-def binding [Monad m] (h : Hashes m) (pk msg : Bytes) :=
-  h.sha384 ("ZPQ-SHA2-160/BUFF/v1".toUTF8.data.toList ++ pk ++ msg)
-
-def innerInput (r pk msg : Bytes) := r ++ pk ++ label ++ msg
-def outerInput (r pk inner : Bytes) := r ++ pk.take 20 ++ inner ++ zeros 4
+def innerInput (r pk msg : Bytes) := label ++ r ++ pk ++ msg
+def digestLabel : Bytes := "ZPQ-SHA2-160/DGST/v1".toUTF8.data.toList
+def outerInput (r pk inner : Bytes) := digestLabel ++ r ++ pk.take 20 ++ inner ++ zeros 4
 
 def digest [Monad m] (h : Hashes m) (r pk msg : Bytes) : m View := do
   let inner ← h.sha512 (innerInput r pk msg)
@@ -123,15 +120,13 @@ def readLayer [Monad m] (h : Hashes m) (seed : Bytes) (layer height index : Nat)
   return some (hashed, ← ascend h seed (address layer tree 2 0) bot leaf height (sig.drop 1064))
 
 /-- Verify the signature and return the truncated encoding hash actually used in
-each of its three layers. Failure to parse, bind, encode or match the root yields none. -/
+each of its three layers. Failure to parse, encode or match the root yields none. -/
 def verifiedEncodings [Monad m] (h : Hashes m) (pk msg sig : Bytes) : m (Option (List Bytes)) := do
-  if pk.length != 40 || sig.length != 7860 then return none
-  let bound ← binding h pk msg
-  if sig.drop 7812 != bound then return none
-  let v ← digest h (sig.take 20) pk bound
+  if pk.length != 40 || sig.length != 7812 then return none
+  let v ← digest h (sig.take 20) pk msg
   let seed := pk.take 20
   let mut value ← forsRoot h seed v (sig.drop 20)
-  let mut remaining := (sig.take 7812).drop 3980
+  let mut remaining := sig.drop 3980
   let mut index := v.index
   let mut encodings := []
   for (height, layer) in heights.zipIdx do

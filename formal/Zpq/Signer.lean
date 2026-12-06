@@ -6,16 +6,24 @@ public import Zpq.Scheme
 
 namespace Zpq
 
-/-- HMAC-SHA-512 for a 20-byte key. Both calls share the SHA-512 function with the
+/-- HMAC-SHA-512 for the 20- or 40-byte keys used here. Both calls share the SHA-512 function with the
 message digest and tree hashes. -/
 def hmac [Monad m] (h : Hashes m) (secret payload : Bytes) : m Bytes := do
-  let block := secret ++ zeros 108
+  let block := secret ++ zeros (128 - secret.length)
   let inner ← h.sha512 (block.map (· ^^^ 0x36) ++ payload)
   return (← h.sha512 (block.map (· ^^^ 0x5c) ++ inner)).take 20
 
-def derive [Monad m] (h : Hashes m) (mode : Mode) (role : UInt8) (input : Bytes) :=
-  hmac h input ("ZPQ-SHA2-160/7860/key/v1".toUTF8.data.toList ++
-    [if mode == .regular then 0 else 1, role])
+def siblingLabel : Bytes := "ZPQ-SHA2-160/pruned-node/v1".toUTF8.data.toList
+
+/-- The parameter block in section 4, with bottom layer first and length-prefixed labels. -/
+def parameterBlock : Bytes :=
+  [20, 18, 10, 0, 3, 8, 7, 8, 7, 16, 9, 3, 53, 232, 1, 4].flatMap (be 4) ++
+    [label, digestLabel, wotsLabel, siblingLabel].flatMap (fun x => be 4 x.length ++ x)
+
+def derive [Monad m] (h : Hashes m) (mode : Mode) (role : UInt8) (secret prf : Bytes) : m Bytes := do
+  let params ← h.sha512 parameterBlock
+  hmac h (secret ++ prf) ("ZPQ-SHA2-160/key/v1".toUTF8.data.toList ++
+    [if mode == Mode.regular then 0 else 1, role] ++ params)
 
 def randomizer [Monad m] (h : Hashes m) (secret seed msg : Bytes) (counter : Nat) :=
   hmac h secret (seed ++ label ++ msg ++ be 4 counter)
@@ -78,7 +86,7 @@ def liveHeight (mode : Mode) (layer height : Nat) : Nat :=
   if mode == .custody then height else if layer == 2 then 9 else 7
 
 def omittedSibling [Monad m] (h : Hashes m) (prf seed : Bytes) (layer tree height : Nat) :=
-  hmac h prf (seed ++ "ZPQ-SHA2-160/pruned-node/v3".toUTF8.data.toList ++
+  hmac h prf (seed ++ siblingLabel ++
     address layer tree 2 0 height 1)
 
 def upperPath [Monad m] (h : Hashes m) (prf seed : Bytes) (layer tree live full : Nat) : m Bytes := do
@@ -109,8 +117,7 @@ def signFors [Monad m] (h : Hashes m) (secret seed : Bytes) (v : View) : m Bytes
 /-- The reference signer caches the top tree. Recomputing paths gives the same
 bytes with deterministic hash functions; the model does not charge honest calls to q. -/
 def sign [Monad m] (mode : Mode) (h : Hashes m) (secret prf pk msg : Bytes) : m (Option Bytes) := do
-  let bound ← binding h pk msg
-  let some (r,v) ← findRandomizer mode h prf pk bound | return none
+  let some (r,v) ← findRandomizer mode h prf pk msg | return none
   let seed := pk.take 20
   let fors ← signFors h secret seed v
   let mut out := r ++ fors
@@ -132,7 +139,7 @@ def sign [Monad m] (mode : Mode) (h : Hashes m) (secret prf pk msg : Bytes) : m 
     let some (_, root) ← readLayer h seed layer height index value layerSig | return none
     value := root
     index := tree
-  return some (out ++ bound)
+  return some out
 
 end Zpq
 

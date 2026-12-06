@@ -200,19 +200,19 @@ theorem fresh_passing (mode : Mode) (test : List Nat → Nat → ℚ) :
     ring
 
 /-- Condition only on the table after the inner SHA-512 call. This also covers
-an outer input equal to the inner input or to any earlier honest or adversary
+an outer input equal to any earlier honest or adversary
 input. In that case the cached bytes determine the entire view. -/
 theorem digest_history (st : Tables) (r pk msg : Bytes) (f : View → ℚ) :
     expect ((digest oracles r pk msg).run st) (fun out => f out.1) =
-      expect ((query .sha512 (r ++ pk ++ label ++ msg)).run st) (fun ans =>
-        match (ans.2.entries .sha512).lookup (r ++ pk.take 20 ++ ans.1 ++ zeros 4) with
+      expect ((query .sha512 (innerInput r pk msg)).run st) (fun ans =>
+        match (ans.2.entries .sha512).lookup (outerInput r pk ans.1) with
         | some bytes => f (parseDigest bytes)
         | none => mean (2^212) (fun d => f (unpackView d))) := by
   change expect (((query .sha512 _).run st).bind _) _ = _
   rw [expect_bind]
   congr 1
   funext ⟨inner, after⟩
-  let input := r ++ pk.take 20 ++ inner ++ zeros 4
+  let input := outerInput r pk inner
   change expect (((query .sha512 input).run after).bind _) _ = _
   rw [expect_bind]
   cases h : (after.entries .sha512).lookup input with
