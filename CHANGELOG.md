@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The first digest stage and randomizer use a shorter message label. The first stage now takes one BLAKE2b block for messages up to 56 bytes. The label changes derived keys and signatures. Restore earlier keys and verify earlier signatures with their original implementation.
+
 ## 0.4.0 (2026-12-06)
 
 ### Breaking changes

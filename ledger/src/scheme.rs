@@ -41,7 +41,7 @@ const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 /// Bytes of every message the fixture signs.
 const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
-const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
+const MESSAGE_LABEL: &[u8] = b"ZPQ-B2S/I/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
 const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
@@ -152,7 +152,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
+    \x00\x00\x00\x0cZPQ-B2S/I/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\

@@ -93,7 +93,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 182)
+        self.assertEqual(len(block), 174)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
@@ -163,7 +163,7 @@ class Vectors(unittest.TestCase):
     def test_empty_message_digest_layout(self):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
-        first = b"ZPQ-B2SB-160/FORS/v1" + randomizer + pk
+        first = b"ZPQ-B2S/I/v1" + randomizer + pk
         second = b"ZPQ-B2SB-160/DGST/v1" + randomizer + pk[:20] + hashlib.blake2b(first).digest() + bytes(4)
-        self.assertEqual((len(first), len(second)), (80, 128))
+        self.assertEqual((len(first), len(second)), (72, 128))
         self.assertEqual(message_hash(randomizer, pk, b""), hashlib.blake2b(second).digest())
