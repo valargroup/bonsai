@@ -15,36 +15,36 @@ from verify import SIGNATURE_BYTES, address, seeded_hash, verify
 
 MESSAGE = b"keystone pq signature benchmark "
 NOP, HASH, KEYGEN, SIGN, STEP, READ, INFO = range(0x40, 0x47)
-# Each path's P2 and the suffix of its rows and signer. The portable ones keep the Keystone names.
-PATHS = {"portable": (0, ""), "os": (1, " os"), "lean": (2, " lean")}
-# The OS path runs only the two SHA rows and does not sign.
-SIGNERS = ("portable", "lean")
-OS_ROWS = 2
-# The reference signer's public key and the SHA-256 of its signature for the first three
-# iterations of these seeds and this message (src/sign.rs at the pinned commit).
+# Public keys and SHA-256 file fingerprints from the Rust reference signer.
 REFERENCE = [
-    ("0b16315c7f9aa5c0e30e293457729db8dbe6012c7503e69212ef7735ef42d112fa20f9926e454bff",
-     "e1063f5d6ddf94197931f53cbaf7e92c2a96c1cc640737994d2db55829835de3"),
-    ("0a16315c7e9aa5c0e20e293456729db8dae6012c659612482fe1f91445f16303e5cb5cda03a9cfdd",
-     "62e22d783e46e874f2c40022fbbad7427d394fbd7cee818b1fa261eaf118d48a"),
-    ("0916315c7d9aa5c0e10e293455729db8d9e6012c16f6282a5b7deb4d23cc6c7644edcaad0d900cae",
-     "96bbfd1498516f4a4b7571c6e959985077306bea56c9534628c067ebde8a7021"),
+    ("0b16315c7f9aa5c0e30e293457729db8dbe6012ce1846692cb9a103a4c34ce0f424b230549b7d803",
+     "2ed9006b01897a66fff46e6e716f471a714a562db08db247ae5cccda293f7d02"),
+    ("0a16315c7e9aa5c0e20e293456729db8dae6012c72fd8e448ccd61f632292d87ebfd8bf9a6fa68ac",
+     "7ece0d06840e58c65cf933ce940165af873de239584908b4a25095fa45cd737e"),
+    ("0916315c7d9aa5c0e10e293455729db8d9e6012c70123748c283826f5183ef6dc05de00999ae5951",
+     "1386e28f0d24edfc68cd380efd7d4ba6e9691c7bfc87f68f10e858a5a95892cd"),
+    ("0816315c7c9aa5c0e00e293454729db8d8e6012c10cfb1ed0692487b70f5450064ab1938fa898560",
+     "76587226f9f382e2a188bc6e08bebbcd7cfa0589034e90022a7e91e2dce1b412"),
+    ("0f16315c7b9aa5c0e70e293453729db8dfe6012ce65f1f91024d81e9bc6e792faece05c9d91dad07",
+     "2fa690c2a6006bfacdde9ccefdd836295773ede4eb6be8ff82b5848b315dcc58"),
+    ("0e16315c7a9aa5c0e60e293452729db8dee6012c926a50816db37c67f7331ace5a0a46bb1e2cbc89",
+     "67253ab7e8fd709b0d799982f155e19b39ee01acb3e86f2d67f77d4d80fac4d5"),
+    ("0d16315c799aa5c0e50e293451729db8dde6012ce8c0c810dd48313de154cb145d6fbf712409a6cd",
+     "49baed35165c05c81fc59275b15210f3a78e51adebb79d9d6176cfeeebbc6541"),
+    ("0c16315c789aa5c0e40e293450729db8dce6012c412451d5c1b7209ccca836f635da94498d48c1db",
+     "be8c2121b34ba47e8ba55179593ce667cecb00d7b29b09a3782219a5e2ac167e"),
+    ("0316315c779aa5c0eb0e29345f729db8d3e6012ceda1b9e67cdac0ed669d1eec19dd722c1b5bc92c",
+     "db30753c11ce2246900804f8b653ffa658431d0db6871f6f33f02678dee92c7b"),
+    ("0216315c769aa5c0ea0e29345e729db8d2e6012c5cebee9584d509027d948c59beaadfd426c7c9d3",
+     "843b41672c6dbbb456edf3735a8c73a30141e2d39da58ed406ac21e6c2fc4193"),
 ]
 # Row names in the Keystone order, and how many compressions each row's command runs.
 HASH_ROWS = (
-    ("SHA-256 block", 10_000),
-    ("SHA-512 block", 10_000),
+    ("BLAKE2s block", 10_000),
+    ("BLAKE2b block", 10_000),
     ("bonsai F", 10_000),
     ("bonsai T 2 nodes", 10_000),
     ("bonsai T 53 nodes", 9_000),
-)
-# The SHA-256 and SHA-512 states after 10,000 compressions of a block of 0x5a bytes from the
-# initial state, with no padding, which the SHA rows return. hashlib has no raw compression, so
-# these come from a separate FIPS 180-4 implementation.
-RAW_STATES = (
-    bytes.fromhex("8f3abe366b51e6b53b40a7c391f3e8316614107d98440082b3b9d95abe1b5dab"),
-    bytes.fromhex("ccc0ac1a819bd5ae8e88b959146ea8e25311707f746d2f75099bdff029ab59d3"
-                  "a092d7e46c9e55d8dde70cb53b8bfc0bc4b5db984bc4d900e8a8f5b20683f646"),
 )
 
 
@@ -74,22 +74,19 @@ def us(ns):
 
 
 @functools.cache
-def expected_row(row, path):
-    """What hash row `row` returns on `path`: a raw SHA state, the OS's digest of the same blocks
-    as one message, or F and T recomputed with hashlib from the Keystone bench's inputs."""
-    if row < OS_ROWS:
-        if path != "os":
-            return RAW_STATES[row]
-        sha = (hashlib.sha256, hashlib.sha512)[row]
-        return sha(b"\x5a" * (64 << row) * 10_000).digest()
+def expected_row(row):
+    """Recompute the digest independently with hashlib."""
+    if row < 2:
+        digest = (hashlib.blake2s, hashlib.blake2b)[row]
+        return digest(b"\x5a" * (64 << row) * 10_000).digest()
     seed = b"\x5a" * 20
     if row == 2:
-        f = seeded_hash(seed, hashlib.sha256, 64)
+        f = seeded_hash(seed, hashlib.blake2s, 64)
         value = b"\x3c" * 20
         for step in range(10_000):
             value = f(address(0, 0, 0, 0, 0, step), value)
         return value
-    t = seeded_hash(seed, hashlib.sha512, 128)
+    t = seeded_hash(seed, hashlib.blake2b, 128)
     nodes, calls = (2, 10_000) if row == 3 else (53, 1_000)
     inputs = [b"\x3c" * 20] * nodes
     for index in range(calls):
@@ -97,20 +94,17 @@ def expected_row(row, path):
     return inputs[0]
 
 
-def hash_rows(bench, summary, paths):
-    """Times each hash row on the given paths, checks each output before printing its time and
-    records µs per block."""
+def hash_rows(bench):
+    """Validate the returned bytes and report microseconds per block."""
+    summary = {}
     for row, (name, blocks) in enumerate(HASH_ROWS):
-        for path in paths:
-            if path == "os" and row >= OS_ROWS:
-                continue
-            p2, suffix = PATHS[path]
-            output, ns = bench.timed(HASH, row, p2)
-            if output != expected_row(row, path):
-                raise ValueError(f"{name}{suffix}: wrong output")
-            print(f"PQRESULT {name}{suffix} n=1 keygen_us=0 sign_us={us(ns)} verify_us=0 sig=0 "
-                  "pk=0", flush=True)
-            summary[name][path] = ns / 1000 / blocks
+        output, ns = bench.timed(HASH, row)
+        if output != expected_row(row):
+            raise ValueError(f"{name}: wrong output")
+        print(f"PQRESULT {name} n=1 keygen_us=0 sign_us={us(ns)} verify_us=0 sig=0 pk=0",
+              flush=True)
+        summary[name] = ns / 1000 / blocks
+    return summary
 
 
 def field(code, arg, keygen):
@@ -145,14 +139,13 @@ def trace_line(scheme, step, iteration, times, counts, fields):
     return f"PQTRACE {scheme} {step} it={iteration + 1} total_us={us(total)} {body}"
 
 
-def regular(bench, path, iterations, signatures):
+def regular(bench, iterations):
     """Sets up a key and signs, `iterations` times, tracing each step as the Keystone does."""
-    p2, suffix = PATHS[path]
-    scheme = "bonsai regular" + suffix
+    scheme = "bonsai regular blake2"
     keygens, signs = [], []
     for iteration in range(iterations):
         # KEYGEN derives the public seed and hashes its block, so its time counts as key setup.
-        _, start_ns = bench.timed(KEYGEN, p2=p2, data=iteration.to_bytes(4, "big"))
+        _, start_ns = bench.timed(KEYGEN, data=iteration.to_bytes(4, "big"))
         times, _, pk, counts, _ = run_phases(bench, keygen=True)
         times["secrets"] += start_ns
         keygens.append(sum(times.values()))
@@ -162,10 +155,9 @@ def regular(bench, path, iterations, signatures):
 
         bench.app.send(SIGN)
         times, signature, _, counts, tries = run_phases(bench, keygen=False)
-        if len(signature) != SIGNATURE_BYTES or not verify(pk, MESSAGE, signature):
+        message = MESSAGE[:28] + iteration.to_bytes(4, "big")
+        if len(signature) != SIGNATURE_BYTES or not verify(pk, message, signature):
             raise ValueError(f"{scheme} iteration {iteration + 1}: signature does not verify")
-        if signatures.setdefault(iteration, signature) != signature:
-            raise ValueError(f"{scheme} iteration {iteration + 1}: signers signed differently")
         if iteration < len(REFERENCE) and (pk.hex(), hashlib.sha256(signature).hexdigest()) != \
                 REFERENCE[iteration]:
             raise ValueError(f"{scheme} iteration {iteration + 1}: differs from the reference signer")
@@ -187,42 +179,22 @@ def regular(bench, path, iterations, signatures):
           flush=True)
 
 
-def names(allowed):
-    """An argparse type for a comma-separated list of names from `allowed`."""
-    def parse(text):
-        chosen = [name for name in text.split(",") if name]
-        unknown = [name for name in chosen if name not in allowed]
-        if unknown:
-            raise argparse.ArgumentTypeError(
-                f"unknown {', '.join(unknown)}; choose from {', '.join(allowed)}")
-        return chosen
-    return parse
-
-
 def main():
-    """Runs the chosen rows, then the chosen signers."""
+    """Run the hash rows and regular signer."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=9999, help="localhost Speculos APDU port")
     parser.add_argument("--usb", action="store_true", help="the bench app running on a device")
-    parser.add_argument("--iterations", type=int, default=3, help="key setups and signatures per signer")
-    parser.add_argument("--paths", type=names(PATHS), default="portable,os,lean",
-                        help="comma-separated hash paths for the rows")
-    parser.add_argument("--signers", type=names(SIGNERS), default="portable,lean",
-                        help="comma-separated signers")
+    parser.add_argument("--iterations", type=int, default=10, help="key setups and signatures")
     args = parser.parse_args()
     transport = HidTransport() if args.usb else SpeculosTransport("127.0.0.1", args.port, 600)
     bench = Bench(App(transport), 50)
-    print(f'PQRUN schemes=all iterations={args.iterations} options="ledger, host-timed phases, '
+    print(f'PQRUN schemes=blake2 iterations={args.iterations} options="ledger, host-timed phases, '
           f'round trip {us(bench.round_trip)} us subtracted (p10 {us(bench.spread[0])}, '
           f'p90 {us(bench.spread[-1])})"', flush=True)
-    summary = defaultdict(dict)
-    hash_rows(bench, summary, args.paths)
-    signatures = {}
-    for signer in args.signers:
-        regular(bench, signer, args.iterations, signatures)
-    print("# us per block: " + ", ".join(PATHS))
-    for name, costs in summary.items():
-        print(f"# {name}: " + ", ".join(f"{costs[p]:.2f}" if p in costs else "-" for p in PATHS))
+    summary = hash_rows(bench)
+    regular(bench, args.iterations)
+    for name, cost in summary.items():
+        print(f"# {name}: {cost:.2f} us per block")
 
 
 if __name__ == "__main__":
