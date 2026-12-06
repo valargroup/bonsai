@@ -553,6 +553,8 @@ enum Instruction {
     Read,
     /// Replies with the public key, then the five hash counters and the four try counts.
     Info,
+    /// Compare both full chaining values on caller-supplied public F inputs.
+    Compression,
 }
 
 impl TryFrom<ApduHeader> for Instruction {
@@ -567,7 +569,8 @@ impl TryFrom<ApduHeader> for Instruction {
             (0x44, 0, 0) => Ok(Instruction::Step),
             (0x45, 0, 0) => Ok(Instruction::Read),
             (0x46, 0, 0) => Ok(Instruction::Info),
-            (0x40..=0x46, _, _) => Err(AppSW::WrongP1P2),
+            (0x47, 0, 0) => Ok(Instruction::Compression),
+            (0x40..=0x47, _, _) => Err(AppSW::WrongP1P2),
             _ => Err(AppSW::InsNotSupported),
         }
     }
@@ -608,17 +611,23 @@ fn handle<'a>(
     buffers: &mut Buffers,
 ) -> Result<CommandResponse<'a>, AppSW> {
     let data = command.get_data();
-    if !matches!(ins, Instruction::Keygen(_)) && !data.is_empty() {
-        return Err(AppSW::WrongApduLength);
-    }
     let iteration = match ins {
         Instruction::Keygen(_) => {
             u32::from_be_bytes(data.try_into().map_err(|_| AppSW::WrongApduLength)?)
         }
+        Instruction::Compression => {
+            let input = data.try_into().map_err(|_| AppSW::WrongApduLength)?;
+            let states = super::fast::compression_states(input);
+            let mut response = command.into_response();
+            response.append(states.as_flattened())?;
+            return Ok(response);
+        }
+        _ if !data.is_empty() => return Err(AppSW::WrongApduLength),
         _ => 0,
     };
     let mut response = command.into_response();
     match ins {
+        Instruction::Compression => unreachable!(),
         Instruction::Nop => {}
         Instruction::Hash { row, backend } => {
             let mut out = [0; 64];

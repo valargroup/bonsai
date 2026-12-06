@@ -50,6 +50,18 @@ The two stream rows hash 10,000 blocks including finalization. The remaining row
 
 This benchmark retains the live top tree on the device. The fixture below streams its leaves to the host instead.
 
+### Check the full BLAKE2s state
+
+With the bench app running in Speculos, run `python3 host/check_compression.py`.
+The benchmark-only command `0x47` takes a public seed, compressed address and
+node (20, 22 and 20 bytes). It returns five 32-byte values in order, the Thumb-2
+and compact Rust states after the seed block, then the Thumb-2, compact Rust and
+RustCrypto final digests. Each state contains eight little-endian words.
+
+The host compares the seed states and checks all three digests against Python's
+`hashlib.blake2s` before F discards the last 12 bytes. Inputs include repeated
+byte patterns, every single-bit input and reproducible pseudorandom cases.
+
 ### Compare short hashes on the Nano S Plus
 
 Build with `./ledger/build.sh nanosplus --features bench` and open the resulting app.

@@ -179,3 +179,33 @@ core::arch::global_asm!(include_str!("rounds.S"), options(raw));
 extern "C" {
     fn b2s_rounds(v: &mut [u32; 16], m: &[u32; 16], offsets: &[[u8; 16]; 10]);
 }
+
+/// Full chaining values after the seed and final blocks, before F drops the
+/// last three words. Only the bench app accepts this public input.
+#[cfg(feature = "bench")]
+pub(super) fn compression_states(input: &[u8; 62]) -> [[u8; 32]; 5] {
+    let seed: &[u8; 20] = input[..20].try_into().unwrap();
+    let mut block = [0; 64];
+    block[..42].copy_from_slice(&input[20..]);
+    let thumb = midstate(seed, thumb_rounds);
+    let rust = midstate(seed, rounds);
+    let bytes = |state: [u32; 8]| {
+        state
+            .map(u32::to_le_bytes)
+            .as_flattened()
+            .try_into()
+            .unwrap()
+    };
+    let reference = Blake2s256::new()
+        .chain_update(seed)
+        .chain_update([0; 44])
+        .chain_update(&input[20..])
+        .finalize();
+    [
+        bytes(thumb),
+        bytes(rust),
+        bytes(compress(&thumb, &block, true, thumb_rounds)),
+        bytes(compress(&rust, &block, true, rounds)),
+        reference.into(),
+    ]
+}
