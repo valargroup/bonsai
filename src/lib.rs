@@ -22,6 +22,21 @@
     deny(unsafe_code)
 )]
 
+// lib25519's SHA-512 assembly takes data-dependent time in its long multiplies on a Cortex-M3,
+// and a Cortex-M0 cannot run its Thumb-2 code. Stable Rust cannot name the core, so `build.rs`
+// accepts only targets whose triple names ARMv7E-M (`thumbv7em-*`: Cortex-M4 and M7). A custom
+// target for an M4 or M7 core can pass `--cfg zpq_armv7em` instead. Either way the integrator
+// confirms that the device's core is an M4 or M7: a Cortex-M3 can run a `thumbv7em` build.
+#[cfg(all(
+    feature = "sha512-m4-asm",
+    target_arch = "arm",
+    target_endian = "little",
+    not(zpq_armv7em)
+))]
+compile_error!(
+    "sha512-m4-asm runs only on Cortex-M4 and M7: build for a thumbv7em target or disable it"
+);
+
 #[cfg(feature = "sign")]
 extern crate alloc;
 #[cfg(any(test, feature = "std"))]

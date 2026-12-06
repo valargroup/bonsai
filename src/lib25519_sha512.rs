@@ -4,7 +4,8 @@
 //! It is about 3.8 KB of Thumb-2 code, small enough to stay in a microcontroller's flash cache.
 //! On a Keystone 3 it runs a block in 46 µs against 71 µs for the compact Rust loop. It is for
 //! Cortex-M4 and M7 only. A Cortex-M0 can't assemble its Thumb-2 code, and on a Cortex-M3 its
-//! long multiplies take data-dependent time.
+//! long multiplies take data-dependent time. `src/lib.rs` refuses the feature on 32-bit ARM
+//! targets that do not name ARMv7E-M.
 #![allow(unsafe_code)]
 
 core::arch::global_asm!(

@@ -20,7 +20,9 @@ sign = ["dep:zeroize"]
 trace = []
 # For Cortex-M4 and M7 only: run the signer's SHA-512 compressions through lib25519's assembly
 # in `asm/` (CC0-1.0), about a third faster per block than the compact Rust loop on a Keystone 3.
-# A Cortex-M0 can't build it, and on a Cortex-M3 its long multiplies take data-dependent time.
+# A Cortex-M0 can't build it, and on a Cortex-M3 its long multiplies take data-dependent time, so
+# the build refuses it on 32-bit little-endian ARM unless the target is `thumbv7em-*` (see
+# `src/lib.rs` for custom targets). The integrator confirms that the core is an M4 or M7.
 # Targets other than 32-bit little-endian ARM ignore it.
 sha512-m4-asm = []
 
