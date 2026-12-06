@@ -53,7 +53,7 @@ impl Stream {
         let mut nodes: [Node; MAX_LEAVES] = core::array::from_fn(|_| Node::default());
         for i in 0..count {
             let node = if i as u32 == leaf {
-                self.message.clone()
+                self.message
             } else {
                 key.xmss_node(&address, 0, i as u32)
             };
@@ -81,7 +81,7 @@ impl Stream {
                 .finalize()
                 .into_bytes(),
         );
-        self.message = nodes[0].clone();
+        self.message = nodes[0];
         self.piece += 1;
         Some((entry, path_bytes + 32, count * N))
     }
@@ -100,7 +100,7 @@ impl Stream {
             return None;
         }
         let (path, tag) = entry.split_at(path_bytes);
-        let mut node = self.message.clone();
+        let mut node = self.message;
         for (h, bytes) in path.chunks_exact(N).enumerate() {
             node = key.join(
                 &address,

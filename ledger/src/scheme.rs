@@ -845,7 +845,7 @@ impl Stream {
             self.message = key.wots_sign(&address, &self.message, &mut out[..WOTS_BYTES])?;
             return Some(WOTS_BYTES);
         }
-        let mut node = self.message.clone();
+        let mut node = self.message;
         if layer + 1 == HEIGHTS.len() {
             let bytes = height as usize * N;
             out[..bytes].copy_from_slice(&self.top_path[..bytes]);

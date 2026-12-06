@@ -1,0 +1,31 @@
+[package]
+name = "zpq-fixture-host-test"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The Ledger signer's modules built for the host, to test them against the reference signer"
+
+[lib]
+path = "lib.rs"
+
+# The firmware's dependencies (../Cargo.toml) other than the device SDK.
+[dependencies]
+hybrid-array = { version = "0.3", features = ["extra-sizes"] }
+typenum = "1"
+zerocopy = { version = "0.7.34", features = ["derive"] }
+sha2 = { version = "0.10", default-features = false }
+hmac = "0.12"
+
+[dev-dependencies]
+zpq-sha2-160 = { path = "../.." }
+
+# A key setup and a signature take a few hundred thousand hashes.
+[profile.test]
+opt-level = 3
+
+[lints.rust]
+# The firmware's bench port needs the device SDK, so this crate never enables it.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench"))'] }
+
+[workspace]

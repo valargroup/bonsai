@@ -41,6 +41,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      # Run from the repository root, so that the firmware's toolchain and build settings in
+      # ledger/ do not apply.
+      - name: The signer's modules agree with the reference signer on the host
+        run: |
+          manifest="--manifest-path ledger/host-test/Cargo.toml"
+          cargo fmt --check $manifest
+          cargo clippy --locked $manifest --all-targets -- -D warnings
+          cargo test --locked $manifest
       - name: Build the Nano S Plus app in the pinned image
         run: ./ledger/build.sh
       - name: Sign in the emulator and compare with the vectors

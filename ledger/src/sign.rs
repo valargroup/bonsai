@@ -18,6 +18,7 @@ pub struct Signer {
 }
 
 impl Signer {
+    #[allow(clippy::new_without_default)] // The app makes its one signer with `new`.
     pub const fn new() -> Self {
         Signer {
             setup: None,

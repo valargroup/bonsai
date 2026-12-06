@@ -30,6 +30,8 @@ A successful comparison exits with status zero. The emulator listens on localhos
 
 With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup.
 
+The signer's modules also build for the computer, without the device SDK. From the repository root, `cargo test --manifest-path ledger/host-test/Cargo.toml` runs their tests against the reference signer. Run it from the root so that the firmware's toolchain and build settings in `ledger/` do not apply.
+
 The same app runs on a Ledger Flex. Build it with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and start its emulator with `./ledger/speculos.sh flex`. Flex OS 1.6.1 runs API level 26 apps and rejects the image's API level 27 SDK with status 0x511F, hence the SDK release v26.6.5.
 
 ## Bench
