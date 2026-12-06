@@ -15,19 +15,19 @@ use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 #[cfg(feature = "trace")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Calls to F, one SHA-256 compression each: chain steps, FORS leaves and secret values.
+    /// Calls to F, one BLAKE2s-256 compression each: chain steps, FORS leaves and secret values.
     pub f: u32,
-    /// Calls to T, the SHA-512 hash of several nodes: tree parents, compressed one-time and
+    /// Calls to T, the BLAKE2b-512 hash of several nodes: tree parents, compressed one-time and
     /// FORS public keys.
     pub t: u32,
-    /// SHA-512 compressions those T calls ran. A tree parent takes one and a compressed
+    /// BLAKE2b-512 compressions those T calls ran. A tree parent takes one and a compressed
     /// one-time public key nine.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
-    /// Each is two SHA-256 compressions, but the signer compresses the first block once per
+    /// Each is two BLAKE2s-256 compressions, but the signer compresses the first block once per
     /// signed node, so each of its tries is one.
     pub digits: u32,
-    /// Message digests, four SHA-512 compressions each for a 32-byte message. The signer runs
+    /// Message digests, two BLAKE2b-512 compressions each for a 32-byte message. The signer runs
     /// one per randomizer it tries.
     pub message_digests: u32,
 }
@@ -72,8 +72,7 @@ pub(crate) fn count_f() {
 /// Counts a T call that hashed `input_bytes` after the public seed's prepared block.
 pub(crate) fn count_t(input_bytes: usize) {
     T.fetch_add(1, Relaxed);
-    // SHA-512 padding adds one 0x80 byte and a 16-byte length to the last block.
-    T_BLOCKS.fetch_add((input_bytes + 17).div_ceil(128) as u32, Relaxed);
+    T_BLOCKS.fetch_add(input_bytes.div_ceil(128) as u32, Relaxed);
 }
 
 #[cfg(feature = "trace")]
@@ -132,9 +131,8 @@ pub struct SignTrace {
 /// cannot be skipped.
 #[cfg(all(feature = "trace", feature = "sign"))]
 pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; crate::params::N]) {
-    use crate::backend::Signer;
     use crate::hash::{Hashes, Kind, Position};
-    let hashes = Hashes::<Signer>::new(&[0x5a; crate::params::N]);
+    let hashes = Hashes::new(&[0x5a; crate::params::N]);
     let position = Position::new(0, 0);
     let mut value = [0x3c; crate::params::N];
     let start = clock();
@@ -153,9 +151,8 @@ pub fn time_t(
     nodes: usize,
     clock: &mut dyn FnMut() -> u64,
 ) -> (u64, [u8; crate::params::N]) {
-    use crate::backend::Signer;
     use crate::hash::{Hashes, Position};
-    let hashes = Hashes::<Signer>::new(&[0x5a; crate::params::N]);
+    let hashes = Hashes::new(&[0x5a; crate::params::N]);
     let position = Position::new(0, 0);
     let mut input = alloc::vec![[0x3c; crate::params::N]; nodes];
     let start = clock();
@@ -163,25 +160,6 @@ pub fn time_t(
         input[0] = hashes.t(position.tree_node(1, index), &input);
     }
     (clock() - start, input[0])
-}
-
-/// Times `calls` bare SHA-512 compressions through the signer's core: Bonsai's compact loop or,
-/// with `sha512-m4-asm`, lib25519's assembly on 32-bit ARM, and `sha2` elsewhere. Returns the
-/// time taken and the first output bytes, which the caller should use so the calls cannot be
-/// skipped.
-#[cfg(all(feature = "trace", feature = "sign"))]
-pub fn time_sha512_core(
-    calls: u32,
-    clock: &mut dyn FnMut() -> u64,
-) -> (u64, [u8; crate::params::N]) {
-    use crate::backend::compress;
-    let mut state = compress::SHA512_IV;
-    let block = [0x3c; 128];
-    let start = clock();
-    for _ in 0..calls {
-        compress::sha512(&mut state, &block);
-    }
-    (clock() - start, compress::node512(&state))
 }
 
 /// Splits a traced call's time into phases by reading the caller's clock between them. An

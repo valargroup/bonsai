@@ -6,7 +6,7 @@ pub fn seed(role: u8, iteration: u32) -> [u8; 20] {
 
 pub fn message(iteration: u32) -> [u8; 36] {
     let mut message = [0; 36];
-    message[..32].copy_from_slice(b"ZPQ-SHA2-160 fixture message no.");
+    message[..32].copy_from_slice(b"ZPQ-B2SB-160 fixture message no.");
     message[32..].copy_from_slice(&iteration.to_be_bytes());
     message
 }

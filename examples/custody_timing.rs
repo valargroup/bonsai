@@ -1,6 +1,6 @@
 //! Time custody setup and signing. Run the release build on four available x86-64 vCPUs.
 use std::time::Instant;
-use zpq_sha2_160::{verify, KeyMode, SigningKey};
+use zpq_blake2_160::{verify, KeyMode, SigningKey};
 
 fn main() {
     let workers = std::thread::available_parallelism().unwrap().get();
@@ -14,7 +14,7 @@ fn main() {
     let setup = start.elapsed().as_secs_f64();
     println!("message,setup_s,sign_s,signature_bytes");
     for number in 130u32..160 {
-        let mut message = b"ZPQ-SHA2-160 fixture message no.".to_vec();
+        let mut message = b"ZPQ-B2SB-160 fixture message no.".to_vec();
         message.extend(number.to_be_bytes());
         let start = Instant::now();
         let signature = key.sign(&message);

@@ -1,5 +1,4 @@
 //! A check that each one-time signature in a signature uses the smallest qualifying counter.
-use crate::backend::Verifier;
 use crate::hash::{fold_path, message_digest, Hashes, Node, Position, Reader};
 use crate::params::{
     HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
@@ -38,9 +37,9 @@ fn smallest_counters(
     let pk_seed = public_key[..N]
         .try_into()
         .expect("public key holds two nodes");
-    let hashes = Hashes::<Verifier>::new(pk_seed);
+    let hashes = Hashes::new(pk_seed);
     let mut signature = Reader(signature);
-    let digest = message_digest::<Verifier>(&signature.node(), public_key, message);
+    let digest = message_digest(&signature.node(), public_key, message);
     let mut signed: Node = fors::public_key_from_signature(&hashes, &digest, &mut signature);
     let mut index = digest.index;
     for (layer, height) in HEIGHTS.into_iter().enumerate() {
