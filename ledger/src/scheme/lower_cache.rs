@@ -76,6 +76,10 @@ impl Stream {
         let right = key.surrogate(&address, LIVE_LOWER_HEIGHT);
         entry[LIVE_LOWER_HEIGHT * N..path_bytes].copy_from_slice(&right);
         nodes[0] = key.parent(&address, height as u32, 0, &nodes[0], &right);
+        // Open: a fault while computing this tree gives a wrong root, and the tag below certifies
+        // it for every signature that reuses the entry until the next setup. The defence, to
+        // compute the tree a second time and tag only a root both computations agree on, waits
+        // on the choice of fault defence for the signer as a whole. It goes here.
         entry[path_bytes..path_bytes + 32].copy_from_slice(
             &key.cache_tag(secret, layer, tree, &nodes[0])
                 .finalize()
