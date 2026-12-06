@@ -69,6 +69,10 @@ The device does not keep the top tree. During setup it computes the 512 public l
 
 Each lower tree has 128 live leaves. Its 160-byte path contains seven ordinary siblings and one derived right sibling. The host may cache the live leaves, the derived sibling and the device's 32-byte tag over the full root. The device draws a fresh 32-byte secret at each setup. The tag is the full native keyed BLAKE2s-256 digest under this secret, with default sequential parameters, no salt and no personalization, over `ZPQ-B2SB-160/cache-root/v1`, the 40-byte public key, one-byte layer, four-byte big-endian tree number and 20-byte root. The device verifies the full tag in constant time. A new setup invalidates all previous tags. On a later signature in the same tree the host sends the path and tag back, and the device recomputes the root from its own leaf and checks the tag before it signs that root. A rejected tag makes the host drop the entry and ask for a fresh path. The host verifies the complete signature before writing it to a new file.
 
+## Key buffering
+
+The reference signer compresses the padded key immediately and wipes the temporary block. The firmware uses RustCrypto’s native MAC types, which buffer the padded key until the first nonempty update. Only the randomizer clones a prepared state. It first supplies the entire 20-byte public seed, which consumes the key block and overwrites all 20 key bytes in the buffer before cloning. Keep this ordering when changing the search. The compressed state remains secret. The other keyed calls finish without cloning.
+
 ## Limits of the research signer
 
 - **The host must keep the top leaves.** They are public, about 10 KB per key, and the device cannot sign without a path built from them. A host that loses them has to run key setup again.
