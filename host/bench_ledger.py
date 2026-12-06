@@ -187,7 +187,7 @@ def main():
     parser.add_argument("--usb", action="store_true", help="the bench app running on a device")
     parser.add_argument("--iterations", type=int, default=10, help="key setups and signatures")
     parser.add_argument("--backends", nargs="+", choices=BACKENDS, default=["reference"],
-                        help="rotate the listed F and H implementations on each matched input")
+                        help="rotate the selected signing backends on each matched input")
     args = parser.parse_args()
     if args.iterations < 1 or len(set(args.backends)) != len(args.backends):
         parser.error("choose distinct backends and a positive iteration count")

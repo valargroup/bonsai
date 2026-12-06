@@ -1,5 +1,5 @@
 //! Ledger short hash for the public fixture. RFC 7693 sections 2.5 and 3.
-//! F and H use BLAKE2s-256 truncated after hashing, never BLAKE2s with digest length 20.
+//! F, G and H use BLAKE2s-256 truncated after hashing, never BLAKE2s with digest length 20.
 #[cfg(feature = "bench")]
 use blake2::{
     digest::{
@@ -50,21 +50,32 @@ impl Short {
     pub(super) fn hash(&self, address: &[u8; 22], value: &[u8]) -> [u8; 20] {
         debug_assert!(matches!(value.len(), 20 | 40));
         let len = address.len() + value.len();
-        #[cfg(feature = "bench")]
-        if let Self::Reference(core) = self {
-            let digest = Blake2s256::from_core(core.clone())
-                .chain_update(address)
-                .chain_update(value)
-                .finalize();
-            return digest[..20].try_into().unwrap();
-        }
         let mut block = [0; 64];
         block[..22].copy_from_slice(address);
         block[22..len].copy_from_slice(value);
+        self.finish(&block, len)
+    }
+
+    /// Prepare the fixed part once per one-time key. Only the counter changes between trials.
+    pub(super) fn digit_hash(
+        &self,
+        address: &[u8; 22],
+        message: &[u8; 20],
+    ) -> impl FnMut(u32) -> [u8; 20] + '_ {
+        let mut block = [0; 64];
+        block[..22].copy_from_slice(address);
+        block[22..42].copy_from_slice(message);
+        move |counter| {
+            block[42..46].copy_from_slice(&counter.to_be_bytes());
+            self.finish(&block, 46)
+        }
+    }
+
+    fn finish(&self, block: &[u8; 64], len: usize) -> [u8; 20] {
         let state = match self {
-            Self::Thumb(h) => compress(h, &block, len, thumb_rounds),
+            Self::Thumb(h) => compress(h, block, len, thumb_rounds),
             #[cfg(feature = "bench")]
-            Self::Compact(h) => compress(h, &block, len, rounds),
+            Self::Compact(h) => compress(h, block, len, rounds),
             #[cfg(feature = "bench")]
             Self::Fixed(core) => {
                 let mut tail = Buffer::<Blake2sCore<U32>>::new(&block[..len]);
@@ -73,7 +84,12 @@ impl Short {
                 return out[..20].try_into().unwrap();
             }
             #[cfg(feature = "bench")]
-            Self::Reference(_) => unreachable!(),
+            Self::Reference(core) => {
+                let digest = Blake2s256::from_core(core.clone())
+                    .chain_update(&block[..len])
+                    .finalize();
+                return digest[..20].try_into().unwrap();
+            }
         };
         truncate(state)
     }
@@ -95,27 +111,6 @@ const SIGMA: [[u8; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
-/// The first 64 bytes of the digit transcript never change during a search.
-/// Only the last four bytes of its 22-byte tail vary between attempts.
-pub(super) fn digit_hash(
-    seed: &[u8; 20],
-    address: &[u8; 22],
-    message: &[u8; 20],
-) -> impl FnMut(u32) -> [u8; 20] {
-    let mut first = [0; 64];
-    first[..20].copy_from_slice(super::WOTS_LABEL);
-    first[20..40].copy_from_slice(seed);
-    first[40..62].copy_from_slice(address);
-    first[62..].copy_from_slice(&message[..2]);
-    let state = first_block(&first, thumb_rounds);
-    let mut tail = [0; 64];
-    tail[..18].copy_from_slice(&message[2..]);
-    move |counter| {
-        tail[18..22].copy_from_slice(&counter.to_be_bytes());
-        truncate(compress(&state, &tail, 22, thumb_rounds))
-    }
-}
-
 fn truncate(state: [u32; 8]) -> [u8; 20] {
     let mut node = [0; 20];
     for (dst, word) in node.chunks_exact_mut(4).zip(state) {
@@ -127,18 +122,14 @@ fn truncate(state: [u32; 8]) -> [u8; 20] {
 fn midstate(seed: &[u8; 20], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u32; 8] {
     let mut block = [0; 64];
     block[..20].copy_from_slice(seed);
-    first_block(&block, mix)
-}
-
-fn first_block(block: &[u8; 64], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u32; 8] {
     let mut h = IV;
     // Sequential mode, no key, 32-byte digest (RFC 7693 section 2.5).
     h[0] ^= 0x01010020;
-    compress(&h, block, 0, mix)
+    compress(&h, &block, 0, mix)
 }
 
 // The first block is a complete non-final block. The last block contains
-// 22 bytes for digits, 42 for F or 62 for H. The counter excludes the zero fill.
+// 42 bytes for F, 46 for digits or 62 for H. The counter excludes the zero fill.
 fn compress(
     h: &[u32; 8],
     block: &[u8; 64],
@@ -211,7 +202,7 @@ extern "C" {
     fn b2s_rounds(v: &mut [u32; 16], m: &[u32; 16], offsets: &[[u8; 16]; 10]);
 }
 
-/// Full chaining values after the seed and final blocks, before F or H drops the
+/// Full chaining values after the seed and final blocks, before truncation drops the
 /// last three words. Only the bench app accepts this public input.
 #[cfg(feature = "bench")]
 pub(super) fn compression_states(input: &[u8]) -> [[u8; 32]; 5] {

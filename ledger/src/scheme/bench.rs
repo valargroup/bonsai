@@ -557,7 +557,7 @@ enum Instruction {
     Read,
     /// Replies with 80 bytes containing the public key, six hash counters and four try counts.
     Info,
-    /// Compare both full chaining values on caller-supplied public F and H inputs.
+    /// Compare both full chaining values on caller-supplied public F, G and H inputs.
     Compression,
 }
 
@@ -620,7 +620,7 @@ fn handle<'a>(
             u32::from_be_bytes(data.try_into().map_err(|_| AppSW::WrongApduLength)?)
         }
         Instruction::Compression => {
-            if !matches!(data.len(), 62 | 82) {
+            if !matches!(data.len(), 62 | 66 | 82) {
                 return Err(AppSW::WrongApduLength);
             }
             let states = super::fast::compression_states(data);

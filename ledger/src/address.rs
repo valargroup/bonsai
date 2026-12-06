@@ -64,6 +64,17 @@ pub struct WotsPk {
 
 #[derive(Clone, AsBytes)]
 #[repr(C)]
+pub struct WotsDigits {
+    pub layer_adrs: U32,
+    pub tree_adrs_high: U32,
+    pub tree_adrs_low: U64,
+    type_const: U32, // 7
+    pub key_pair_adrs: U32,
+    padding: U64, // 0
+}
+
+#[derive(Clone, AsBytes)]
+#[repr(C)]
 pub struct HashTree {
     pub layer_adrs: U32,
     pub tree_adrs_high: U32,
@@ -139,6 +150,15 @@ impl AsRef<[u8]> for WotsPk {
     }
 }
 
+impl Address for WotsDigits {
+    const TYPE_CONST: u32 = 7;
+}
+impl AsRef<[u8]> for WotsDigits {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
 impl Address for HashTree {
     const TYPE_CONST: u32 = 2;
 }
@@ -203,6 +223,17 @@ impl WotsHash {
             tree_adrs_low: self.tree_adrs_low,
             tree_adrs_high: self.tree_adrs_high,
             type_const: WotsPk::TYPE_CONST.into(),
+            key_pair_adrs: self.key_pair_adrs,
+            padding: 0.into(),
+        }
+    }
+
+    pub fn digits_adrs(&self) -> WotsDigits {
+        WotsDigits {
+            layer_adrs: self.layer_adrs,
+            tree_adrs_low: self.tree_adrs_low,
+            tree_adrs_high: self.tree_adrs_high,
+            type_const: WotsDigits::TYPE_CONST.into(),
             key_pair_adrs: self.key_pair_adrs,
             padding: 0.into(),
         }

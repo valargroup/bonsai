@@ -9,7 +9,7 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for F and H on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves, and binary parents in both trees. RustCrypto still handles WOTS digit hashing and BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) compare revisions of the streaming signer.
+The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for F, G and H on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves, and binary parents in both trees. Digit search also uses Thumb-2 with the prepared public seed. RustCrypto handles BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) compare revisions of the streaming signer.
 
 The app builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
 
@@ -54,12 +54,12 @@ This benchmark retains the live top tree on the device. The fixture below stream
 
 With the bench app running in Speculos, run `python3 host/check_compression.py`.
 The benchmark-only command `0x47` takes a public seed, compressed address and
-one or two nodes (20, 22 and 20 or 40 bytes). It returns five 32-byte values in order, the Thumb-2
+a payload of 20, 24 or 40 bytes for F, G or H. It returns five 32-byte values in order, the Thumb-2
 and compact Rust states after the seed block, then the Thumb-2, compact Rust and
 RustCrypto final digests. Each state contains eight little-endian words.
 
 The host compares the seed states and checks all three digests against Python's
-`hashlib.blake2s` before F or H discards the last 12 bytes. Inputs include repeated
+`hashlib.blake2s` before F, G or H discards the last 12 bytes. Inputs include repeated
 byte patterns, every single-bit input and reproducible pseudorandom cases.
 
 ### Compare short hashes on the Nano S Plus
@@ -81,8 +81,8 @@ KEYGEN fixes it for that key, including signing. The choices are RustCrypto's
 digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
 rounds (3). The last two use their respective rounds for both the seed and final
 blocks. The Thumb-2 choice uses the same short hash as the streaming app. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
-and a 20-byte or 40-byte input, then take the first 20 digest bytes. Digit hashing and
-BLAKE2b use RustCrypto throughout. The Ledger app uses public test keys only.
+and a 20-, 24- or 40-byte input, then take the first 20 digest bytes.
+BLAKE2b uses RustCrypto throughout. The Ledger app uses public test keys only.
 The custom implementations have not been audited for secret handling or side channels.
 
 For a separate library-wide comparison, rebuild with

@@ -6,7 +6,7 @@ import random
 from transport import App, ApduError, SpeculosTransport
 
 COMPRESSION = 0x47
-INPUT_LENGTHS = (62, 82)  # seed, address, then one or two nodes
+INPUT_LENGTHS = (62, 66, 82)  # seed, address, then F, G or H payload
 
 
 def inputs(length):
@@ -37,7 +37,7 @@ def compare(label, data, reply):
 
 def check(port):
     app = App(SpeculosTransport("127.0.0.1", port, 30))
-    for length in (61, 63, 81, 83):
+    for length in (61, 63, 65, 67, 81, 83):
         try:
             app.send(COMPRESSION, data=bytes(length))
         except ApduError as error:

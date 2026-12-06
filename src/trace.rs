@@ -25,8 +25,7 @@ pub struct Counts {
     /// one-time public key nine.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
-    /// Each is two BLAKE2s-256 compressions, but the signer compresses the first block once per
-    /// signed node, so each of its tries is one.
+    /// Each costs one BLAKE2s compression after the shared public seed block.
     pub digits: u32,
     /// Message digests, two BLAKE2b-512 compressions each for a 32-byte message. The signer runs
     /// one per randomizer it tries.
