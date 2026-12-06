@@ -156,6 +156,12 @@ impl SigningKey {
         self.public_key
     }
 
+    /// The mode the key was generated in.
+    #[must_use]
+    pub fn mode(&self) -> KeyMode {
+        self.mode
+    }
+
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
     /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
     #[must_use]

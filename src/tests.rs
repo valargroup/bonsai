@@ -408,6 +408,7 @@ fn randomizer_counter(case: &Case) -> u32 {
 fn custody_case() -> Case {
     let seeds = counting_seeds();
     let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]);
+    assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
         .find_map(|i| {
@@ -643,6 +644,7 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 #[test]
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_seeds());
+    assert_eq!(signer.mode(), KeyMode::Regular);
     let public_key = signer.public_key();
     // Exercise SHA-512 padding and block boundaries in both message-dependent inputs.
     for length in [
