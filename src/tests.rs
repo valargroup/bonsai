@@ -897,10 +897,17 @@ fn signer_hmac_matches_the_hmac_crate() {
     use crate::backend::Hmac as SignerHmac;
     for key_len in [0usize, 20, 40, 127, 128, 129, 300] {
         let key: Vec<u8> = (0..key_len).map(|i| (i * 7 + 1) as u8).collect();
-        for message_len in [0usize, 1, 111, 112, 128, 300] {
+        for message_len in [0usize, 1, 111, 112, 127, 128, 129, 300] {
             let message: Vec<u8> = (0..message_len).map(|i| (i * 13 + 5) as u8).collect();
             let mut ours = SignerHmac::new(&key);
             ours.update(&message);
+            let split = message_len.min(128);
+            let mut prefix = SignerHmac::new(&key);
+            prefix.update(&message[..split]);
+            prefix.update(&[]);
+            let mut resumed = prefix.clone();
+            resumed.update(&message[split..]);
+            assert_eq!(resumed.finalize(), ours.clone().finalize());
             let mut theirs = Hmac::<Blake2b512>::new_from_slice(&key).unwrap();
             theirs.update(&message);
             assert_eq!(
