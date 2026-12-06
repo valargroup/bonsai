@@ -22,12 +22,13 @@ def samples(name):
         return list(csv.DictReader(source))
 
 
-def write_run(path, status, signature_hash):
-    """One synthetic run: 30 signatures, each with the hash that `signature_hash` gives it."""
+def write_run(path, status, signature_hash, extra=()):
+    """One synthetic run: messages 130 through 159, then the `extra` messages, each with the hash
+    that `signature_hash` gives it."""
     with path.open("w", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(COLUMNS)
-        for message in check.MESSAGES:
+        for message in [*check.MESSAGES, *extra]:
             writer.writerow(["Nano S+", message, "11.1", "12.5", signature_hash(message),
                              "0" * 40, "a" * 64, "1.7.0", "usb", status])
 
@@ -99,6 +100,25 @@ class LedgerTimingCheck(unittest.TestCase):
         write_run(self.path, "historical", self.hashes.get)
         self.assertEqual(run_check(self.path), 1)
 
+    def test_a_named_vector_counts_by_its_checked_in_hash(self):
+        # A run may also sign a checked-in vector by name, such as a spend message. Its reference
+        # is the vector's line in SHA256SUMS.
+        sums = self.path.with_name("SHA256SUMS")
+        sums.write_text(check.SUMS.read_text() + f"{'c' * 64}  spend-test.sig\n")
+        with mock.patch.object(check, "SUMS", sums):
+            hashes = check.reference_hashes()
+            write_run(self.path, "current", hashes.get, extra=["spend-test"])
+            self.assertEqual(run_check(self.path), 0)
+            write_run(self.path, "current",
+                      lambda message: "d" * 64 if message == "spend-test" else hashes[message],
+                      extra=["spend-test"])
+            self.assertEqual(run_check(self.path), 1)
+
+    def test_a_message_without_a_reference_fails_a_current_run(self):
+        write_run(self.path, "current", lambda message: self.hashes.get(message, "e" * 64),
+                  extra=["unknown"])
+        self.assertEqual(run_check(self.path), 1)
+
     def test_samples_without_provenance_are_rejected(self):
         with self.path.open("w", newline="") as out:
             writer = csv.writer(out)
@@ -158,8 +178,9 @@ class MeasuredRun(unittest.TestCase):
         self.assertRegex(first["revision"], "^[0-9a-f]{40}(-dirty)?$")
         self.assertEqual((first["app_hash"], first["os_version"], first["transport"],
                           first["status"]), ("b" * 64, "speculos", "speculos", "current"))
-        # The stand-in device reproduces only the ten signatures checked in under vectors/.
-        self.assertEqual(check.reproduces(run, check.reference_hashes()), 10)
+        # The stand-in device reproduces only the signatures checked in under vectors/.
+        self.assertEqual(check.reproduces(run, check.reference_hashes()),
+                         len(list(vectors.glob("*.sig"))))
 
 
 if __name__ == "__main__":

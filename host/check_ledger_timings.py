@@ -1,10 +1,10 @@
 """Tie Ledger timing runs to the reference signatures.
 
-host/measure_ledger.py writes one run per fresh setup: messages 130 through 159, each with its
-signature's SHA-256 and the run's provenance. A run marked current counts only if every
-signature hash equals the reference signer's in vectors/ledger-signature-hashes.csv, so its
-timings measure the construction that the vectors pin. Runs marked historical are reported and
-not counted. The script exits 0 when at least one run is current and every current run
+host/measure_ledger.py writes one run per fresh setup: messages 130 through 159, then any
+checked-in vector messages, each with its signature's SHA-256 and the run's provenance. A run
+marked current counts only if every signature hash equals the reference signer's, so its timings
+measure the construction that the vectors pin. Runs marked historical are reported and not
+counted. The script exits 0 when at least one run is current and every current run
 reproduces the reference.
 """
 import argparse
@@ -13,7 +13,9 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import median
 
-HASHES = Path(__file__).resolve().parents[1] / "vectors" / "ledger-signature-hashes.csv"
+VECTORS = Path(__file__).resolve().parents[1] / "vectors"
+HASHES = VECTORS / "ledger-signature-hashes.csv"
+SUMS = VECTORS / "SHA256SUMS"
 MESSAGES = [str(number) for number in range(130, 160)]
 # The source commit of the measured build, the SHA-256 of its application, the device OS, how
 # the host reached the device, and whether the build is still the current construction.
@@ -22,8 +24,16 @@ STATUSES = ("current", "historical")
 
 
 def reference_hashes():
+    """The reference signature hash of each message: numbers 130 through 159 from HASHES, and
+    each checked-in vector `NAME.sig` from SUMS under NAME. The vector test generates both files,
+    so a vector that a later change adds to SUMS needs no edit here."""
+    hashes = {}
+    for line in SUMS.read_text().splitlines():
+        digest, name = line.split()
+        hashes[name.removesuffix(".sig")] = digest
     with HASHES.open(newline="") as source:
-        return {row["message"]: row["signature_sha256"] for row in csv.DictReader(source)}
+        hashes.update((row["message"], row["signature_sha256"]) for row in csv.DictReader(source))
+    return hashes
 
 
 def seconds(value):

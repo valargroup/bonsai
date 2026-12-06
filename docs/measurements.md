@@ -64,7 +64,7 @@ Each raw sample ends with the provenance of its run. A field reads `unrecorded` 
 
 The custody samples also name the `cpu`. `host/measure_ledger.py` fills these columns and marks its run current, because it stops unless the device reproduces the checked-in public key and first ten signatures. Mark a run historical once the construction changes.
 
-`host/check_ledger_timings.py` ties a Ledger run to the construction. It counts a run only if the run is current and each signature's SHA-256 equals the reference signer's in [`ledger-signature-hashes.csv`](../vectors/ledger-signature-hashes.csv). `ZPQ_BLESS=1 cargo test` regenerates that file with the other vectors. On the archived samples the check exits 1, because none of their 90 signatures matches the reference.
+`host/check_ledger_timings.py` ties a Ledger run to the construction. It counts a run only if the run is current and each signature's SHA-256 equals the reference signer's: [`ledger-signature-hashes.csv`](../vectors/ledger-signature-hashes.csv) lists messages 130 through 159, and [`SHA256SUMS`](../vectors/SHA256SUMS) lists every other checked-in signature by name. `ZPQ_BLESS=1 cargo test` regenerates both files with the other vectors. On the archived samples the check exits 1, because none of their 90 signatures matches the reference.
 
 The current construction still needs two runs:
 
