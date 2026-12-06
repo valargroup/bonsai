@@ -378,7 +378,7 @@ impl Drop for Hmac512 {
 /// subtrees, as the reference signer does. Returns the randomizer, the first 31 digest bytes and
 /// how many counters were tried, or `None` for a message longer than [`MAX_MESSAGE_BYTES`]. The
 /// HMAC key blocks are hashed once, and each try compresses one block for each HMAC half and
-/// up to two for each digest stage, the second from a schedule made once.
+/// up to two for each digest stage, the second stage's padding block from a fixed schedule.
 fn find_randomizer(
     sk_prf: &[u8; N],
     pk_seed: &[u8; N],
@@ -407,8 +407,9 @@ fn find_randomizer(
     tag[112..].copy_from_slice(&(((128 + 64) * 8) as u128).to_be_bytes());
     // The digest's first stage: label, randomizer, public seed, root, message, then padding. It
     // takes one block for a message of up to 31 bytes and two for a longer one, such as the 52
-    // or 55 bytes Zcash signs. Only the first block holds the randomizer, so the second block is
-    // scheduled once.
+    // or 55 bytes Zcash signs. Only the first block holds the randomizer, so the second block's
+    // words are made once. Each try schedules them again: a schedule made once would save little
+    // of the search, and the compiler unrolls its code into some 3 KB of the device image.
     let label = MESSAGE_LABEL.len();
     let first_bytes = label + 3 * N + message.len();
     let first_blocks = if first_bytes + 17 <= 128 { 1 } else { 2 };
@@ -423,8 +424,7 @@ fn find_randomizer(
         .copy_from_slice(&((first_bytes * 8) as u128).to_be_bytes());
     let (head, tail) = padded.split_at(128);
     let mut first: [u8; 128] = head.try_into().unwrap();
-    let first_tail =
-        (first_blocks == 2).then(|| lean::block_rounds(&lean::be64(tail.try_into().unwrap())));
+    let first_tail = (first_blocks == 2).then(|| lean::be64(tail.try_into().unwrap()));
     let mut second = [0; 128];
     second[..label].copy_from_slice(DIGEST_LABEL);
     second[label + N..label + 2 * N].copy_from_slice(pk_seed);
@@ -443,8 +443,8 @@ fn find_randomizer(
         second[label..label + N].copy_from_slice(&randomizer);
         let mut state = lean::SHA512_IV;
         lean::compress512(&mut state, &lean::be64(&first), &mut w);
-        if let Some(rounds) = &first_tail {
-            lean::finish512(&mut state, rounds);
+        if let Some(tail) = &first_tail {
+            lean::compress512(&mut state, tail, &mut w);
         }
         let stage = &mut second[label + 2 * N..label + 2 * N + 64];
         for (bytes, word) in stage.chunks_exact_mut(8).zip(state) {
