@@ -14,6 +14,8 @@ use typenum::{U18, U20};
 #[cfg(feature = "bench")]
 pub mod bench;
 mod cache_tag;
+#[cfg(feature = "bench")]
+mod fast;
 mod lower_cache;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
@@ -197,6 +199,8 @@ fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
 
 /// The seed is never the final block because every call appends an address.
 struct TreeHash {
+    #[cfg(feature = "bench")]
+    backend: fast::Backend,
     short: Blake2sCore<U32>,
     long: Blake2bCore<U64>,
 }
@@ -208,9 +212,21 @@ impl TreeHash {
         let mut long = Blake2bCore::<U64>::default();
         short.update_blocks(core::slice::from_ref((&padded[..64]).into()));
         long.update_blocks(&[padded.into()]);
-        Self { short, long }
+        Self {
+            #[cfg(feature = "bench")]
+            backend: fast::Backend::Reference,
+            short,
+            long,
+        }
     }
     fn f(&self, address: &impl Address, value: &Node) -> Node {
+        #[cfg(feature = "bench")]
+        if let Some(node) = self
+            .backend
+            .hash(&self.short, &address.compressed().0, &value.0)
+        {
+            return Array(node);
+        }
         let digest = Blake2s256::from_core(self.short.clone())
             .chain_update(address.compressed())
             .chain_update(value)

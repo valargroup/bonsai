@@ -64,7 +64,7 @@ impl Counts {
 }
 
 /// Stream rows include finalization. Tree rows feed each result into the next input.
-fn hash_row(row: u8, out: &mut [u8; 64]) -> usize {
+fn hash_row(row: u8, backend: u8, out: &mut [u8; 64]) -> usize {
     if row == 0 {
         let mut h = Blake2s256::new();
         for _ in 0..HASH_CALLS {
@@ -79,7 +79,7 @@ fn hash_row(row: u8, out: &mut [u8; 64]) -> usize {
         }
         return words(out, &h.finalize());
     }
-    let hash = TreeHash::new(&[0x5a; N]);
+    let hash = TreeHash::for_bench(&[0x5a; N], backend);
     let mut address = tree_address(0, 0);
     if row == 2 {
         let mut value = Array([0x3c; N]);
@@ -261,7 +261,7 @@ struct Signer {
 impl Signer {
     /// Starts key setup for one Keystone bench iteration in `slot`, replacing any earlier key.
     #[inline(never)]
-    fn start(slot: &mut Option<Self>, iteration: u32) {
+    fn start(slot: &mut Option<Self>, iteration: u32, backend: u8) {
         let pk_seed = seed(11, iteration);
         *slot = Some(Self {
             key: Key {
@@ -269,7 +269,7 @@ impl Signer {
                 sk_prf: Node::default(),
                 pk_seed: Array(pk_seed),
                 root: Node::default(),
-                hash: TreeHash::new(&pk_seed),
+                hash: TreeHash::for_bench(&pk_seed, backend),
             },
             counts: Counts::default(),
             iteration,
@@ -542,8 +542,9 @@ enum Instruction {
     /// Runs hash row P1 (0 to 4).
     Hash {
         row: u8,
+        backend: u8,
     },
-    Keygen,
+    Keygen(u8),
     /// Starts signing with the key just set up.
     Sign,
     /// Runs the next phase. Replies with its code, its layer or tree, and whether more follow.
@@ -560,8 +561,8 @@ impl TryFrom<ApduHeader> for Instruction {
     fn try_from(header: ApduHeader) -> Result<Self, AppSW> {
         match (header.ins, header.p1, header.p2) {
             (0x40, 0, 0) => Ok(Instruction::Nop),
-            (0x41, row @ 0..=4, 0) => Ok(Instruction::Hash { row }),
-            (0x42, 0, 0) => Ok(Instruction::Keygen),
+            (0x41, row @ 0..=4, backend @ 0..=3) => Ok(Instruction::Hash { row, backend }),
+            (0x42, 0, backend @ 0..=3) => Ok(Instruction::Keygen(backend)),
             (0x43, 0, 0) => Ok(Instruction::Sign),
             (0x44, 0, 0) => Ok(Instruction::Step),
             (0x45, 0, 0) => Ok(Instruction::Read),
@@ -607,11 +608,11 @@ fn handle<'a>(
     buffers: &mut Buffers,
 ) -> Result<CommandResponse<'a>, AppSW> {
     let data = command.get_data();
-    if !matches!(ins, Instruction::Keygen) && !data.is_empty() {
+    if !matches!(ins, Instruction::Keygen(_)) && !data.is_empty() {
         return Err(AppSW::WrongApduLength);
     }
     let iteration = match ins {
-        Instruction::Keygen => {
+        Instruction::Keygen(_) => {
             u32::from_be_bytes(data.try_into().map_err(|_| AppSW::WrongApduLength)?)
         }
         _ => 0,
@@ -619,12 +620,12 @@ fn handle<'a>(
     let mut response = command.into_response();
     match ins {
         Instruction::Nop => {}
-        Instruction::Hash { row } => {
+        Instruction::Hash { row, backend } => {
             let mut out = [0; 64];
-            let len = hash_row(row, &mut out);
+            let len = hash_row(row, backend, &mut out);
             response.append(&out[..len])?;
         }
-        Instruction::Keygen => Signer::start(signer, iteration),
+        Instruction::Keygen(backend) => Signer::start(signer, iteration, backend),
         Instruction::Sign => {
             signer
                 .as_mut()
@@ -654,4 +655,12 @@ fn handle<'a>(
         }
     }
     Ok(response)
+}
+
+impl TreeHash {
+    fn for_bench(seed: &[u8; N], backend: u8) -> Self {
+        let mut hash = Self::new(seed);
+        hash.backend = super::fast::Backend::new(backend, seed);
+        hash
+    }
 }

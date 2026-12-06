@@ -48,6 +48,34 @@ The two stream rows hash 10,000 blocks including finalization. The remaining row
 
 This benchmark retains the live top tree on the device. The fixture below streams its leaves to the host instead.
 
+### Compare short hashes on the Nano S Plus
+
+Build with `./ledger/build.sh nanosplus --features bench` and open the resulting app.
+Run the same inputs through all four implementations with
+
+```sh
+python3 host/bench_ledger.py --usb --iterations 4 --backends reference fixed compact thumb
+```
+
+The order rotates after each input. Each `PQF` row times 10,000 dependent F calls,
+checked against Python's hashlib. The setup and signing rows exclude this probe.
+Compare matching iteration numbers, since the number of counter searches depends on the input.
+Omit `--usb` to check correctness in Speculos. Emulator timings do not predict device speed.
+
+Only the bench app accepts the implementation number in P2 of HASH and KEYGEN.
+KEYGEN fixes it for that key, including signing. The choices are RustCrypto's
+digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
+rounds (3). The last two share the same Rust seed compression and final block
+layout. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
+and 20-byte input, then take the first 20 digest bytes. Digit hashing and
+BLAKE2b use RustCrypto throughout. The experimental code is for public test
+keys only and has not been audited for secret handling or side channels.
+
+For a separate library-wide comparison, rebuild with
+`./ledger/build.sh nanosplus --features bench,blake2/size_opt`, install it
+and run the same inputs with `--backends reference`. This changes both
+BLAKE2s and BLAKE2b. Record the build flag alongside the results.
+
 ## Protocol
 
 All commands use class 0xE0 and short APDUs.
