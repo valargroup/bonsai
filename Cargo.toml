@@ -8,7 +8,7 @@ repository = "https://github.com/valargroup/bonsai"
 readme = "README.md"
 keywords = ["zcash", "post-quantum", "signature", "hash-based"]
 categories = ["cryptography", "no-std"]
-description = "Bonsai (ZPQ-B2SB-160), an experimental hash-based signature scheme for Zcash transparent outputs"
+description = "Bonsai (ZPQ-B2SB-160), a hash-based signature scheme for Zcash transparent outputs"
 
 [features]
 default = ["std"]

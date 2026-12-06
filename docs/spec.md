@@ -1,6 +1,6 @@
 # Bonsai specification
 
-Bonsai (ZPQ-B2SB-160) is an experimental hash-based signature scheme proposed for Zcash transparent outputs. It uses the FORS and XMSS constructions of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) and fixed-sum one-time signatures. The [security notes](security.md) describe the assumptions and modeled signing budgets.
+Bonsai (ZPQ-B2SB-160) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. It uses the FORS and XMSS constructions of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) and fixed-sum one-time signatures. The [security notes](security.md) describe the assumptions and modeled signing budgets.
 
 ## 1. Structure
 

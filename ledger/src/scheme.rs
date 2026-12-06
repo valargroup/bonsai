@@ -290,7 +290,7 @@ fn find_randomizer(
     })
 }
 
-/// Experimental signer state bound to a seed and its computed public root. Only
+/// Signer state bound to a seed and its computed public root. Only
 /// [`KeySetup::finish`] makes one, so a key always has its root.
 pub struct Key {
     sk_seed: Node,

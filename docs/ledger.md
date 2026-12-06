@@ -82,8 +82,8 @@ digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
 rounds (3). The last two use their respective rounds for both the seed and final
 blocks. The Thumb-2 choice uses the same short hash as the streaming app. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
 and 20-byte input, then take the first 20 digest bytes. Digit hashing and
-BLAKE2b use RustCrypto throughout. The experimental code is for public test
-keys only and has not been audited for secret handling or side channels.
+BLAKE2b use RustCrypto throughout. The Ledger app uses public test keys only.
+The custom implementations have not been audited for secret handling or side channels.
 
 For a separate library-wide comparison, rebuild with
 `./ledger/build.sh nanosplus --features bench,blake2/size_opt`, install it
