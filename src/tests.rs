@@ -963,3 +963,14 @@ fn signer_hmac_matches_the_hmac_crate() {
         }
     }
 }
+
+#[test]
+fn mode_reports_the_mode_the_key_was_generated_in() {
+    let seeds = counting_seeds();
+    let regular = key(seeds);
+    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]);
+    assert_eq!(regular.mode(), KeyMode::Regular);
+    assert_eq!(custody.mode(), KeyMode::Custody);
+    // The same seeds give a different key in each mode, so restoring a key takes its mode too.
+    assert_ne!(regular.public_key(), custody.public_key());
+}
