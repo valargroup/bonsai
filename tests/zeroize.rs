@@ -33,8 +33,8 @@ const fn counting(start: u8) -> [u8; 20] {
 thread_local! {
     static WATCHING: Cell<bool> = const { Cell::new(false) };
 }
-/// Blocks freed while watching: all of them, those that held a secret, the signature buffers,
-/// and the signature buffers that still held a nonzero byte.
+/// Blocks freed while watching: seed-sized blocks that read as zeros, blocks that held a
+/// secret, signature buffers, and signature buffers that still held a nonzero byte.
 static FREED: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 
 struct Watch;
@@ -54,7 +54,7 @@ unsafe impl GlobalAlloc for Watch {
             let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
             let signature_buffer = block.len() == SIGNATURE_BYTES;
             let counts = [
-                true,
+                block.len() == 20 && block.iter().all(|&byte| byte == 0),
                 block
                     .windows(20)
                     .any(|window| SECRETS.iter().any(|s| s == window)),
@@ -85,18 +85,25 @@ fn watch(f: impl FnOnce()) -> [usize; 4] {
 
 #[test]
 fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
-    // The inspection finds a seed and a signature in blocks freed without a wipe.
-    assert_eq!(watch(|| drop(Box::new(SK_SEED))), [1, 1, 0, 0]);
-    assert_eq!(watch(|| drop(vec![1u8; SIGNATURE_BYTES])), [1, 0, 1, 1]);
+    // The inspection finds a seed and a signature in blocks freed without a wipe, and tells a
+    // wiped seed box apart.
+    assert_eq!(watch(|| drop(Box::new(SK_SEED))), [0, 1, 0, 0]);
+    assert_eq!(watch(|| drop(Box::new([0u8; 20]))), [1, 0, 0, 0]);
+    assert_eq!(watch(|| drop(vec![1u8; SIGNATURE_BYTES])), [0, 0, 1, 1]);
 
-    let [freed, with_secret, signature_buffers, with_signature] = watch(|| {
+    let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
         let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED);
         let message = b"use the key once";
         assert!(key.sign_checked(message).unwrap() == key.sign(message));
         drop(key);
     });
-    assert!(freed > 2, "the key's seeds and buffers are freed");
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
+    // The key keeps each seed in a heap box of its own. Without the boxes the seeds would sit
+    // where this test cannot see them, and it would pass for nothing.
+    assert_eq!(
+        wiped_seed_boxes, 2,
+        "the key's two seed boxes were freed and read as zeros"
+    );
     // Two computations in `sign_checked` and one in `sign`.
     assert_eq!(signature_buffers, 3);
     assert_eq!(
