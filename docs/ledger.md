@@ -9,7 +9,9 @@ For a reproducible application hash, use a fresh checkout or move an existing `l
 cat ledger/target/nanosplus/release/zpq-fixture.sha256
 ```
 
-See [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) for the exact builds measured. The current build uses RustCrypto BLAKE2s-256 and BLAKE2b-512. It builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
+The streaming signer always uses Thumb-2 BLAKE2s-256 rounds for the short hash F on both the Nano S Plus and Flex. This covers WOTS chain starts and steps, FORS secrets and leaves. RustCrypto still handles WOTS digit hashing and BLAKE2b-512. The [Nano S Plus measurements](measurements.md#nano-s-plus-streaming-firmware) cover the earlier RustCrypto streaming build.
+
+The app builds at optimization level 3 for the CPU Ledger's C SDK targets on these chips (`cortex-m35p`, no DSP, soft float, set in `ledger/.cargo/config.toml`). Build inputs and firmware outputs live under `ledger/target/`. The ELF is `ledger/target/nanosplus/release/zpq-fixture`.
 
 To reproduce a signature, run the emulator in one terminal:
 
@@ -47,6 +49,46 @@ A Ledger app can't read a clock while it computes. Its only time source is the 1
 The two stream rows hash 10,000 blocks including finalization. The remaining rows measure F and T for two and 53 nodes. The host independently recomputes each result, verifies every signature and checks the first ten keys and signature fingerprints against the Rust reference. The last four bytes of each 32-byte message encode its zero-based iteration in big-endian order.
 
 This benchmark retains the live top tree on the device. The fixture below streams its leaves to the host instead.
+
+### Check the full BLAKE2s state
+
+With the bench app running in Speculos, run `python3 host/check_compression.py`.
+The benchmark-only command `0x47` takes a public seed, compressed address and
+node (20, 22 and 20 bytes). It returns five 32-byte values in order, the Thumb-2
+and compact Rust states after the seed block, then the Thumb-2, compact Rust and
+RustCrypto final digests. Each state contains eight little-endian words.
+
+The host compares the seed states and checks all three digests against Python's
+`hashlib.blake2s` before F discards the last 12 bytes. Inputs include repeated
+byte patterns, every single-bit input and reproducible pseudorandom cases.
+
+### Compare short hashes on the Nano S Plus
+
+Build with `./ledger/build.sh nanosplus --features bench` and open the resulting app.
+Run the same inputs through all four implementations with
+
+```sh
+python3 host/bench_ledger.py --usb --iterations 4 --backends reference fixed compact thumb
+```
+
+The order rotates after each input. Each `PQF` row times 10,000 dependent F calls,
+checked against Python's hashlib. The setup and signing rows exclude this probe.
+Compare matching iteration numbers, since the number of counter searches depends on the input.
+Omit `--usb` to check correctness in Speculos. Emulator timings do not predict device speed.
+
+Only the bench app accepts the implementation number in P2 of HASH and KEYGEN.
+KEYGEN fixes it for that key, including signing. The choices are RustCrypto's
+digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
+rounds (3). The last two use their respective rounds for both the seed and final
+blocks. The Thumb-2 choice uses the same short hash as the streaming app. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
+and 20-byte input, then take the first 20 digest bytes. Digit hashing and
+BLAKE2b use RustCrypto throughout. The experimental code is for public test
+keys only and has not been audited for secret handling or side channels.
+
+For a separate library-wide comparison, rebuild with
+`./ledger/build.sh nanosplus --features bench,blake2/size_opt`, install it
+and run the same inputs with `--backends reference`. This changes both
+BLAKE2s and BLAKE2b. Record the build flag alongside the results.
 
 ## Protocol
 

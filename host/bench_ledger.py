@@ -48,6 +48,9 @@ HASH_ROWS = (
 )
 
 
+BACKENDS = ("reference", "fixed", "compact", "thumb")
+
+
 class Bench:
     """Times commands to the bench app, less the round trip of an empty command."""
 
@@ -139,43 +142,56 @@ def trace_line(scheme, step, iteration, times, counts, fields):
     return f"PQTRACE {scheme} {step} it={iteration + 1} total_us={us(total)} {body}"
 
 
-def regular(bench, iterations):
+def regular(bench, iterations, backends):
     """Sets up a key and signs, `iterations` times, tracing each step as the Keystone does."""
-    scheme = "bonsai regular blake2"
-    keygens, signs = [], []
+    samples = {name: ([], []) for name in backends}
     for iteration in range(iterations):
-        # KEYGEN derives the public seed and hashes its block, so its time counts as key setup.
-        _, start_ns = bench.timed(KEYGEN, data=iteration.to_bytes(4, "big"))
-        times, _, pk, counts, _ = run_phases(bench, keygen=True)
-        times["secrets"] += start_ns
-        keygens.append(sum(times.values()))
-        fields = [f"{name}_us={us(times[name])}" for name in ("secrets", "leaves", "merkle", "pruned")]
-        print(trace_line(scheme.replace(" ", "-"), "keygen", iteration, times, counts, fields),
+        for name in backends:
+            one_pair(bench, iteration, name, *samples[name])
+        backends = backends[1:] + backends[:1]
+    for name, (keygens, signs) in samples.items():
+        print(f"PQRESULT bonsai regular blake2 {name} n={iterations} "
+              f"keygen_us={us(statistics.median(keygens))} "
+              f"sign_us={us(statistics.median(signs))} verify_us=0 sig={SIGNATURE_BYTES} pk=40",
               flush=True)
 
-        bench.app.send(SIGN)
-        times, signature, _, counts, tries = run_phases(bench, keygen=False)
-        message = MESSAGE[:28] + iteration.to_bytes(4, "big")
-        if len(signature) != SIGNATURE_BYTES or not verify(pk, message, signature):
-            raise ValueError(f"{scheme} iteration {iteration + 1}: signature does not verify")
-        if iteration < len(REFERENCE) and (pk.hex(), hashlib.sha256(signature).hexdigest()) != \
-                REFERENCE[iteration]:
-            raise ValueError(f"{scheme} iteration {iteration + 1}: differs from the reference signer")
-        signs.append(sum(times.values()))
-        fields = [f"rand_us={us(times['rand'])}", f"rand_tries={tries[0]}",
-                  f"fors_us={us(times['fors'])}"]
-        for layer in range(3):
-            fields += [f"w{layer}_search_us={us(times[f'w{layer}_search'])}",
-                       f"w{layer}_tries={tries[1 + layer]}",
-                       f"w{layer}_chain_us={us(times[f'w{layer}_chain'])}"]
-            if layer < 2:
-                fields += [f"t{layer}_{name}_us={us(times[f't{layer}_{name}'])}"
-                           for name in ("leaves", "merkle", "pruned")]
-        fields.append(f"paths_us={us(times['paths'])}")
-        print(trace_line(scheme.replace(" ", "-"), "sign", iteration, times, counts, fields),
-              flush=True)
-    print(f"PQRESULT {scheme} n={iterations} keygen_us={us(statistics.median(keygens))} "
-          f"sign_us={us(statistics.median(signs))} verify_us=0 sig={SIGNATURE_BYTES} pk=40",
+
+def one_pair(bench, iteration, name, keygens, signs):
+    """Check the short hash and a full signature for this backend and matched input."""
+    scheme = f"bonsai regular blake2 {name}"
+    backend = BACKENDS.index(name)
+    output, ns = bench.timed(HASH, 2, backend)
+    if output != expected_row(2):
+        raise ValueError(f"{name}: wrong F output")
+    print(f"PQF {name} it={iteration + 1} calls=10000 total_us={us(ns)}", flush=True)
+    # KEYGEN derives the public seed and hashes its block, so its time counts as key setup.
+    _, start_ns = bench.timed(KEYGEN, p2=backend, data=iteration.to_bytes(4, "big"))
+    times, _, pk, counts, _ = run_phases(bench, keygen=True)
+    times["secrets"] += start_ns
+    keygens.append(sum(times.values()))
+    fields = [f"{name}_us={us(times[name])}" for name in ("secrets", "leaves", "merkle", "pruned")]
+    print(trace_line(scheme.replace(" ", "-"), "keygen", iteration, times, counts, fields),
+          flush=True)
+    bench.app.send(SIGN)
+    times, signature, _, counts, tries = run_phases(bench, keygen=False)
+    message = MESSAGE[:28] + iteration.to_bytes(4, "big")
+    if len(signature) != SIGNATURE_BYTES or not verify(pk, message, signature):
+        raise ValueError(f"{scheme} iteration {iteration + 1}: signature does not verify")
+    if iteration < len(REFERENCE) and (pk.hex(), hashlib.sha256(signature).hexdigest()) != \
+            REFERENCE[iteration]:
+        raise ValueError(f"{scheme} iteration {iteration + 1}: differs from the reference signer")
+    signs.append(sum(times.values()))
+    fields = [f"rand_us={us(times['rand'])}", f"rand_tries={tries[0]}",
+              f"fors_us={us(times['fors'])}"]
+    for layer in range(3):
+        fields += [f"w{layer}_search_us={us(times[f'w{layer}_search'])}",
+                   f"w{layer}_tries={tries[1 + layer]}",
+                   f"w{layer}_chain_us={us(times[f'w{layer}_chain'])}"]
+        if layer < 2:
+            fields += [f"t{layer}_{name}_us={us(times[f't{layer}_{name}'])}"
+                       for name in ("leaves", "merkle", "pruned")]
+    fields.append(f"paths_us={us(times['paths'])}")
+    print(trace_line(scheme.replace(" ", "-"), "sign", iteration, times, counts, fields),
           flush=True)
 
 
@@ -185,14 +201,18 @@ def main():
     parser.add_argument("--port", type=int, default=9999, help="localhost Speculos APDU port")
     parser.add_argument("--usb", action="store_true", help="the bench app running on a device")
     parser.add_argument("--iterations", type=int, default=10, help="key setups and signatures")
+    parser.add_argument("--backends", nargs="+", choices=BACKENDS, default=["reference"],
+                        help="rotate the listed F implementations on each matched input")
     args = parser.parse_args()
+    if args.iterations < 1 or len(set(args.backends)) != len(args.backends):
+        parser.error("choose distinct backends and a positive iteration count")
     transport = HidTransport() if args.usb else SpeculosTransport("127.0.0.1", args.port, 600)
     bench = Bench(App(transport), 50)
     print(f'PQRUN schemes=blake2 iterations={args.iterations} options="ledger, host-timed phases, '
           f'round trip {us(bench.round_trip)} us subtracted (p10 {us(bench.spread[0])}, '
           f'p90 {us(bench.spread[-1])})"', flush=True)
     summary = hash_rows(bench)
-    regular(bench, args.iterations)
+    regular(bench, args.iterations, args.backends)
     for name, cost in summary.items():
         print(f"# {name}: {cost:.2f} us per block")
 
