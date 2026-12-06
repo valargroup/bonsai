@@ -15,6 +15,13 @@ run_cmd do
       ``Zpq.Game.ByteTrace.resampleProbe, ``Zpq.Game.ByteTrace.chargesOfProbes,
       ``Zpq.Game.ByteTrace.twoHops, ``Zpq.Game.ByteTrace.keyBound, ``Zpq.Game.ByteTrace.hiddenBound]
   let selection := [``Zpq.Game.Selection.exchangeable, ``Zpq.Game.Selection.adaptive,
+      ``Zpq.Game.Selection.Coupling.ofReportMass, ``Zpq.Game.Selection.matchLayouts,
+      ``Zpq.Game.Selection.bytes_uniform, ``Zpq.Game.Selection.keyed_uniform,
+      ``Zpq.Game.Selection.Reserve.traceLaw, ``Zpq.Game.Selection.Wide.bound,
+      ``Zpq.Game.Selection.Wide.historyBad, ``Zpq.Game.Selection.Wide.strategyBound,
+      ``Zpq.Game.Selection.DigestRows.boundReply, ``Zpq.Game.Selection.Source.publicReplay,
+      ``Zpq.Game.Selection.Source.visibleHistory, ``Zpq.Game.Selection.Coupling.OracleLaw.follows,
+      ``Zpq.Game.Selection.Coupling.OracleLaw.exceptions, ``Zpq.Game.Selection.Coupling.OracleLaw.reduction,
       ``Zpq.Game.Selection.read_exact, ``Zpq.Game.Selection.read_sound,
       ``Zpq.Game.Selection.rename_search, ``Zpq.Game.Selection.rename_find,
       ``Zpq.Game.Selection.returned_prefix,

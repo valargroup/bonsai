@@ -14,7 +14,7 @@ private theorem expectDiv (c : Coins α) (f : α → ℚ) (d : ℚ) :
   | result => rfl
   | draw n k ih => simp only [expect, ih, ← Finset.sum_div, div_right_comm _ d]
 
-private theorem commute (c : Coins α) (d : Coins β) (f : α → β → ℚ) :
+theorem commute (c : Coins α) (d : Coins β) (f : α → β → ℚ) :
     expect c (fun x => expect d (f x)) = expect d (fun y => expect c (fun x => f x y)) := by
   induction c with
   | result => rfl
