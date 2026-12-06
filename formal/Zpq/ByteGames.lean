@@ -65,7 +65,8 @@ def disclosed (h : History) (pk : Bytes) (log : Transcript) (input : Bytes) : Bo
   log.any fun (m,sig) =>
     walks (honest h) input (verify (hashes (.verifier pk log)) pk m sig) false
 
-/-- Canonical chain and leaf outputs are indexed by seed and address alone.
+/-- Keep the complete canonical input in a private namespace. This avoids
+merging two different predecessors without a separate address proof.
 All other public inputs retain their ordinary memoized replies. Promotion
 takes precedence over a dummy entry and does not delete that entry. -/
 def blind : Route := fun h c =>
@@ -73,12 +74,12 @@ def blind : Route := fun h c =>
   | .sha512 => splitKeys h c
   | .sha256 =>
     if protectedF c.input then
-      let reserved := 6 :: c.input.take 86
+      let reserved := 6 :: c.input
       match c.origin with
       | .internal => reserved
       | .adversary pk log | .verifier pk log =>
         if disclosed h pk log c.input then reserved else ordinary c.input
-      | .derive => ordinary c.input
+      | .derive => reserved
     else splitKeys h c
 
 /-- An adversary's raw input always stays outside the keyed namespaces. -/
