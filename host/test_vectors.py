@@ -3,6 +3,8 @@ import hmac
 import json
 import struct
 import unittest
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 from pathlib import Path
 
 from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
@@ -43,12 +45,11 @@ def derive_secret(secret, mode, role):
     return hmac.digest(secret, message, "sha512")[:NODE_BYTES]
 
 
-def regular_public_key(secret):
-    """A regular key's public key from its secret, built as section 4 of the specification
-    describes: the 512 live top leaves, then the seven derived right siblings above them."""
-    sk_seed, sk_prf, seed = (derive_secret(secret, 0, role) for role in range(3))
+def top_leaves(sk_seed, seed, start, end):
+    """One-time public keys `start` to `end - 1` of the top tree, from SK.seed and the public
+    seed. It takes bytes, not hash functions, so that worker processes can run it."""
     hash256, hash512 = tree_hashes(seed)
-    layer, height, live = len(HEIGHTS) - 1, HEIGHTS[0], LIVE_HEIGHTS[0]
+    layer = len(HEIGHTS) - 1
 
     def leaf(index):
         ends = (chain(hash256, layer, 0, index, i,
@@ -56,16 +57,43 @@ def regular_public_key(secret):
                 for i in range(WOTS_CHAINS))
         return hash512(address(layer, 0, 1, index), b"".join(ends))
 
-    nodes = [leaf(index) for index in range(1 << live)]
-    for level in range(1, live + 1):
+    return [leaf(index) for index in range(start, end)]
+
+
+def top_subtree_root(hash512, leaves):
+    """The node of the top tree above `leaves`, which start at leaf 0."""
+    layer, nodes = len(HEIGHTS) - 1, leaves
+    for level in range(1, len(leaves).bit_length()):
         nodes = [hash512(address(layer, 0, 2, 0, level, i), nodes[2 * i] + nodes[2 * i + 1])
                  for i in range(len(nodes) // 2)]
-    node = nodes[0]
+    return nodes[0]
+
+
+def regular_public_key(secret):
+    """A regular key's public key from its secret, built as section 4 of the specification
+    describes: the 512 live top leaves, then the seven derived right siblings above them."""
+    sk_seed, sk_prf, seed = (derive_secret(secret, 0, role) for role in range(3))
+    _, hash512 = tree_hashes(seed)
+    layer, height, live = len(HEIGHTS) - 1, HEIGHTS[0], LIVE_HEIGHTS[0]
+    node = top_subtree_root(hash512, top_leaves(sk_seed, seed, 0, 1 << live))
     for level in range(live, height):
         transcript = seed + PRUNED_NODE_LABEL + address(layer, 0, 2, 0, level, 1)
         sibling = hmac.digest(sk_prf, transcript, "sha512")[:NODE_BYTES]
         node = hash512(address(layer, 0, 2, 0, level + 1, 0), node + sibling)
     return seed + node
+
+
+def custody_public_key(secret):
+    """A custody key's public key from its secret: the root of all 65,536 top leaves. One
+    process takes about 20 seconds, so the leaves are built in batches across processes."""
+    sk_seed, _, seed = (derive_secret(secret, 1, role) for role in range(3))
+    _, hash512 = tree_hashes(seed)
+    leaves, batch = 1 << HEIGHTS[0], 1 << 10
+    starts = range(0, leaves, batch)
+    with ProcessPoolExecutor() as pool:
+        batches = pool.map(top_leaves, repeat(sk_seed), repeat(seed), starts,
+                           (start + batch for start in starts))
+        return seed + top_subtree_root(hash512, [leaf for part in batches for leaf in part])
 
 
 class Vectors(unittest.TestCase):
@@ -158,6 +186,17 @@ class Vectors(unittest.TestCase):
         for secret, public_key in keys.items():
             with self.subTest(secret=secret):
                 self.assertEqual(regular_public_key(bytes.fromhex(secret)).hex(), public_key)
+
+    def test_custody_public_keys_follow_the_specification(self):
+        """Rebuilds every custody public key in the vectors from its secret alone. Its secret
+        also has regular cases, so this checks both modes of one secret."""
+        cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
+        keys = {case["secret"]: case["public_key"]
+                for case in cases if case.get("mode") == "custody"}
+        self.assertEqual(len(keys), 1)
+        for secret, public_key in keys.items():
+            with self.subTest(secret=secret):
+                self.assertEqual(custody_public_key(bytes.fromhex(secret)).hex(), public_key)
 
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
