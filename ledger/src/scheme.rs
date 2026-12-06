@@ -3,7 +3,7 @@ use crate::address::{Address, ForsTree, WotsHash};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{
     digest::{consts::U64, core_api::UpdateCore},
-    Blake2b512, Blake2bCore, Blake2s256, Digest,
+    Blake2b512, Blake2bCore, Digest,
 };
 use core::ops::Range;
 use hybrid_array::Array;
@@ -522,16 +522,9 @@ impl Key {
         address: &WotsHash,
         message: &Node,
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-        let prefix = Blake2s256::new()
-            .chain_update(WOTS_LABEL)
-            .chain_update(&self.pk_seed)
-            .chain_update(address.compressed())
-            .chain_update(message);
+        let mut digest = fast::digit_hash(&self.pk_seed.0, &address.compressed().0, &message.0);
         (0..=u32::MAX).find_map(|counter| {
-            let hash = prefix
-                .clone()
-                .chain_update(counter.to_be_bytes())
-                .finalize();
+            let hash = digest(counter);
             let digits = wots_digits(&hash);
             (hash[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
                 .then_some((counter, digits))

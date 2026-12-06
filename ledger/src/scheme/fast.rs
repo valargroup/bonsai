@@ -75,11 +75,7 @@ impl Short {
             #[cfg(feature = "bench")]
             Self::Reference(_) => unreachable!(),
         };
-        let mut node = [0; 20];
-        for (dst, word) in node.chunks_exact_mut(4).zip(state) {
-            dst.copy_from_slice(&word.to_le_bytes());
-        }
-        node
+        truncate(state)
     }
 }
 
@@ -99,17 +95,50 @@ const SIGMA: [[u8; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
+/// The first 64 bytes of the digit transcript never change during a search.
+/// Only the last four bytes of its 22-byte tail vary between attempts.
+pub(super) fn digit_hash(
+    seed: &[u8; 20],
+    address: &[u8; 22],
+    message: &[u8; 20],
+) -> impl FnMut(u32) -> [u8; 20] {
+    let mut first = [0; 64];
+    first[..20].copy_from_slice(super::WOTS_LABEL);
+    first[20..40].copy_from_slice(seed);
+    first[40..62].copy_from_slice(address);
+    first[62..].copy_from_slice(&message[..2]);
+    let state = first_block(&first, thumb_rounds);
+    let mut tail = [0; 64];
+    tail[..18].copy_from_slice(&message[2..]);
+    move |counter| {
+        tail[18..22].copy_from_slice(&counter.to_be_bytes());
+        truncate(compress(&state, &tail, 22, thumb_rounds))
+    }
+}
+
+fn truncate(state: [u32; 8]) -> [u8; 20] {
+    let mut node = [0; 20];
+    for (dst, word) in node.chunks_exact_mut(4).zip(state) {
+        dst.copy_from_slice(&word.to_le_bytes());
+    }
+    node
+}
+
 fn midstate(seed: &[u8; 20], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u32; 8] {
+    let mut block = [0; 64];
+    block[..20].copy_from_slice(seed);
+    first_block(&block, mix)
+}
+
+fn first_block(block: &[u8; 64], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u32; 8] {
     let mut h = IV;
     // Sequential mode, no key, 32-byte digest (RFC 7693 section 2.5).
     h[0] ^= 0x01010020;
-    let mut block = [0; 64];
-    block[..20].copy_from_slice(seed);
-    compress(&h, &block, 0, mix)
+    compress(&h, block, 0, mix)
 }
 
-// The first block is a complete non-final seed block. The last block contains
-// 42 bytes for F or 62 for H. The counter excludes the zero fill.
+// The first block is a complete non-final block. The last block contains
+// 22 bytes for digits, 42 for F or 62 for H. The counter excludes the zero fill.
 fn compress(
     h: &[u32; 8],
     block: &[u8; 64],
