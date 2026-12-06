@@ -397,7 +397,7 @@ fn mode_of(case: &Case) -> KeyMode {
 /// from zero with the key's SK.prf.
 fn randomizer_counter(case: &Case) -> u32 {
     let [first, second, _] = case.seeds.expect("an honest case");
-    let (_, sk_prf) = derive_secrets(first, second, mode_of(case));
+    let (_, sk_prf) = derive_secrets(&first, &second, mode_of(case));
     (0..1 << 20)
         .find(|&counter| {
             randomizer_for(&sk_prf, &case.public_key, &case.message, counter) == case.signature[..N]
@@ -421,7 +421,7 @@ fn custody_case() -> Case {
         })
         .unwrap();
     assert!(verify(&public_key, &message, &signature));
-    let serial = SigningKey::build(KeyMode::Custody, seeds[0], seeds[1], seeds[2], 1);
+    let serial = SigningKey::build(KeyMode::Custody, &seeds[0], &seeds[1], seeds[2], 1);
     assert_eq!(serial.public_key(), public_key);
     assert_eq!(serial.sign(&message), signature);
     Case {
@@ -473,13 +473,19 @@ fn json(cases: &[Case]) -> String {
                     format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
                 ));
             }
-            let (derived_sk_seed, derived_sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+            let (derived_sk_seed, derived_sk_prf) = derive_secrets(&sk_seed, &sk_prf, mode);
             fields.extend([
                 ("sk_seed", format!("\"{}\"", hex(&sk_seed))),
                 ("sk_prf", format!("\"{}\"", hex(&sk_prf))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
-                ("derived_sk_seed", format!("\"{}\"", hex(&derived_sk_seed))),
-                ("derived_sk_prf", format!("\"{}\"", hex(&derived_sk_prf))),
+                (
+                    "derived_sk_seed",
+                    format!("\"{}\"", hex(&derived_sk_seed[..])),
+                ),
+                (
+                    "derived_sk_prf",
+                    format!("\"{}\"", hex(&derived_sk_prf[..])),
+                ),
                 ("randomizer_counter", randomizer_counter(case).to_string()),
                 ("fors_leaves", format!("{:?}", trace.fors_leaves)),
                 ("hypertree_index", trace.hypertree_index.to_string()),
@@ -795,8 +801,8 @@ fn key_derivation_binds_the_published_parameter_block() {
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let derived = derive_secrets(first, second, mode);
-        for (role, secret) in [(0, derived.0), (1, derived.1)] {
+        let derived = derive_secrets(&first, &second, mode);
+        for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The HMAC key and message exactly as the specification lays them out.
             let key = [first, second].concat();
             let mut message = b"ZPQ-SHA2-160/key/v1".to_vec();
@@ -828,18 +834,18 @@ fn changing_either_secret_input_changes_every_one_time_key() {
     assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);
 
     // Same first input and public seed, another second input.
-    let (sk_seed, _) = derive_secrets(first, second, KeyMode::Regular);
-    let (other_sk_seed, _) = derive_secrets(first, other, KeyMode::Regular);
-    assert_ne!(sk_seed, other_sk_seed);
+    let (sk_seed, _) = derive_secrets(&first, &second, KeyMode::Regular);
+    let (other_sk_seed, _) = derive_secrets(&first, &other, KeyMode::Regular);
+    assert_ne!(*sk_seed, *other_sk_seed);
     let new_second = regular(first, other);
     assert!(new_second.top_levels()[0]
         .iter()
         .all(|leaf| !base_leaves.contains(leaf)));
 
     // Same second input and public seed, another first input.
-    let (_, sk_prf) = derive_secrets(first, second, KeyMode::Regular);
-    let (_, other_sk_prf) = derive_secrets(other, second, KeyMode::Regular);
-    assert_ne!(sk_prf, other_sk_prf);
+    let (_, sk_prf) = derive_secrets(&first, &second, KeyMode::Regular);
+    let (_, other_sk_prf) = derive_secrets(&other, &second, KeyMode::Regular);
+    assert_ne!(*sk_prf, *other_sk_prf);
     let new_first = regular(other, second);
     for height in LIVE_HEIGHTS[HEIGHTS.len() - 1]..HEIGHTS[HEIGHTS.len() - 1] {
         assert_ne!(
@@ -864,7 +870,7 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
     honest.push(custody_case());
     for case in honest {
         let [first, second, _] = case.seeds.unwrap();
-        let (_, sk_prf) = derive_secrets(first, second, mode_of(&case));
+        let (_, sk_prf) = derive_secrets(&first, &second, mode_of(&case));
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {

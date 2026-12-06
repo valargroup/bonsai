@@ -16,7 +16,7 @@ use crate::params::{
 use crate::trace::KeygenTrace;
 use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, verify, wots};
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::{fmt, ops::RangeInclusive};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -40,23 +40,29 @@ pub enum KeyMode {
 /// first input followed by the second, so changing either input changes both secrets. The HMAC
 /// message is the key label, the mode and role bytes, then the SHA-512 hash of the parameter
 /// block, so a change to any parameter or label also gives unrelated secrets.
-pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
-    let mut key = [0; 2 * N];
-    key[..N].copy_from_slice(&first);
-    key[N..].copy_from_slice(&second);
-    first.zeroize();
-    second.zeroize();
+///
+/// The concatenated key, the HMAC states and tags, and both returned secrets are wiped when they
+/// go out of scope.
+pub(crate) fn derive_secrets(
+    first: &Node,
+    second: &Node,
+    mode: KeyMode,
+) -> (Zeroizing<Node>, Zeroizing<Node>) {
+    let mut key = Zeroizing::new([0; 2 * N]);
+    key[..N].copy_from_slice(first);
+    key[N..].copy_from_slice(second);
     let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
-    let derive = |role: u8| -> Node {
-        let mut mac = SignerHmac::new(&key);
+    let derive = |role: u8| {
+        let mut mac = SignerHmac::new(&key[..]);
         mac.update(KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
-        mac.finalize()[..N].try_into().unwrap()
+        let tag = Zeroizing::new(mac.finalize());
+        let mut secret = Zeroizing::new([0; N]);
+        secret.copy_from_slice(&tag[..N]);
+        secret
     };
-    let secrets = (derive(0), derive(1));
-    key.zeroize();
-    secrets
+    (derive(0), derive(1))
 }
 
 /// Why [`SigningKey::sign_checked`] released no signature, or why
@@ -95,10 +101,13 @@ impl fmt::Display for SignError {
 impl core::error::Error for SignError {}
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
+///
+/// The key wipes both secret seeds on drop. Each sits in a heap allocation of its own, so moving
+/// the key copies a pointer and leaves no copy of a seed behind.
 pub struct SigningKey {
     mode: KeyMode,
-    sk_seed: Node,
-    sk_prf: Node,
+    sk_seed: Box<Node>,
+    sk_prf: Box<Node>,
     public_key: [u8; PUBLIC_KEY_BYTES],
     hashes: Hashes<Signer>,
     top: Levels,
@@ -113,13 +122,20 @@ impl SigningKey {
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
+    ///
+    /// The function wipes its own copies of `sk_seed` and `sk_prf` and every value it derives
+    /// from them, except the secret seeds the key keeps and wipes on drop. The arrays are `Copy`:
+    /// the caller wipes the ones it holds.
     #[must_use]
-    pub fn from_seeds(mode: KeyMode, sk_seed: Node, sk_prf: Node, pk_seed: Node) -> Self {
+    pub fn from_seeds(mode: KeyMode, mut sk_seed: Node, mut sk_prf: Node, pk_seed: Node) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        Self::build(mode, sk_seed, sk_prf, pk_seed, workers)
+        let key = Self::build(mode, &sk_seed, &sk_prf, pk_seed, workers);
+        sk_seed.zeroize();
+        sk_prf.zeroize();
+        key
     }
 
     /// [`Self::from_seeds`], building the key twice. Returns the key only if both builds agree
@@ -161,8 +177,8 @@ impl SigningKey {
     #[must_use]
     pub fn from_seeds_traced(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        mut sk_seed: Node,
+        mut sk_prf: Node,
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
@@ -171,25 +187,33 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
+        let secrets = derive_secrets(&sk_seed, &sk_prf, mode);
+        sk_seed.zeroize();
+        sk_prf.zeroize();
         let secrets_ns = stopwatch.lap();
-        let (key, top) =
-            Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
+        let (key, top) = Self::build_derived(
+            mode,
+            &secrets.0,
+            &secrets.1,
+            pk_seed,
+            workers,
+            &mut stopwatch,
+        );
         (key, KeygenTrace { secrets_ns, top })
     }
 
     pub(crate) fn build(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        sk_seed: &Node,
+        sk_prf: &Node,
         pk_seed: Node,
         workers: usize,
     ) -> Self {
         let (sk_seed, sk_prf) = derive_secrets(sk_seed, sk_prf, mode);
         Self::build_derived(
             mode,
-            sk_seed,
-            sk_prf,
+            &sk_seed,
+            &sk_prf,
             pk_seed,
             workers,
             &mut Stopwatch::off(),
@@ -197,19 +221,20 @@ impl SigningKey {
         .0
     }
 
-    /// Builds the key from the derived secret seeds, timing the top tree with `stopwatch`.
+    /// Builds the key from the derived secret seeds, timing the top tree with `stopwatch`. The
+    /// key keeps its own copies of the seeds.
     fn build_derived(
         mode: KeyMode,
-        sk_seed: Node,
-        sk_prf: Node,
+        sk_seed: &Node,
+        sk_prf: &Node,
         pk_seed: Node,
         workers: usize,
         stopwatch: &mut Stopwatch,
     ) -> (Self, TreeTrace) {
         let mut key = Self {
             mode,
-            sk_seed,
-            sk_prf,
+            sk_seed: boxed(sk_seed),
+            sk_prf: boxed(sk_prf),
             public_key: [0; PUBLIC_KEY_BYTES],
             hashes: Hashes::<Signer>::new(&pk_seed),
             top: Vec::new(),
@@ -320,8 +345,8 @@ impl SigningKey {
     fn material_digest(&self) -> [u8; 32] {
         <Signer as Backend>::Short::new().hash(&[
             &[self.mode as u8],
-            &self.sk_seed,
-            &self.sk_prf,
+            &self.sk_seed[..],
+            &self.sk_prf[..],
             &self.hashes.pk_seed,
             &self.public_key,
         ])
@@ -434,7 +459,7 @@ impl SigningKey {
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> Result<(Node, MessageDigest, u32), SignError> {
-        let mut mac = SignerHmac::new(&self.sk_prf);
+        let mut mac = SignerHmac::new(&self.sk_prf[..]);
         mac.update(&self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
@@ -593,7 +618,7 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = SignerHmac::new(&self.sk_prf);
+            let mut mac = SignerHmac::new(&self.sk_prf[..]);
             mac.update(&self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
@@ -654,6 +679,13 @@ fn counters(exhausted: SignError) -> RangeInclusive<u32> {
     }
     let _ = exhausted;
     0..=u32::MAX
+}
+
+/// A heap copy of a secret seed, written in place so that no stack temporary holds it.
+fn boxed(secret: &Node) -> Box<Node> {
+    let mut boxed = Box::new([0; N]);
+    boxed.copy_from_slice(secret);
+    boxed
 }
 
 impl Drop for SigningKey {
