@@ -32,7 +32,7 @@ def parameter_block():
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
-                       for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL)))
+                       for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
 
 
 def derive_secret(first, second, mode, role):
@@ -93,7 +93,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 167)
+        self.assertEqual(len(block), 182)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])

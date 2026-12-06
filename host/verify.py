@@ -91,7 +91,7 @@ def verify(public_key, message, signature):
             at += NODE_BYTES
             pair = (sibling + value) if absolute & 1 else (value + sibling)
             absolute >>= 1
-            value = hash512(address(0, fors_tree, 3, fors_leaf, height, absolute), pair)
+            value = hash256(address(0, fors_tree, 3, fors_leaf, height, absolute), pair)
         roots.append(value)
     value = hash512(address(0, fors_tree, 4, fors_leaf), b"".join(roots))
 
@@ -115,6 +115,6 @@ def verify(public_key, message, signature):
             at += NODE_BYTES
             pair = (sibling + value) if leaf & 1 else (value + sibling)
             leaf >>= 1
-            value = hash512(address(layer, tree, 2, 0, height, leaf), pair)
+            value = hash256(address(layer, tree, 2, 0, height, leaf), pair)
         index = tree
     return value == root and at == len(signature)

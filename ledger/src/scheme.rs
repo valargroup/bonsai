@@ -77,8 +77,14 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The labels in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];
+/// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
+const PARAMETER_LABELS: [&[u8]; 5] = [
+    MESSAGE_LABEL,
+    DIGEST_LABEL,
+    WOTS_LABEL,
+    PRUNED_NODE_LABEL,
+    b"BLAKE2s-256",
+];
 const PARAMETER_BLOCK_BYTES: usize = {
     let mut bytes = 4 * (5 + 2 * HEIGHTS.len() + 5);
     let mut label = 0;
@@ -149,7 +155,8 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1";
+    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
+    \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {
     bytes: [u8; PARAMETER_BLOCK_BYTES],
@@ -214,6 +221,13 @@ impl TreeHash {
     fn f(&self, address: &impl Address, value: &Node) -> Node {
         Array(self.short.hash(&address.compressed().0, &value.0))
     }
+    fn h(&self, address: &impl Address, left: &Node, right: &Node) -> Node {
+        Array(
+            self.short
+                .hash(&address.compressed().0, [left.0, right.0].as_flattened()),
+        )
+    }
+
     fn t(&self, address: &impl Address, nodes: &[u8]) -> Node {
         let digest = Blake2b512::from_core(self.long.clone())
             .chain_update(address.compressed())
@@ -549,7 +563,7 @@ impl Key {
         let mut parent = address.tree_adrs();
         parent.tree_height.set(height);
         parent.tree_index.set(index);
-        self.hash.t(&parent, [left.0, right.0].as_flattened())
+        self.hash.h(&parent, left, right)
     }
 
     fn join(
@@ -675,7 +689,7 @@ impl Stream {
                 index >>= 1;
                 parents.tree_height.set(z as u32);
                 parents.tree_index.set((first >> z) + index);
-                node = hash.t(&parents, [stack[depth].0, node.0].as_flattened());
+                node = hash.h(&parents, &stack[depth], &node);
             }
             stack[depth] = node;
             depth += 1;
