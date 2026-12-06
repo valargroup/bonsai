@@ -4,7 +4,7 @@
 //! test fails if they differ.
 use crate::backend::Signer;
 use crate::hash::{
-    fold_path, inner_hash, message_digest, message_hash, Hashes, Kind, Position, Reader,
+    fold_path, inner_hash, message_digest, message_hash, Address, Hashes, Kind, Position, Reader,
 };
 use crate::params::{
     DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
@@ -952,7 +952,10 @@ fn direct_digit_search_matches_the_reference_digits() {
     }
 }
 
-/// The F that derives secrets and wipes its buffers gives F's output.
+/// The F that derives secrets and wipes its buffers gives F's output, at boundary addresses and
+/// on 2,000 random public seeds, addresses and values. On the random inputs both also equal
+/// F's definition: SHA-256 of the public seed padded to one block, the address and the value,
+/// cut to `N` bytes.
 #[test]
 fn wiping_f_matches_f() {
     let hashes = Hashes::<Signer>::new(&[0x3c; N]);
@@ -964,6 +967,21 @@ fn wiping_f_matches_f() {
             hashes.f(address, &value),
             "{index}"
         );
+    }
+    for case in 0..2000u32 {
+        let random: Vec<u8> = (0..2u8)
+            .flat_map(|half| Sha256::digest([&case.to_be_bytes()[..], &[half]].concat()))
+            .collect();
+        let pk_seed: [u8; N] = random[..N].try_into().unwrap();
+        let address: Address = random[N..N + 22].try_into().unwrap();
+        let value: [u8; N] = random[N + 22..2 * N + 22].try_into().unwrap();
+        let hashes = Hashes::<Signer>::new(&pk_seed);
+        let mut padded = [0; 64];
+        padded[..N].copy_from_slice(&pk_seed);
+        let defined = Sha256::digest([&padded[..], &address, &value].concat());
+        let wiped = hashes.f_secret(address, &value);
+        assert_eq!(wiped, hashes.f(address, &value), "case {case}");
+        assert_eq!(wiped[..], defined[..N], "case {case}");
     }
 }
 
