@@ -21,19 +21,90 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup toolchain install stable --profile minimal --component rustfmt
           rustup toolchain install 1.87 --profile minimal
           rustup default stable
       - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - name: The verifier builds without the signer or an allocator
-        run: cargo clippy --locked --no-default-features --lib -- -D warnings
-      - run: cargo test --locked
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
         working-directory: host
         run: python3 -m unittest test_vectors test_transport test_fors_keys
+
+  # Every feature set a consumer can ship, linted and tested on its own. Cargo unifies features
+  # across a dependency graph, so a set that works only beside another one fails here.
+  features:
+    name: Features (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            flags: ""
+          # zakura-core/common ships this set: the portable verifier and the signer.
+          - name: portable signer
+            flags: --no-default-features --features sign
+          # The verifier alone needs no allocator.
+          - name: portable verifier
+            flags: --no-default-features
+          - name: ring verifier
+            flags: --no-default-features --features ring-verifier
+          - name: signer with trace
+            flags: --no-default-features --features sign,trace
+          - name: verifier with trace
+            flags: --no-default-features --features trace
+          # sha2's software SHA-256 and SHA-512, which a host without SHA instructions runs.
+          - name: software SHA-2
+            flags: --no-default-features --features sign,sha2/force-soft
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - run: cargo clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
+      - run: cargo test --locked ${{ matrix.flags }}
+
+  # Hardware wallets run the signer on 32-bit ARM, where it takes code paths no host build
+  # compiles: the compact SHA-512 loop and the Cortex-M4 assembly.
+  arm:
+    name: 32-bit ARM builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add thumbv7em-none-eabihf thumbv7m-none-eabi
+      - name: Cortex-M4 signer with the SHA-512 assembly
+        run: |
+          flags="--locked --lib --target thumbv7em-none-eabihf --no-default-features --features sign,sha512-m4-asm"
+          cargo clippy $flags -- -D warnings
+          cargo build $flags
+      - name: Cortex-M4 signer with the compact SHA-512 loop
+        run: |
+          flags="--locked --lib --target thumbv7em-none-eabihf --no-default-features --features sign"
+          cargo clippy $flags -- -D warnings
+          cargo build $flags
+      - name: Cortex-M3 signer and verifier
+        run: |
+          for features in "--features sign" ""; do
+            flags="--locked --lib --target thumbv7m-none-eabi --no-default-features $features"
+            cargo clippy $flags -- -D warnings
+            cargo build $flags
+          done
+      - name: The SHA-512 assembly refuses a Cortex-M3 target
+        run: |
+          if cargo build --locked --lib --target thumbv7m-none-eabi --no-default-features \
+              --features sign,sha512-m4-asm 2> m3.log; then
+            echo "::error::thumbv7m-none-eabi built with sha512-m4-asm"
+            exit 1
+          fi
+          grep -F "sha512-m4-asm runs only on Cortex-M4 and M7" m3.log
 
   firmware:
     name: Firmware matches the reference signer
