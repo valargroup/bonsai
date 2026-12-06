@@ -23,11 +23,13 @@ As a library, `zpq_blake2_160::verify(public_key, message, signature) -> bool` t
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
 
-let (sk_seed, sk_prf, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
-let key = SigningKey::from_seeds(KeyMode::Regular, sk_seed, sk_prf, pk_seed);
+let (first_secret, second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
+let key = SigningKey::from_seeds(KeyMode::Regular, first_secret, second_secret, pk_seed);
 let signature = key.sign(b"message");
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 ```
+
+`from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
 The signer and verifier use the RustCrypto BLAKE2 implementation. Disable default features to build just the verifier. Seed derivation, randomizers and pruned siblings use native keyed BLAKE2b-512 truncated to 20 bytes. The labels remain at v1. Switching from HMAC to native keyed mode changes restored keys and deterministic signatures. The verification algorithm is unchanged from the HMAC draft, so its signatures still verify under their original public keys. Earlier SHA-2 keys and signatures are incompatible even though the byte lengths are unchanged.
 
