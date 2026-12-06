@@ -33,9 +33,11 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
 
-## Experimental revision
+## Key and signature compatibility
 
-This experiment changes the message label used with BLAKE2s parents. The first digest stage uses the 12-byte label `ZPQ-B2S/I/v1`. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
+The first digest stage and randomizer use the 12-byte label `ZPQ-B2S/I/v1`. Key derivation includes this label.
+
+The same wallet inputs now produce different signing secrets and public roots. Public keys and signatures keep their original sizes and carry no revision field. Restore existing keys with the original inputs and implementation. Verify existing signatures with the implementation that created them.
 
 For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
 
