@@ -38,14 +38,16 @@ pub(crate) fn compress512(state: &mut [u64; 8], block: &[u8; 128]) {
     // SAFETY: `bytes` and `input` are valid, 8-byte aligned and exactly one state and one block
     // long, and `crate::sha512::K` holds the 80 round constants the routine reads. The routine
     // saves and restores r4-r11 and lr and uses no FPU registers.
-    unsafe {
+    let unprocessed = unsafe {
         crypto_hashblocks_sha512_m4nofpu_inner(
             bytes.0.as_mut_ptr(),
             input.0.as_ptr(),
             128,
             crate::sha512::K.as_ptr(),
-        );
-    }
+        )
+    };
+    // The routine returns how many input bytes it left over: none, for one whole block.
+    debug_assert_eq!(unprocessed, 0);
     for (word, chunk) in state.iter_mut().zip(bytes.0.chunks_exact(8)) {
         *word = u64::from_be_bytes(chunk.try_into().expect("eight bytes"));
     }
