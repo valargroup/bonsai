@@ -13,9 +13,12 @@ lean_lib Zpq
 /-- Native BLAKE2 calls keep full custody key generation practical in the vector test. -/
 target vectorHash pkg : FilePath := do
   let src ← inputTextFile (pkg.dir / "vector_hash.c")
-  buildO (pkg.buildDir / "vector_hash.o") src #["-I", (← getLeanIncludeDir).toString] #["-O2"]
+  let includes := #["-I", (← getLeanIncludeDir).toString]
+  let openssl := match get_config? cryptoInclude with
+    | some dir => #["-I", dir]
+    | none => #[]
+  buildO (pkg.buildDir / "vector_hash.o") src includes (#["-O2"] ++ openssl)
 
 @[default_target] lean_exe vectors where
   root := `Vectors
   moreLinkObjs := #[vectorHash]
-  moreLinkArgs := #["-lcrypto"]
