@@ -21,7 +21,7 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Counter per layer | 4 bytes, big-endian |
 | Message label | ASCII `ZPQ-B2SB-160/FORS/v1` |
 | Digest label | ASCII `ZPQ-B2SB-160/DGST/v1` |
-| Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
+| Digit address type | 7 |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
 | Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
@@ -37,7 +37,7 @@ The padded public seed is a full nonfinal input block. An implementation may cac
 
 `||` concatenates bytes. `first20` keeps the first 20 bytes. `be32(x)` is x as four big-endian bytes. S is the public seed, the first half of the public key.
 
-An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with the same type numbers.
+An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with its original types 0–6 and a Bonsai-specific type 7.
 
 | Type | Used for | (a, b, c) |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number
 | 4 | FORS roots to FORS public key | (hypertree leaf, 0, 0) |
 | 5 | One-time signature secret | (leaf, chain, 0) |
 | 6 | FORS secret | (hypertree leaf, 0, index) |
+| 7 | One-time signature digits | (leaf, 0, 0) |
 
 FORS node indices count across all eighteen trees: the node at height j and position i of tree t has index t·2^(10−j) + i.
 
@@ -55,7 +56,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **H**(A, L, R) = first20(BLAKE2s-256(S || 44 zero bytes || A || L || R)). Each FORS or XMSS parent takes its 20-byte left child first, then its 20-byte right child. A node with an even index is a left child.
 - **T**(A, X) = first20(BLAKE2b-512(S || 108 zero bytes || A || X)), for X of 18 FORS roots or 53 chain ends.
 - **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
-- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
+- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(S || 44 zero bytes || A || V || c)), where A has type 7 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. After the shared seed block the address, node and big-endian counter occupy 46 bytes.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
 **Separate inputs for separate roles.** Input lengths below count message bytes only. |M| is the message length.
@@ -63,19 +64,19 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | Call | Hash | Input, in order | Bytes |
 | --- | --- | --- | ---: |
 | F: chain step, FORS leaf, one-time and FORS secret | BLAKE2s-256 | S, 44 zero bytes, A, one node | 106 |
-| Digit hash G | BLAKE2s-256 | digit label, S, A, signed node, counter | 86 |
+| Digit hash G | BLAKE2s-256 | S, 44 zero bytes, A, signed node, counter | 110 |
 | H: FORS and XMSS parents | BLAKE2s-256 | S, 44 zero bytes, A, left and right children | 126 |
 | T: FORS roots, one-time public key | BLAKE2b-512 | S, 108 zero bytes, A, 18 or 53 nodes | 510 or 1,210 |
 | First digest stage I | BLAKE2b-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | BLAKE2b-512 | digest label, R, S, I, four zero bytes | 128 |
-| Parameter hash | BLAKE2b-512 | P | 182 |
+| Parameter hash | BLAKE2b-512 | P | 162 |
 | Secret seeds (section 4) | BLAKE2b-512 keyed by both secret inputs (40 bytes) | key label, mode, role, BLAKE2b-512(P) | 85 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
 The following distinctions separate the roles.
 
-- The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
+- The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. Type 7 separates G from every chain step, including the first step of chain zero.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
 - BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
 - Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
@@ -88,7 +89,7 @@ Across keys, equality requires the tree key's seed to equal the message label. T
 
 Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 and custody as byte 1. The first two inputs are secret, and the third is the public seed S.
 
-**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same three inputs in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
+**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, G, H and T, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same three inputs in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
 
 The same uniqueness requirement applies across scheme revisions. The parameter block separates the two signing secrets across revisions, but S is used directly. When creating a new key alongside a 0.3.0 key, choose a fresh random S or use a distinct wallet derivation path that includes the revision, mode and key index. The shared v1 labels alone cannot distinguish these keys.
 
@@ -98,7 +99,7 @@ first20(BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
-P is 182 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 162 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -118,15 +119,15 @@ P is 182 bytes. Encode each integer as be32 and each label and the parent hash n
 | 52 | 4 | Required digit sum | 232 |
 | 56 | 4 | Leading digit-hash bits required to be zero | 1 |
 | 60 | 4 | Counter bytes | 4 |
-| 64 | 24 | Message label, length 20 | `ZPQ-B2SB-160/FORS/v1` |
-| 88 | 24 | Digest label, length 20 | `ZPQ-B2SB-160/DGST/v1` |
-| 112 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
-| 136 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
-| 167 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
+| 64 | 4 | Digit hash address type | 7 |
+| 68 | 24 | Message label, length 20 | `ZPQ-B2SB-160/FORS/v1` |
+| 92 | 24 | Digest label, length 20 | `ZPQ-B2SB-160/DGST/v1` |
+| 116 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
+| 147 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf`.
+BLAKE2b-512(P) is `c34be125d0fbf7c61b55a21c40c543c80fb45da1e11a6aa305a264da0e60feee03894bba67a0d4acb5d3c5e5a9020442474b9fcb79b90c3ed67be03de63e6128`.
 
-P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. All five scheme labels remain at v1. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
+P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. P binds the digit address type and the parent hash name. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.

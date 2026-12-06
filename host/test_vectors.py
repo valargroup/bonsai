@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
-                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
-                    message_digest, message_hash, verify, wots_digits)
+                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_DIGIT_TYPE, NODE_BYTES, address,
+                    message_digest, message_hash, tree_hashes, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -30,9 +30,9 @@ def parameter_block():
     return (b"".join(map(integer, (NODE_BYTES, FORS_TREES, FORS_HEIGHT, GRIND_BITS, len(HEIGHTS))))
             + layers
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
-                                     WOTS_COUNTER_BYTES)))
+                                     WOTS_COUNTER_BYTES, WOTS_DIGIT_TYPE)))
             + b"".join(integer(len(label)) + label
-                       for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
+                       for label in (MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
 
 
 def derive_secret(first, second, mode, role):
@@ -73,6 +73,7 @@ class Vectors(unittest.TestCase):
         self.assertGreaterEqual(len(honest), 5)
         for case in honest:
             pk_seed = bytes.fromhex(case["pk_seed"])
+            hash256, _ = tree_hashes(pk_seed)
             signed = [case["fors_public_key"], *case["layer_roots"][:-1]]
             index = case["hypertree_index"]
             for layer, height in enumerate(reversed(HEIGHTS)):
@@ -81,7 +82,7 @@ class Vectors(unittest.TestCase):
                 node = bytes.fromhex(signed[layer])
 
                 def qualifies(counter):
-                    digits = wots_digits(pk_seed, layer, tree, leaf, node, counter.to_bytes(4, "big"))
+                    digits = wots_digits(hash256, layer, tree, leaf, node, counter.to_bytes(4, "big"))
                     return digits is not None and sum(digits) == WOTS_DIGIT_SUM
 
                 counter = case["one_time_counters"][layer]
@@ -93,7 +94,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 182)
+        self.assertEqual(len(block), 162)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])

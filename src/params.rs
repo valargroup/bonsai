@@ -66,8 +66,8 @@ pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 /// Label of the second stage of the message digest. A label of its own keeps the two stages
 /// apart whatever the message length.
 pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
-/// Label hashed when deriving one-time-signature digits.
-pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
+/// Distinguish digit searches from every other use of the prepared seed.
+pub(crate) const WOTS_DIGIT_TYPE: u8 = 7;
 /// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
 pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
@@ -77,15 +77,14 @@ pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
 /// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
+const PARAMETER_LABELS: [&[u8]; 4] = [
     MESSAGE_LABEL,
     DIGEST_LABEL,
-    WOTS_LABEL,
     PRUNED_NODE_LABEL,
     b"BLAKE2s-256",
 ];
-/// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
-const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5;
+/// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then six.
+const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 6;
 /// Bytes of [`PARAMETER_BLOCK`].
 pub(crate) const PARAMETER_BLOCK_BYTES: usize = {
     let mut bytes = 4 * PARAMETER_INTEGERS;
@@ -126,6 +125,7 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(WOTS_DIGIT_SUM as usize);
     block.integer(WOTS_LEADING_ZERO_BITS);
     block.integer(WOTS_COUNTER_BYTES);
+    block.integer(WOTS_DIGIT_TYPE as usize);
     let mut label = 0;
     while label < PARAMETER_LABELS.len() {
         block.label(PARAMETER_LABELS[label]);
@@ -163,9 +163,9 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
+    \x00\x00\x00\x07\
     \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 

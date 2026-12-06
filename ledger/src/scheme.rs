@@ -1,5 +1,5 @@
 //! ZPQ-B2SB-160 streaming signature generation for the public Ledger fixture.
-use crate::address::{Address, ForsTree, WotsHash};
+use crate::address::{Address, ForsTree, WotsDigits, WotsHash};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{
     digest::{consts::U64, core_api::UpdateCore},
@@ -43,7 +43,6 @@ const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
-const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
@@ -78,15 +77,14 @@ const _: () = {
 };
 
 /// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
+const PARAMETER_LABELS: [&[u8]; 4] = [
     MESSAGE_LABEL,
     DIGEST_LABEL,
-    WOTS_LABEL,
     PRUNED_NODE_LABEL,
     b"BLAKE2s-256",
 ];
 const PARAMETER_BLOCK_BYTES: usize = {
-    let mut bytes = 4 * (5 + 2 * HEIGHTS.len() + 5);
+    let mut bytes = 4 * (5 + 2 * HEIGHTS.len() + 6);
     let mut label = 0;
     while label < PARAMETER_LABELS.len() {
         bytes += 4 + PARAMETER_LABELS[label].len();
@@ -119,6 +117,7 @@ const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(WOTS_DIGIT_SUM);
     block.integer(WOTS_LEADING_ZERO_BITS);
     block.integer(WOTS_COUNTER_BYTES as u32);
+    block.integer(WotsDigits::TYPE_CONST);
     let mut label = 0;
     while label < PARAMETER_LABELS.len() {
         block.label(PARAMETER_LABELS[label]);
@@ -152,9 +151,9 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
+    \x00\x00\x00\x07\
     \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 
@@ -523,9 +522,9 @@ impl Key {
         message: &Node,
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
         let prefix = Blake2s256::new()
-            .chain_update(WOTS_LABEL)
             .chain_update(&self.pk_seed)
-            .chain_update(address.compressed())
+            .chain_update([0; 64 - N])
+            .chain_update(address.digits_adrs().compressed())
             .chain_update(message);
         (0..=u32::MAX).find_map(|counter| {
             let hash = prefix

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- One-time signature digits use address type 7 and a padded public seed. Reusing the prepared seed saves three BLAKE2s compressions per verification. This changes derived keys and signatures. Restore earlier keys and verify earlier signatures with their original implementation.
+
 ## 0.4.0 (2026-12-06)
 
 ### Breaking changes

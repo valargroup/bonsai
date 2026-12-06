@@ -733,13 +733,16 @@ fn digits_skip_exactly_the_leading_bit() {
     let seed = [7; N];
     let hashes = Hashes::new(&seed);
     let key = Position::new(1, 12345);
+    let address = key.address(crate::hash::Kind::WotsDigits, [key.leaf, 0, 0]);
+    assert_eq!(address[9], 7);
+    assert_eq!(address[14..], [0; 8]);
     for counter in 0..64u32 {
         let c = counter.to_be_bytes();
         let (clear, digits) = wots::digits(&hashes, key, &[9; N], &c);
         let digest = Blake2s256::new()
-            .chain_update(crate::params::WOTS_LABEL)
             .chain_update(seed)
-            .chain_update(key.address(crate::hash::Kind::WotsChain, [key.leaf, 0, 0]))
+            .chain_update([0; 44])
+            .chain_update(address)
             .chain_update([9; N])
             .chain_update(c)
             .finalize();
@@ -756,7 +759,7 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf"
+        "c34be125d0fbf7c61b55a21c40c543c80fb45da1e11a6aa305a264da0e60feee03894bba67a0d4acb5d3c5e5a9020442474b9fcb79b90c3ed67be03de63e6128"
     );
     let (first, second) = ([9; N], [10; N]);
     let mut secrets = Vec::new();
@@ -903,7 +906,7 @@ fn direct_digit_search_matches_the_reference_digits() {
     for (layer, index, fill) in [(0, 3, 0x11), (1, 200, 0x7e), (2, 65_535, 0xc4)] {
         let key = Position::new(layer, index);
         let message = core::array::from_fn(|i| fill ^ (i as u8).wrapping_mul(13));
-        let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message);
+        let search = wots::DigitSearch::new(&hashes, key, &message);
         for counter in 0..3_000u32 {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
@@ -954,7 +957,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets([0xa7; N], [0; N], KeyMode::Regular);
-    assert_eq!(hex(&seed), "4ea9596e1d573a00e7004ef2706460adcf70447c");
+    assert_eq!(hex(&seed), "a25dbd51c0292f0ad406876e4c2f824cd3192f9e");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],
