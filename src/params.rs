@@ -74,7 +74,7 @@ pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
 /// address layout or how digits are read.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
+pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v2";
 
 /// The labels in [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];

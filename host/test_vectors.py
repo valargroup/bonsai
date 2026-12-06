@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 import json
 import struct
 import unittest
@@ -17,7 +16,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v2"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -39,7 +38,7 @@ def parameter_block():
 def derive_secret(first, second, mode, role):
     """SK.seed (role 0) or SK.prf (role 1) from both secret inputs. Regular mode is 0, custody 1."""
     message = KEY_LABEL + bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
-    return hmac.digest(first + second, message, hashlib.blake2b)[:NODE_BYTES]
+    return hashlib.blake2b(message, key=first + second, digest_size=64).digest()[:NODE_BYTES]
 
 
 class Vectors(unittest.TestCase):
@@ -126,7 +125,7 @@ class Vectors(unittest.TestCase):
                 for height in range(live, full):
                     node_address = address(layer, position, 2, 0, height, 1)
                     transcript = pk[:NODE_BYTES] + PRUNED_NODE_LABEL + node_address
-                    sibling = hmac.digest(prf, transcript, hashlib.blake2b)[:NODE_BYTES]
+                    sibling = hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
                     start = offset + height * NODE_BYTES
                     self.assertEqual(signature[start:start + NODE_BYTES], sibling)
                     expected.append(sibling.hex())
@@ -134,7 +133,7 @@ class Vectors(unittest.TestCase):
             self.assertEqual(expected, case["omitted_siblings"])
 
     def test_randomizers_follow_the_specification(self):
-        """Each honest randomizer is the HMAC of its recorded counter, and that counter is the first
+        """Each honest randomizer is keyed BLAKE2b over its recorded counter, and that counter is the first
         one whose position the key can sign: zero for custody, the first live position otherwise."""
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         honest = [case for case in cases if "randomizer_counter" in case]
@@ -146,7 +145,7 @@ class Vectors(unittest.TestCase):
             prf = derive_secret(first, second, mode, 1)
             def randomizer(counter):
                 transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
-                return hmac.digest(prf, transcript, hashlib.blake2b)[:NODE_BYTES]
+                return hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
 
             def position(counter):
                 return message_digest(randomizer(counter), pk, message) & 0xFFFFFFFF
