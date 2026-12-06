@@ -6,9 +6,9 @@ const LIVE_LOWER_HEIGHT: usize = LOWER_LIVE_HEIGHT as usize;
 const MAX_LEAVES: usize = 1 << LIVE_LOWER_HEIGHT;
 
 impl Key {
-    fn cache_tag(&self, secret: &[u8; 32], layer: u8, tree: u32, root: &Node) -> Hmac<Blake2s256> {
-        let mut mac = Hmac::<Blake2s256>::new_from_slice(secret).unwrap();
-        mac.update(b"ZPQ-B2SB-160/cache-root/v1");
+    fn cache_tag(&self, secret: &[u8; 32], layer: u8, tree: u32, root: &Node) -> Blake2sMac256 {
+        let mut mac = Blake2sMac256::new_from_slice(secret).unwrap();
+        mac.update(b"ZPQ-B2SB-160/cache-root/v2");
         mac.update(&self.public_key());
         mac.update(&[layer]);
         mac.update(&tree.to_be_bytes());

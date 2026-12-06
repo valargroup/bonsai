@@ -1,5 +1,6 @@
 //! ZPQ-B2SB-160 streaming signature generation for the public Ledger fixture.
 use crate::address::{Address, ForsTree, WotsHash};
+use blake2::{digest::Mac, Blake2bMac512, Blake2sMac256};
 use blake2::{
     digest::{
         consts::{U32, U64},
@@ -8,7 +9,6 @@ use blake2::{
     Blake2b512, Blake2bCore, Blake2s256, Blake2sCore, Digest,
 };
 use core::ops::Range;
-use hmac::{Mac, SimpleHmac as Hmac};
 use hybrid_array::Array;
 use typenum::{U18, U20};
 #[cfg(feature = "bench")]
@@ -48,7 +48,7 @@ const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// Label of the secret seed derivation. Its version changes with any change to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
+const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v2";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -259,7 +259,7 @@ fn find_randomizer(
     root: &[u8; N],
     message: &[u8],
 ) -> Option<([u8; N], [u8; 31], u32)> {
-    let mut mac = Hmac::<Blake2b512>::new_from_slice(sk_prf).unwrap();
+    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
     mac.update(pk_seed);
     mac.update(MESSAGE_LABEL);
     mac.update(message);
@@ -327,7 +327,7 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// SK.seed and SK.prf of a regular key. The HMAC key is both secret inputs, first then second,
+/// SK.seed and SK.prf of a regular key. The BLAKE2b key is both secret inputs, first then second,
 /// so changing either changes both secrets. The message is the key label, regular mode (0),
 /// the secret role (0 for tree secrets, 1 for randomizers), then the BLAKE2b-512 hash of the
 /// parameter block.
@@ -337,7 +337,7 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
     key[N..].copy_from_slice(second);
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut h = Hmac::<Blake2b512>::new_from_slice(&key).unwrap();
+        let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
         h.update(KEY_LABEL);
         h.update(&[0, role]);
         h.update(&parameters);
@@ -430,7 +430,7 @@ impl Key {
         let mut address = tree.tree_adrs();
         address.tree_height.set(height as u32);
         address.tree_index.set(1);
-        let mut mac = Hmac::<Blake2b512>::new_from_slice(&self.sk_prf).unwrap();
+        let mut mac = Blake2bMac512::new_from_slice(&self.sk_prf).unwrap();
         mac.update(&self.pk_seed);
         mac.update(PRUNED_NODE_LABEL);
         mac.update(&address.compressed());

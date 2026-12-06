@@ -2,7 +2,9 @@
 
 ## Nano S Plus streaming firmware
 
-On December 6, 2026, a physical Nano S Plus running OS 1.7.0 completed one fresh regular key setup and signed ten messages over USB HID. The BLAKE2s-256 and BLAKE2b-512 signer met both timing targets.
+### HMAC baseline
+
+On December 6, 2026, a physical Nano S Plus running OS 1.7.0 completed one fresh regular key setup and signed ten messages over USB HID. This build used HMAC for the three signing operations and cache authentication.
 
 | Operation | Measured | Target |
 | --- | ---: | ---: |
@@ -12,7 +14,7 @@ On December 6, 2026, a physical Nano S Plus running OS 1.7.0 completed one fresh
 
 [Raw measurements](ledger-blake2-streaming.csv) cover public fixture messages 130–139 in order. Every row repeats the same setup time. Signing averaged 16.40 s and ranged from 15.54 to 18.48 s. The nearest-rank p90 is the ninth smallest of ten observations, so this is a small sample.
 
-The host started with an empty cache and retained it across signatures. Each signature required two lower-tree fills, for 20 fills and zero hits. Timings include USB transfers and host work through the final response. Independent verification and file writes are outside the timer. The public key and all ten 7,812-byte signatures matched the Rust vectors byte for byte. The CSV records each signature’s SHA-256 checksum.
+The host started with an empty cache and retained it across signatures. Each signature required two lower-tree fills, for 20 fills and zero hits. Timings include USB transfers and host work through the final response. Independent verification and file writes are outside the timer. The public key and all ten 7,812-byte signatures matched that revision’s Rust vectors byte for byte. The CSV records each signature’s SHA-256 checksum.
 
 The [streaming build](https://github.com/valargroup/bonsai/commit/546d2604e98cbd0cce48416cda35553f5c63891e) used the default Nano S Plus configuration without the `bench` feature. Its application hash was `b40e8f3145d98b93b26947eb91a1cc16f5a47a3ad37f4298dff3fdee4c554262`. The device streamed the top leaves to the host during setup and checked the path supplied by the host before signing.
 

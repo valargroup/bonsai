@@ -10,9 +10,9 @@ use crate::params::{
 };
 use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, KeyMode, SigningKey};
+use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
-use hmac::{Mac, SimpleHmac as Hmac};
 use sha2::Sha256;
 use std::{
     collections::BTreeSet,
@@ -369,7 +369,7 @@ fn smallest_counters(
     })
 }
 
-/// The randomizer for one counter, with the HMAC message laid out as the specification gives it:
+/// The randomizer for one counter, with the BLAKE2b message laid out as the specification gives it:
 /// the public seed, the message label, the message, then the counter.
 fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: u32) -> [u8; N] {
     let mut transcript = public_key[..N].to_vec();
@@ -377,7 +377,7 @@ fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: 
     transcript.extend(message);
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 44 + message.len());
-    let mut mac = Hmac::<Blake2b512>::new_from_slice(sk_prf).unwrap();
+    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -749,13 +749,13 @@ fn key_derivation_binds_the_published_parameter_block() {
     for mode in [KeyMode::Regular, KeyMode::Custody] {
         let derived = derive_secrets(first, second, mode);
         for (role, secret) in [(0, derived.0), (1, derived.1)] {
-            // The HMAC key and message exactly as the specification lays them out.
+            // The BLAKE2b key and message exactly as the specification lays them out.
             let key = [first, second].concat();
-            let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
+            let mut message = b"ZPQ-B2SB-160/key/v2".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
-            let mut mac = Hmac::<Blake2b512>::new_from_slice(&key).unwrap();
+            let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
             secrets.push(secret);
@@ -893,30 +893,60 @@ fn direct_digit_search_matches_the_reference_digits() {
 }
 
 #[test]
-fn signer_hmac_matches_the_hmac_crate() {
-    use crate::backend::Hmac as SignerHmac;
-    for key_len in [0usize, 20, 40, 127, 128, 129, 300] {
-        let key: Vec<u8> = (0..key_len).map(|i| (i * 7 + 1) as u8).collect();
-        for message_len in [0usize, 1, 111, 112, 127, 128, 129, 300] {
-            let message: Vec<u8> = (0..message_len).map(|i| (i * 13 + 5) as u8).collect();
-            let mut ours = SignerHmac::new(&key);
-            ours.update(&message);
-            let split = message_len.min(128);
-            let mut prefix = SignerHmac::new(&key);
-            prefix.update(&message[..split]);
+fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
+    use crate::backend::KeyedBlake2b;
+    let mut key = [0; 40];
+    key[..20].fill(0xa7);
+    for key in [&key[..20], &key[..]] {
+        for len in [1, 123, 124, 125, 127, 128, 129, 256, 300] {
+            let message = vec![0x42; len];
+            let mut prefix = KeyedBlake2b::new(key, &message[..1]);
             prefix.update(&[]);
-            let mut resumed = prefix.clone();
-            resumed.update(&message[split..]);
-            assert_eq!(resumed.finalize(), ours.clone().finalize());
-            let mut theirs = Hmac::<Blake2b512>::new_from_slice(&key).unwrap();
-            theirs.update(&message);
-            assert_eq!(
-                ours.finalize()[..],
-                theirs.finalize().into_bytes()[..],
-                "key {key_len}, message {message_len}"
-            );
+            prefix.update(&message[1..]);
+            for counter in [0u32, 255, 256, u32::MAX] {
+                let mut attempt = prefix.clone();
+                attempt.update(&counter.to_be_bytes());
+                let mut reference = Blake2bMac512::new_from_slice(key).unwrap();
+                reference.update(&message);
+                reference.update(&counter.to_be_bytes());
+                assert_eq!(
+                    attempt.finalize()[..],
+                    reference.finalize().into_bytes()[..]
+                );
+            }
         }
     }
+}
+
+#[test]
+fn key_length_and_digest_length_are_bound_by_initialization() {
+    use crate::backend::KeyedBlake2b;
+    // Python hashlib.blake2b with the same padded key bytes and two key lengths.
+    let mut key = [0; 40];
+    key[..20].fill(0xa7);
+    let message = b"Bonsai";
+    let short = KeyedBlake2b::new(&key[..20], message).finalize();
+    let long = KeyedBlake2b::new(&key, message).finalize();
+    assert_ne!(short, long);
+    // The second half of the derivation key is present even when it is all zero.
+    let (seed, _) = derive_secrets([0xa7; N], [0; N], KeyMode::Regular);
+    assert_eq!(hex(&seed), "917774ef18c4a352d33300c7564ed0feb53ea92a");
+    assert_ne!(short[..], Blake2b512::digest(message)[..]);
+    assert_eq!(
+        short[..20],
+        [149, 6, 19, 186, 91, 93, 57, 203, 77, 37, 99, 49, 110, 26, 144, 247, 161, 112, 78, 251]
+    );
+    assert_eq!(
+        long[..20],
+        [13, 45, 68, 206, 252, 14, 136, 70, 68, 27, 105, 84, 195, 87, 48, 103, 113, 116, 248, 42]
+    );
+    assert_ne!(
+        short[..20],
+        [
+            211, 135, 75, 52, 246, 18, 222, 228, 91, 197, 201, 198, 231, 197, 181, 242, 195, 246,
+            19, 121
+        ]
+    );
 }
 
 /// Compare the cached nonfinal seed block to a one-shot digest, including

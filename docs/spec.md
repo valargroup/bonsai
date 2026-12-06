@@ -23,7 +23,7 @@ The digest selects a 32-bit FORS key position. A custody signer can use any posi
 | Digest label | ASCII `ZPQ-B2SB-160/DGST/v1` |
 | Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
-| Key label | ASCII `ZPQ-B2SB-160/key/v1` |
+| Key label | ASCII `ZPQ-B2SB-160/key/v2` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -31,7 +31,7 @@ All ASCII labels in this specification are literal bytes without a terminator.
 
 ## 3. Hashes and addresses
 
-Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential unkeyed BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt or personalization. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. HMAC uses the full BLAKE2b-512 digest and a 128-byte block, including for the inner digest. Native keyed BLAKE2 is a different construction.
+Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt or personalization. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
 
 The padded public seed is a full nonfinal input block. An implementation may cache its state including the byte counter. Finalize the last block exactly once, even for the 128-byte second digest stage.
 
@@ -57,7 +57,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
-**Separate inputs for separate roles.** The table lists every hash call. An HMAC-BLAKE2b-512 call is two BLAKE2b-512 calls: the inner one over the key padded with zeros to 128 bytes and XORed with 0x36, followed by the message, and the outer one over the padded key XORed with 0x5c, followed by the 64-byte inner result. |M| is the message length.
+**Separate inputs for separate roles.** Input lengths below count message bytes only. |M| is the message length.
 
 | Call | Hash | Input, in order | Bytes |
 | --- | --- | --- | ---: |
@@ -67,18 +67,18 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | First digest stage I | BLAKE2b-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | BLAKE2b-512 | digest label, R, S, I, four zero bytes | 128 |
 | Parameter hash | BLAKE2b-512 | P | 167 |
-| Secret seeds (section 4) | HMAC-BLAKE2b-512 keyed by both secret inputs (40 bytes) | key label, mode, role, BLAKE2b-512(P) | 85 |
-| Randomizer R | HMAC-BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
-| Derived sibling | HMAC-BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
+| Secret seeds (section 4) | BLAKE2b-512 keyed by both secret inputs (40 bytes) | key label, mode, role, BLAKE2b-512(P) | 85 |
+| Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
+| Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
-Why no two calls share an input:
+The following distinctions separate the roles.
 
 - The two BLAKE2s-256 calls differ in length. Within F, and within T, the address differs in type or words. The three uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
-- T and every HMAC call are longer than 128 bytes. In T, bytes 20 to 127 are zero. In an HMAC call they are 0x36 or 0x5c from byte 20 or 40 on. P is one fixed input that starts with the bytes 0, 0, 0, 20, and its bytes 20 to 127 are neither all zero nor all one pad value.
-- The randomizer and derived-sibling HMACs share the key SK.prf. Both messages start with S and then differ in the label that follows it. The seed derivation has another key, and its message has the role byte 0 or 1 at offset 20, where both SK.prf messages have the first byte of a label.
+- BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
+- Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
 
-For the first digest stage I to share a BLAKE2b-512 input with T or HMAC, its bytes 60 to 79, which hold PK.root, must all equal the zero or pad byte at those offsets. PK.root is an output of T, so this requires a preimage of T for one of those fixed values, even for a key an attacker builds. D is shorter than either input.
+For I to share an input with T, bytes 60 through 79 of I (PK.root) must all be zero because T pads S with zeros. Producing a valid tree with this root requires a preimage of T for that fixed value. This argument applies to a root computed from a tree. An arbitrary public-key byte string can contain a zero root. Keyed initialization provides no separation between these two unkeyed calls.
 
 ## 4. Key generation
 
@@ -88,7 +88,7 @@ Key generation takes three 20-byte inputs and a mode. Encode regular as byte 0 a
 
 For role byte 0 and role byte 1, compute
 
-first20(HMAC-BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
+first20(BLAKE2b-512(key = first input || second input, message = ASCII `ZPQ-B2SB-160/key/v2` || mode byte || role byte || BLAKE2b-512(P)))
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
@@ -123,7 +123,7 @@ P lists everything that decides which node a one-time key signs and which digits
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
-3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of HMAC-BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using T at (0, h+1, 0). The height-16 result is PK.root.
+3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using T at (0, h+1, 0). The height-16 result is PK.root.
 4. The public key is S || PK.root.
 
 Both secret inputs enter both SK.seed and SK.prf. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each secret came from one input alone, reusing a first input with another second input would make those one-time keys sign two different roots. Here a change to either input gives unrelated SK.seed and SK.prf, so it makes a different key instead.
@@ -132,7 +132,7 @@ Both secret inputs enter both SK.seed and SK.prf. Every one-time secret comes fr
 
 To sign a message M of any length:
 
-1. For c from 0 to 2^32−1, compute R = the first 20 bytes of HMAC-BLAKE2b-512 keyed by SK.prf over (S || message label || M || be32(c)). Compute D and J. Custody accepts the first candidate. Regular accepts the first J for which `(J & 0xFE008080) == 0`, about one in 512. Counting from the least significant bit as zero, bits 25–31, 15 and 7 select omitted subtrees. Exhausting a counter ends the operation without a signature.
+1. For c from 0 to 2^32−1, compute R = the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || message label || M || be32(c)). Compute D and J. Custody accepts the first candidate. Regular accepts the first J for which `(J & 0xFE008080) == 0`, about one in 512. Counting from the least significant bit as zero, bits 25–31, 15 and 7 select omitted subtrees. Exhausting a counter ends the operation without a signature.
 2. **FORS.** At layer 0, tree J >> 8, leaf J mod 256, for each tree t from 0 through 17, generate the secret at absolute index x as F(A, SK.seed) with type 6 and words (hypertree leaf, 0, x). Hash that secret with F at type 3 and the same words for the leaf. Output the secret at x = 1024·t + i_t and its ten siblings from leaf to root. Use T at type 3 for parents. Hash the eighteen roots in order with T at type 4 to obtain the first signed node V.
 3. **XMSS.** For layers 0, 1 and 2 take the tree and leaf from J using that layer's height. Search four-byte counters upward from zero and use the smallest for which G has a zero leading bit and its 53 digits sum to 232. This choice is a requirement, not an example (see "One counter per one-time key" below). The mean is about 4,141 trials per layer. Output the counter, each chain secret advanced by its digit, and the authentication path from leaf to root. For a regular key in either lower layer, build leaves 0 through 127 and append the omitted right sibling at height 7, index 1, using the derivation in section 4 with the current layer and tree. For custody, build all 256 lower leaves. Set V to that root and J to the tree number for the next layer.
 
@@ -144,9 +144,9 @@ Verifiers accept any qualifying counter and do not check that it is the smallest
 
 The randomizer search in step 1 needs no such rule. Whatever randomizer a signer picks, every one-time key on the selected path signs the same node as before: the bottom key signs the FORS public key at its position, which depends only on SK.seed, S and that position, and every key above signs a tree root. Another randomizer exposes FORS secrets for another digest, which counts against the FORS signing budget like signing one more message. Verifiers accept any randomizer. The first qualifying candidate keeps signing deterministic.
 
-The randomizer takes M, so an attacker who chooses messages cannot predict it, and so cannot predict which FORS secrets a signature will reveal. The counter comes last, so the HMAC state after M is computed once per signature and each candidate hashes the final buffered bytes and counter.
+The randomizer takes M, so an attacker who chooses messages cannot predict it, and so cannot predict which FORS secrets a signature will reveal. The counter comes last, so the keyed BLAKE2b state after M is computed once per signature and each candidate hashes the final buffered bytes and counter.
 
-**Cost of a candidate.** For a 36-byte fixture message, the HMAC inner suffix after the key block takes 80 bytes, the outer suffix takes 64, I takes 116 and D takes 128. Each fits one BLAKE2b compression after the HMAC key blocks are prepared. A library that buffers the full outer key block may repeat that compression. Longer messages also require rehashing M in I for every candidate. Regular signing tries about 512 candidates on average and custody tries one.
+**Cost of a candidate.** Prepare the keyed state once through M and clone it before appending each counter. For a 36-byte fixture message, the randomizer message occupies 80 bytes after the key block, I takes 116 bytes and D takes 128. Each needs one compression, for three BLAKE2b compressions per candidate. Longer messages can require extra blocks, including hashing M again in I on every attempt. Regular signing tries about 512 candidates on average and custody tries one. Fewer compressions per attempt need not reduce total signing time because the number of attempts changes with the derived key.
 
 Signing is deterministic. A verifier cannot tell which counters the signer skipped: it verifies the position selected by R and checks both the leading bit and digit sum at every layer. The verifier never applies the regular signer’s live-position restriction.
 

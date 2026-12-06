@@ -3,7 +3,7 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop but is not hardened against side channels or fault injection.
-use crate::backend::Hmac;
+use crate::backend::KeyedBlake2b;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
@@ -31,8 +31,8 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The HMAC key is the
-/// first input followed by the second, so changing either input changes both secrets. The HMAC
+/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The BLAKE2b key is the
+/// first input followed by the second, so changing either input changes both secrets. The BLAKE2b
 /// message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of the parameter
 /// block, so a change to any parameter or label also gives unrelated secrets.
 pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
@@ -43,8 +43,7 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
     second.zeroize();
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| -> Node {
-        let mut mac = Hmac::new(&key);
-        mac.update(KEY_LABEL);
+        let mut mac = KeyedBlake2b::new(&key, KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         mac.finalize()[..N].try_into().unwrap()
@@ -253,14 +252,13 @@ impl SigningKey {
         out.try_into().expect("the fields add up to a signature")
     }
 
-    /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
+    /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
     /// takes the message, so the randomizer depends on it through the secret key. The counter
-    /// comes last, so the HMAC state after the message is computed once and each trial appends
+    /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = Hmac::new(&self.sk_prf);
-        mac.update(&self.public_key[..N]);
+        let mut mac = KeyedBlake2b::new(&self.sk_prf, &self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
         for counter in 0..=u32::MAX {
@@ -397,8 +395,7 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = Hmac::new(&self.sk_prf);
-            mac.update(&self.public_key[..N]);
+            let mut mac = KeyedBlake2b::new(&self.sk_prf, &self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();

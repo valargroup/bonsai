@@ -73,6 +73,13 @@ def check(port):
             raise ValueError(f"unexpected cache commands: {app.accepted}")
     if len(cache) != 2:
         raise ValueError("expected both bottom trees in the cache")
+    # Corrupt just one certificate. Only its layer should need a refill.
+    key = next(key for key in cache if key[1] == 0)
+    levels, tag = cache[key]
+    cache[key] = (levels, bytes([tag[0] ^ 1]) + tag[1:])
+    app.accepted.clear()
+    if sign(app, pk, top, cache, number) != expected or app.accepted != [(0x29, 0), (0x2a, 1)]:
+        raise ValueError("corrupted tag did not trigger a single refill")
     old_tags = {key: tag for key, (_, tag) in cache.items()}
     if setup() != (pk, top):
         raise ValueError("a second setup of the same key gave different leaves")
