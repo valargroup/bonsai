@@ -71,3 +71,14 @@ fn rejects_wrong_lengths() {
     }
     assert!(!verify(&key, &[], &signature));
 }
+
+#[test]
+fn hmac_draft_signature_still_verifies_only_with_its_original_key() {
+    // Preserved from Bonsai 7a35a893, outside the current signer's regenerated vectors.
+    let original = include_bytes!("fixtures/hmac-v1/pk.bin");
+    let message = include_bytes!("fixtures/hmac-v1/130.msg");
+    let signature = include_bytes!("fixtures/hmac-v1/130.sig");
+    assert!(verify(original, message, signature));
+    assert!(!verify(&vector("pk.bin"), message, signature));
+    assert!(!verify(original, message, &vector("130.sig")));
+}

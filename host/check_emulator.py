@@ -99,7 +99,29 @@ def check(port):
         raise ValueError("expected a fresh fill for each stale certificate")
     if any(tag == old_tags[key] for key, (_, tag) in cache.items()):
         raise ValueError("stale authentication tag survived a new key setup")
-    for number in range(131, 140):
+    # Replay genuine tags from this setup with the correct path for the target.
+    bottom = next(key for key in cache if key[1] == 0)
+    middle = next(key for key in cache if key[1] == 1)
+    levels, bottom_tag = cache[bottom]
+    cache[bottom] = (levels, cache[middle][1])
+    app.accepted.clear()
+    if sign(app, pk, top, cache, number) != expected or app.accepted != [(0x29, 0), (0x2a, 1)]:
+        raise ValueError("a tag from another layer did not trigger a single refill")
+
+    # Message 131 selects a different bottom tree. Fill it before replaying 130's tag.
+    other_cache = {}
+    expected = (vectors / "131.sig").read_bytes()
+    if sign(app, pk, top, other_cache, 131) != expected:
+        raise ValueError("signature 131 differs from the reference vector")
+    other = next(key for key in other_cache if key[1] == 0)
+    if other == bottom:
+        raise ValueError("replay test needs two distinct bottom trees")
+    other_cache[other] = (other_cache[other][0], bottom_tag)
+    app.accepted.clear()
+    if sign(app, pk, top, other_cache, 131) != expected or app.accepted != [(0x29, 0), (0x2a, 1)]:
+        raise ValueError("a tag from another tree did not trigger a single refill")
+    cache.update(other_cache)
+    for number in range(132, 140):
         signature = sign(app, pk, top, cache, number)
         if signature != (vectors / f"{number}.sig").read_bytes():
             raise ValueError(f"signature {number} differs from the reference vector")

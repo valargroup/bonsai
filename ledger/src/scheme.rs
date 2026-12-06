@@ -1,6 +1,6 @@
 //! ZPQ-B2SB-160 streaming signature generation for the public Ledger fixture.
 use crate::address::{Address, ForsTree, WotsHash};
-use blake2::{digest::Mac, Blake2bMac512, Blake2sMac256};
+use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{
     digest::{
         consts::{U32, U64},
@@ -13,6 +13,7 @@ use hybrid_array::Array;
 use typenum::{U18, U20};
 #[cfg(feature = "bench")]
 pub mod bench;
+mod cache_tag;
 mod lower_cache;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
