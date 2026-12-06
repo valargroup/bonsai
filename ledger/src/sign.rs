@@ -3,6 +3,7 @@ use crate::{
     fixture,
     scheme::{Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
+use zeroize::Zeroize;
 #[cfg(test)]
 mod tests;
 
@@ -51,9 +52,12 @@ impl Signer {
         Some(len)
     }
 
-    /// Drops the current key and any signature in progress, and starts setting up a new key.
+    /// Drops the current key and any signature in progress, and starts setting up a new key. It
+    /// wipes the unsent rest of the piece in progress, and dropping the key wipes its secrets.
+    /// The new cache key voids every tag made under the old one, so the old one needs no wipe.
     pub fn begin_setup(&mut self, iteration: u32) {
         ledger_device_sdk::random::rand_bytes(&mut self.cache_secret);
+        self.piece.zeroize();
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
@@ -72,6 +76,8 @@ impl Signer {
         let len = setup.next_leaves(out);
         if setup.is_complete() {
             let key = self.setup.take().and_then(KeySetup::finish);
+            // Taking the setup moves the key out and leaves a copy of its bytes in the slot.
+            self.setup.zeroize();
             self.session = key.map(|key| (key, None));
         }
         Some(len)
@@ -86,11 +92,13 @@ impl Signer {
         Some(self.session.as_ref()?.0.upper_siblings())
     }
 
-    /// Drops any signature in progress and starts one of `message`. Returns the selected top
-    /// leaf, or `None` without a key or for a message longer than `scheme::MAX_MESSAGE_BYTES`.
+    /// Drops any signature in progress, wiping the unsent rest of its piece, and starts one of
+    /// `message`. Returns the selected top leaf, or `None` without a key or for a message longer
+    /// than `scheme::MAX_MESSAGE_BYTES`.
     pub fn start(&mut self, message: &[u8]) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;
+        self.piece.zeroize();
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;

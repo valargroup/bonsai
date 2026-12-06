@@ -319,6 +319,7 @@ dependencies = [
  "sha2",
  "typenum",
  "zerocopy",
+ "zeroize",
  "zpq-sha2-160",
 ]
 

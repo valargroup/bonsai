@@ -12,6 +12,7 @@ typenum = "1"
 zerocopy = { version = "0.7.34", features = ["derive"] }
 sha2 = { version = "0.10", default-features = false }
 hmac = "0.12"
+zeroize = { version = "1.8", default-features = false }
 
 [features]
 # Replace the fixture commands with the Keystone bench port (src/scheme/bench.rs).

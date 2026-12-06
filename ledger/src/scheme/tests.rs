@@ -56,3 +56,76 @@ fn finds_the_reference_randomizer_for_every_message_length() {
     assert!(find_randomizer(&key.sk_prf.0, &key.pk_seed.0, &key.root.0, &too_long).is_none());
     assert!(key.start(&too_long).is_none());
 }
+
+/// Bytes that vary with `seed` and position.
+fn bytes(seed: u8, len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|i| (31 * i) as u8 ^ seed.wrapping_mul(97))
+        .collect()
+}
+
+/// The HMAC that wipes its states gives RustCrypto's HMAC-SHA512 for the key lengths the signer
+/// uses (20 and 40 bytes), its message lengths (69 and 85 bytes), and the shortest and longest
+/// of each that it accepts.
+#[test]
+fn the_wiping_hmac_matches_the_hmac_crate() {
+    for key_len in [0, 1, 20, 40, 128] {
+        for message_len in [0, 1, 69, 85, 111] {
+            let key = bytes(key_len as u8, key_len);
+            let message = bytes(message_len as u8 ^ 0x5a, message_len);
+            let expected = Hmac::<Sha512>::new_from_slice(&key)
+                .unwrap()
+                .chain_update(&message)
+                .finalize()
+                .into_bytes();
+            assert_eq!(
+                Hmac512::new(&key).mac(&message)[..],
+                expected[..N],
+                "{key_len}-byte key, {message_len}-byte message"
+            );
+        }
+    }
+}
+
+/// Drops `value` in place and returns what `read` then finds in its memory.
+fn after_drop<T, R>(value: T, read: impl Fn(*const T) -> R) -> R {
+    let mut slot = core::mem::MaybeUninit::new(value);
+    // SAFETY: `slot` holds an initialized value, which is dropped once and not used again.
+    unsafe { slot.assume_init_drop() };
+    read(slot.as_ptr())
+}
+
+#[test]
+fn dropping_a_key_wipes_its_secret_seeds() {
+    let key = Key {
+        sk_seed: Array([1; N]),
+        sk_prf: Array([2; N]),
+        pk_seed: Array([3; N]),
+        root: Array([4; N]),
+        hash: TreeHash::new(&[3; N]),
+    };
+    // SAFETY: the drop writes the fields and frees nothing, so their bytes stay initialized.
+    let read = |key: *const Key| unsafe {
+        [
+            core::ptr::addr_of!((*key).sk_seed).read(),
+            core::ptr::addr_of!((*key).sk_prf).read(),
+            core::ptr::addr_of!((*key).pk_seed).read(),
+        ]
+    };
+    assert_eq!(read(&key), [[1; N], [2; N], [3; N]].map(Array));
+    assert_eq!(after_drop(key, read), [[0; N], [0; N], [3; N]].map(Array));
+}
+
+#[test]
+fn dropping_the_hmac_wipes_its_keyed_states() {
+    let mac = Hmac512::new(&[7; N]);
+    // SAFETY: as for the key.
+    let read = |mac: *const Hmac512| unsafe {
+        [
+            core::ptr::addr_of!((*mac).inner).read(),
+            core::ptr::addr_of!((*mac).outer).read(),
+        ]
+    };
+    assert!(read(&mac).iter().flatten().all(|&word| word != 0));
+    assert_eq!(after_drop(mac, read), [[0; 8]; 2]);
+}

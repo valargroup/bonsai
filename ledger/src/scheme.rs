@@ -6,6 +6,7 @@ use hybrid_array::Array;
 use lean::{FWords, Prefix256, TWords};
 use sha2::{Digest, Sha256, Sha512};
 use typenum::{U18, U20, U53};
+use zeroize::Zeroize;
 #[cfg(feature = "bench")]
 pub mod bench;
 mod lean;
@@ -217,11 +218,14 @@ impl TreeHash {
         Self { short, long }
     }
 
-    /// F over a block of words, with `w` as schedule scratch.
+    /// F over a block of words, with `w` as schedule scratch. The signer calls it only to derive
+    /// one-time secrets from SK.seed, so it wipes the state, which holds the secret.
     fn f(&self, block: &FWords, w: &mut [u32; 64]) -> [u32; 5] {
         let mut state = self.short;
         lean::compress256(&mut state, &block.0, w);
-        lean::f_output(&state)
+        let output = lean::f_output(&state);
+        state.zeroize();
+        output
     }
 
     /// F at each step of `steps` along chain `chain`, from `value`, with `w` as schedule
@@ -291,6 +295,76 @@ static SECOND_STAGE_PADDING: [u64; 80] = {
     lean::padding_rounds(true, 128)
 };
 
+/// HMAC-SHA512 on [`lean`]'s compression, for a key and a message that each fit in one block.
+/// RustCrypto's `Hmac` keeps its keyed states where nothing can wipe them, and each state computes
+/// the HMAC of any message, so it is as good as the key. This one wipes both when it is dropped,
+/// and wipes the key blocks and the inner hash as it goes.
+struct Hmac512 {
+    inner: [u64; 8],
+    outer: [u64; 8],
+}
+
+impl Hmac512 {
+    fn new(key: &[u8]) -> Self {
+        assert!(key.len() <= 128);
+        let mut w = [0; 80];
+        let mut keyed_state = |pad: u8| {
+            let mut block = [pad; 128];
+            for (byte, key) in block.iter_mut().zip(key) {
+                *byte ^= key;
+            }
+            let mut words = lean::be64(&block);
+            let mut state = lean::SHA512_IV;
+            lean::compress512(&mut state, &words, &mut w);
+            block.zeroize();
+            words.zeroize();
+            state
+        };
+        let keyed = Self {
+            inner: keyed_state(0x36),
+            outer: keyed_state(0x5c),
+        };
+        // The schedule starts with the padded key's words.
+        w.zeroize();
+        keyed
+    }
+
+    /// The first [`N`] bytes of the HMAC of `message`, which must fit in one block with its
+    /// padding.
+    fn mac(&self, message: &[u8]) -> Node {
+        assert!(message.len() + 17 <= 128);
+        let mut w = [0; 80];
+        let mut block = [0; 128];
+        block[..message.len()].copy_from_slice(message);
+        block[message.len()] = 0x80;
+        block[112..].copy_from_slice(&(((128 + message.len()) * 8) as u128).to_be_bytes());
+        let mut inner = self.inner;
+        lean::compress512(&mut inner, &lean::be64(&block), &mut w);
+        // The outer message is the inner hash, which with the outer state gives the tag.
+        block.fill(0);
+        for (bytes, word) in block.chunks_exact_mut(8).zip(&inner) {
+            bytes.copy_from_slice(&word.to_be_bytes());
+        }
+        block[64] = 0x80;
+        block[112..].copy_from_slice(&(((128 + 64) * 8) as u128).to_be_bytes());
+        let mut outer = self.outer;
+        lean::compress512(&mut outer, &lean::be64(&block), &mut w);
+        let tag = Array(lean::words_node(&lean::t_output(&outer)));
+        inner.zeroize();
+        outer.zeroize();
+        block.zeroize();
+        w.zeroize();
+        tag
+    }
+}
+
+impl Drop for Hmac512 {
+    fn drop(&mut self) {
+        self.inner.zeroize();
+        self.outer.zeroize();
+    }
+}
+
 /// Tries randomizer counters from zero until the message digest puts the signature in the live
 /// subtrees, as the reference signer does. Returns the randomizer, the first 31 digest bytes and
 /// how many counters were tried, or `None` for a message longer than [`MAX_MESSAGE_BYTES`]. The
@@ -305,17 +379,10 @@ fn find_randomizer(
     if message.len() > MAX_MESSAGE_BYTES {
         return None;
     }
+    // The keyed states compute the HMAC of any message, so they are as good as SK.prf. Dropping
+    // `keyed` wipes them on every return.
+    let keyed = Hmac512::new(sk_prf);
     let mut w = [0; 80];
-    let mut key_state = |pad: u8| {
-        let mut block = [pad; 128];
-        for (byte, key) in block.iter_mut().zip(sk_prf) {
-            *byte ^= key;
-        }
-        let mut state = lean::SHA512_IV;
-        lean::compress512(&mut state, &lean::be64(&block), &mut w);
-        state
-    };
-    let (inner, outer) = (key_state(0x36), key_state(0x5c));
     // The HMAC message after the key block: public seed, label, message, counter. It fits in one
     // block with its padding.
     let counter_at = N + MESSAGE_LABEL.len() + message.len();
@@ -355,12 +422,12 @@ fn find_randomizer(
     let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
     for counter in 0..=u32::MAX {
         candidate[counter_at..counter_at + 4].copy_from_slice(&counter.to_be_bytes());
-        let mut state = inner;
+        let mut state = keyed.inner;
         lean::compress512(&mut state, &lean::be64(&candidate), &mut w);
         for (bytes, word) in tag.chunks_exact_mut(8).zip(state) {
             bytes.copy_from_slice(&word.to_be_bytes());
         }
-        let mut state = outer;
+        let mut state = keyed.outer;
         lean::compress512(&mut state, &lean::be64(&tag), &mut w);
         let randomizer = lean::words_node(&lean::t_output(&state));
         first[label..label + N].copy_from_slice(&randomizer);
@@ -390,12 +457,27 @@ fn find_randomizer(
 
 /// Experimental signer state bound to a seed and its computed public root. Only
 /// [`KeySetup::finish`] makes one, so a key always has its root.
+///
+/// A key wipes SK.seed and SK.prf when it is dropped. Its other fields are public.
 pub struct Key {
     sk_seed: Node,
     sk_prf: Node,
     pk_seed: Node,
     root: Node,
     hash: TreeHash,
+}
+
+impl Zeroize for Key {
+    fn zeroize(&mut self) {
+        self.sk_seed.0.zeroize();
+        self.sk_prf.0.zeroize();
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
 }
 
 /// A signature in progress that must receive the selected top authentication path.
@@ -423,6 +505,12 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
+impl Zeroize for KeySetup {
+    fn zeroize(&mut self) {
+        self.key.zeroize();
+    }
+}
+
 /// SK.seed and SK.prf of a regular key. The HMAC key is both secret inputs, first then second,
 /// so changing either changes both secrets. The message is the key label, regular mode (0),
 /// the secret role (0 for tree secrets, 1 for randomizers), then the SHA-512 hash of the
@@ -431,24 +519,25 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
     let mut key = [0; 2 * N];
     key[..N].copy_from_slice(first);
     key[N..].copy_from_slice(second);
-    let parameters = Sha512::digest(PARAMETER_BLOCK);
-    let derive = |role: u8| {
-        let mut h = Hmac::<Sha512>::new_from_slice(&key).unwrap();
-        h.update(KEY_LABEL);
-        h.update(&[0, role]);
-        h.update(&parameters);
-        Array(h.finalize().into_bytes()[..N].try_into().unwrap())
+    let mac = Hmac512::new(&key);
+    key.zeroize();
+    let mut message = [0; KEY_LABEL.len() + 2 + 64];
+    message[..KEY_LABEL.len()].copy_from_slice(KEY_LABEL);
+    message[KEY_LABEL.len() + 2..].copy_from_slice(&Sha512::digest(PARAMETER_BLOCK));
+    let mut derive = |role: u8| {
+        message[KEY_LABEL.len() + 1] = role;
+        mac.mac(&message)
     };
-    let seeds = (derive(0), derive(1));
-    // Best effort: the firmware does not otherwise wipe key material.
-    key.fill(0);
-    core::hint::black_box(&key);
-    seeds
+    (derive(0), derive(1))
 }
 
 impl KeySetup {
-    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N], pk_seed: [u8; N]) -> Self {
-        let (sk_seed, sk_prf) = regular_seeds(&sk_seed, &sk_prf);
+    /// Starts setting up the key of two secret inputs and a public seed. It wipes its own copies
+    /// of the secret inputs; the caller wipes the ones it holds.
+    pub fn new(mut first: [u8; N], mut second: [u8; N], pk_seed: [u8; N]) -> Self {
+        let (sk_seed, sk_prf) = regular_seeds(&first, &second);
+        first.zeroize();
+        second.zeroize();
         Self {
             key: Key {
                 sk_seed,
@@ -526,11 +615,11 @@ impl Key {
         let mut address = tree.tree_adrs();
         address.tree_height.set(height as u32);
         address.tree_index.set(1);
-        let mut mac = Hmac::<Sha512>::new_from_slice(&self.sk_prf).unwrap();
-        mac.update(&self.pk_seed);
-        mac.update(PRUNED_NODE_LABEL);
-        mac.update(&address.compressed());
-        Array(mac.finalize().into_bytes()[..N].try_into().unwrap())
+        let mut message = [0; N + PRUNED_NODE_LABEL.len() + 22];
+        message[..N].copy_from_slice(&self.pk_seed);
+        message[N..N + PRUNED_NODE_LABEL.len()].copy_from_slice(PRUNED_NODE_LABEL);
+        message[N + PRUNED_NODE_LABEL.len()..].copy_from_slice(&address.compressed());
+        Hmac512::new(&self.sk_prf).mac(&message)
     }
 
     pub fn upper_siblings(&self) -> [u8; (TOP_HEIGHT - LIVE_HEIGHT) * N] {
@@ -582,7 +671,7 @@ impl Key {
     /// All secrets come first, each in its chain end's slot, so the plain and the prefix
     /// SHA-256 code take turns in the instruction cache once per key, not once per chain.
     fn wots_public_key(&self, address: &WotsHash) -> Node {
-        let sk_seed = lean::node_words(&self.sk_seed.0);
+        let mut sk_seed = lean::node_words(&self.sk_seed.0);
         let mut secrets = FWords::new(&address.prf_adrs().compressed().0);
         let mut steps = FWords::new(&address.compressed().0);
         let mut w = [0; 64];
@@ -591,13 +680,20 @@ impl Key {
             secrets.set(chain, 0, &sk_seed);
             *end = Array(lean::words_node(&self.hash.f(&secrets, &mut w)));
         }
+        let mut secret = [0; 5];
         for (chain, end) in (0..).zip(ends.iter_mut()) {
-            let secret = lean::node_words(&end.0);
+            secret = lean::node_words(&end.0);
             let value = self
                 .hash
                 .chain(&mut steps, chain, secret, 0..WOTS_STEPS, &mut w);
             *end = Array(lean::words_node(&value));
         }
+        // Every chain value below the end is secret. The ends replaced the secrets in `ends`.
+        sk_seed.zeroize();
+        secrets.0.zeroize();
+        secret.zeroize();
+        steps.0.zeroize();
+        w.zeroize();
         self.hash.t(&address.pk_adrs(), &ends)
     }
 
@@ -606,14 +702,15 @@ impl Key {
         let mut w = [0; 64];
         let (counter, digits) = self.digit_search(address, message, &mut w)?;
         out[..WOTS_COUNTER_BYTES].copy_from_slice(&counter.to_be_bytes());
-        let sk_seed = lean::node_words(&self.sk_seed.0);
+        let mut sk_seed = lean::node_words(&self.sk_seed.0);
         let mut secrets = FWords::new(&address.prf_adrs().compressed().0);
         let mut steps = FWords::new(&address.compressed().0);
         let mut ends = Array::<Node, U53>::default();
         let values = out[WOTS_COUNTER_BYTES..WOTS_BYTES].chunks_exact_mut(N);
+        let mut secret = [0; 5];
         for ((chain, end), slot) in (0..).zip(ends.iter_mut()).zip(values) {
             secrets.set(chain, 0, &sk_seed);
-            let secret = self.hash.f(&secrets, &mut w);
+            secret = self.hash.f(&secrets, &mut w);
             let digit = digits[chain as usize];
             let value = self.hash.chain(&mut steps, chain, secret, 0..digit, &mut w);
             slot.copy_from_slice(&lean::words_node(&value));
@@ -622,6 +719,12 @@ impl Key {
                 .chain(&mut steps, chain, value, digit..WOTS_STEPS, &mut w);
             *end = Array(lean::words_node(&value));
         }
+        // The chain values below each released one are secret.
+        sk_seed.zeroize();
+        secrets.0.zeroize();
+        secret.zeroize();
+        steps.0.zeroize();
+        w.zeroize();
         Some(self.hash.t(&address.pk_adrs(), &ends))
     }
 
@@ -795,7 +898,7 @@ impl Stream {
         let tree_index = self.address >> bottom_height;
         let leaf_index = self.address & ((1 << bottom_height) - 1);
         let address = ForsTree::new(tree_index.into(), leaf_index);
-        let (hash, sk_seed) = (&key.hash, lean::node_words(&key.sk_seed.0));
+        let (hash, mut sk_seed) = (&key.hash, lean::node_words(&key.sk_seed.0));
         let mut secrets = FWords::new(&address.prf_adrs().compressed().0);
         let mut leaves = FWords::new(&address.compressed().0);
         let mut parents = TWords::new(&address.compressed().0);
@@ -810,9 +913,10 @@ impl Stream {
         let (secret_out, path) = out.split_at_mut(N);
         let mut stack = [[0; 5]; FORS_HEIGHT as usize + 1];
         let mut depth = 0;
+        let mut secret = [0; 5];
         for i in 0..1 << FORS_HEIGHT {
             secrets.set(0, first + i, &sk_seed);
-            let secret = lean::f_output(&secret_rounds.compress(&secrets.0, &mut w256));
+            secret = lean::f_output(&secret_rounds.compress(&secrets.0, &mut w256));
             if i == leaf {
                 secret_out.copy_from_slice(&lean::words_node(&secret));
             }
@@ -836,6 +940,12 @@ impl Stream {
             stack[depth] = node;
             depth += 1;
         }
+        // Only the signed leaf's secret leaves the device.
+        sk_seed.zeroize();
+        secrets.0.zeroize();
+        leaves.0.zeroize();
+        secret.zeroize();
+        w256.zeroize();
         self.roots[tree] = Array(lean::words_node(&stack[0]));
         if tree + 1 == FORS_TREES {
             self.message = hash.t(&address.fors_roots(), &self.roots);

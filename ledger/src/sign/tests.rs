@@ -94,3 +94,32 @@ fn signs_the_fixture_and_spend_messages_like_the_reference() {
     }
     assert_eq!(signer.start(&[0; MAX_MESSAGE_BYTES + 1]), None);
 }
+
+/// A signature dropped mid-piece leaves the unsent rest of that piece, here part of a one-time
+/// signature, in the piece buffer. Starting another signature or another key setup wipes it.
+#[test]
+fn abandoning_a_signature_wipes_its_unsent_piece() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed);
+    let message = vector("spend-main.msg");
+    let top_path = reference.sign(&message)[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
+    let mut signer = Signer::new();
+    setup(&mut signer);
+    let abandon: [fn(&mut Signer, &[u8]); 2] = [
+        |signer, message| assert!(signer.start(message).is_some()),
+        |signer, _| signer.begin_setup(1),
+    ];
+    for abandon in abandon {
+        signer.start(&message).unwrap();
+        assert!(signer.top_path(&top_path[..240], true));
+        assert!(signer.top_path(&top_path[240..], false));
+        let mut signature = Vec::new();
+        drain(&mut signer, &mut signature, FORS_END + CHUNK_BYTES);
+        assert_eq!(signer.piece_len, WOTS_BYTES);
+        assert!(signer.piece[signer.sent..signer.piece_len]
+            .iter()
+            .any(|&byte| byte != 0));
+        abandon(&mut signer, &message);
+        assert_eq!(signer.piece, [0; MAX_PIECE_BYTES]);
+    }
+}
