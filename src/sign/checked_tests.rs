@@ -1,4 +1,5 @@
-//! Tests of the checked signer under the faults of `crate::fault`.
+//! Tests of the checked signer and the checked key generation under the faults of
+//! `crate::fault`.
 use super::*;
 use crate::fault::{self, Site};
 use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
@@ -19,9 +20,15 @@ fn signing_sites(key: &SigningKey) -> BTreeMap<Site, u64> {
 }
 
 #[test]
-fn checked_signing_gives_the_unchecked_signature_in_both_modes() {
+fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
+    let unchecked = regular_key();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let key = SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2]);
+        let key = SigningKey::from_seeds_checked(mode, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap();
+        assert_eq!(key.mode(), mode);
+        assert_eq!(
+            key.public_key() == unchecked.public_key(),
+            mode == KeyMode::Regular
+        );
         for message in [&b""[..], MESSAGE, &[0xa5; 52]] {
             let signature = key.sign_checked(message).unwrap();
             assert!(signature == key.sign(message), "{mode:?}");
@@ -123,6 +130,42 @@ fn a_changed_key_material_withholds_every_signature() {
     assert!(signature == key.sign(MESSAGE));
     assert!(verify(&key.public_key(), MESSAGE, &signature));
     assert!(signature != regular_key().sign(MESSAGE));
+}
+
+/// Each class of fault site that key generation reaches: the F and T outputs and the derived
+/// siblings of the top tree.
+#[test]
+fn a_fault_in_key_generation_withholds_the_key() {
+    let honest = regular_key().public_key();
+    let sites = fault::record(regular_key).1;
+    assert_eq!(
+        sites.keys().copied().collect::<Vec<_>>(),
+        [
+            Site::F(2, 0),
+            Site::F(2, 5),
+            Site::T(2, 1),
+            Site::T(2, 2),
+            Site::Derived(2)
+        ]
+    );
+    let checked = || SigningKey::from_seeds_checked(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]);
+    for (&site, &count) in &sites {
+        // The middle occurrence falls in the first build and the last in the second.
+        for occurrence in [count / 2, 2 * count - 1] {
+            let (result, fired) = fault::inject(site, occurrence, BIT, checked);
+            assert!(fired, "{site:?} at {occurrence}");
+            assert_eq!(
+                result.err(),
+                Some(SignError::Mismatch),
+                "{site:?} at {occurrence}"
+            );
+        }
+        // One build alone gives another public key. After a restart the signer derives the
+        // honest key again, which cannot sign for it.
+        let (faulty, fired) = fault::inject(site, count / 2, BIT, regular_key);
+        assert!(fired, "{site:?}");
+        assert_ne!(faulty.public_key(), honest, "{site:?}");
+    }
 }
 
 #[test]

@@ -3,8 +3,8 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop but is not hardened against side channels. [`SigningKey::sign`] computes a signature once
-//! and checks nothing. [`SigningKey::sign_checked`] withholds the signature unless two
-//! computations agree, which guards against a single computation fault.
+//! and checks nothing. [`SigningKey::sign_checked`] and [`SigningKey::from_seeds_checked`] withhold
+//! their output unless two computations agree, which guards against a single computation fault.
 use crate::backend::{Backend, Hmac, Signer, State};
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
@@ -59,7 +59,8 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
     secrets
 }
 
-/// Why [`SigningKey::sign_checked`] released no signature.
+/// Why [`SigningKey::sign_checked`] released no signature, or why
+/// [`SigningKey::from_seeds_checked`] returned no key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignError {
@@ -119,6 +120,39 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         Self::build(mode, sk_seed, sk_prf, pk_seed, workers)
+    }
+
+    /// [`Self::from_seeds`], building the key twice. Returns the key only if both builds agree
+    /// on the public key, the digest of the key material and every node of the top tree.
+    ///
+    /// One wrong value during key generation gives a public key that the honest key cannot sign
+    /// for: after a restart the signer derives the honest key again, and funds sent to the
+    /// faulty public key are lost. Each build derives its secret seeds from the inputs and builds
+    /// its own top tree, so the two share no intermediate value. Costs twice
+    /// [`Self::from_seeds`]. The builds run one after the other, each with the threads that
+    /// [`Self::from_seeds`] uses.
+    ///
+    /// # Errors
+    ///
+    /// [`SignError::Mismatch`] if the two builds differ.
+    pub fn from_seeds_checked(
+        mode: KeyMode,
+        mut sk_seed: Node,
+        mut sk_prf: Node,
+        pk_seed: Node,
+    ) -> Result<Self, SignError> {
+        let first = Self::from_seeds(mode, sk_seed, sk_prf, pk_seed);
+        let second = Self::from_seeds(mode, sk_seed, sk_prf, pk_seed);
+        sk_seed.zeroize();
+        sk_prf.zeroize();
+        // No public key leaves before two computations of it agree.
+        if first.public_key != second.public_key
+            || first.key_digest != second.key_digest
+            || first.top != second.top
+        {
+            return Err(SignError::Mismatch);
+        }
+        Ok(first)
     }
 
     /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
