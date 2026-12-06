@@ -16,13 +16,19 @@ case "$(lean --version)" in
   "Lean (version $expected,"*) ;;
   *) echo "Expected Lean $expected" >&2; exit 1 ;;
 esac
+lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
+lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement
+lake env lean -DwarningAsError=true Audit.lean
+# Use the host compiler for Linux multiarch headers. Keep OpenSSL paths
+# out of the bundled compiler's sysroot during the proof and cache builds.
+if [[ $(uname -s) == Linux ]]; then
+  export LEAN_CC="${LEAN_CC:-cc}"
+fi
 # The native vector runner uses OpenSSL 3 for keyed and unkeyed BLAKE2.
 pkg-config --atleast-version=3 libcrypto
 export CPATH="$(pkg-config --variable=includedir libcrypto)${CPATH:+:$CPATH}"
 export LIBRARY_PATH="$(pkg-config --variable=libdir libcrypto)${LIBRARY_PATH:+:$LIBRARY_PATH}"
-lake exe cache get Mathlib.Tactic Mathlib.Data.List.Forall2 Mathlib.Combinatorics.Enumerative.Stirling Mathlib.Algebra.BigOperators.Field Mathlib.Data.Rat.Cast.Order
-lake build Zpq.Paths Zpq.FixedSum Zpq.SignerGrinding Statement vectors
-lake env lean -DwarningAsError=true Audit.lean
+lake build vectors
 echo "Average FORS coverage crosses 2^-160 between these consecutive signature counts:"
 echo "  Regular: 2,921,618 and 2,921,619 (about 2^21.48)"
 echo "  Custody: 462,276,008 and 462,276,009 (about 2^28.78)"
