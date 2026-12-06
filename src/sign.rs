@@ -49,7 +49,7 @@ pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -
         let mut mac = KeyedBlake2b::new(&key, KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
-        mac.finalize()[..N].try_into().unwrap()
+        tap!(Secret, mac.finalize()[..N].try_into().unwrap())
     };
     let secrets = (derive(0), derive(1));
     key.zeroize();
@@ -274,7 +274,7 @@ impl SigningKey {
     /// verifies and whose one-time key has signed a second value, which brings a forgery within
     /// reach. Verification alone misses it, and the comparison of step 2 catches it.
     /// Verification catches a wrong value common to both computations in code the verifier
-    /// does not share, such as a corrupted top-tree node.
+    /// does not share, such as a corrupted top-tree node or prepared hash state.
     ///
     /// A skipped randomizer counter gives a valid signature at another position, and the
     /// comparison withholds it too. A fault can also make a computation panic, for example when

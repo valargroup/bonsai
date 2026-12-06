@@ -111,6 +111,18 @@ impl Hashes {
         )
     }
 
+    /// Takes the prepared state of F (`short`), of T (`long`) or both from `other` and keeps this
+    /// instance's public seed. Tests of the checked signer use it to change a prepared state.
+    #[cfg(all(test, feature = "sign"))]
+    pub(crate) fn take_states(&mut self, other: &Self, short: bool, long: bool) {
+        if short {
+            self.short = other.short.clone();
+        }
+        if long {
+            self.long = other.long.clone();
+        }
+    }
+
     /// T: several nodes to one node, with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]

@@ -2,11 +2,11 @@
 //!
 //! A test arms one fault at one site class. The `occurrence`-th time (from zero) this thread
 //! reaches that class, the hook flips one bit of the value there, or inverts the decision there,
-//! and then disarms. The sites are the outputs of F and T, the derived right siblings, the
-//! decisions of the randomizer search and the digest of the randomizer it accepts, the decisions
-//! and the accepted digits of the counter search, and each value as the signer copies it into
-//! the signature. A test can also record how often one computation reaches each class, and narrow
-//! the range of counters a search tries.
+//! and then disarms. The sites are the derived secret seeds, the outputs of F and T, the derived
+//! right siblings, the decisions of the randomizer search and the digest of the randomizer it
+//! accepts, the decisions and the accepted digits of the counter search, and each value as the
+//! signer copies it into the signature. A test can also record how often one computation reaches
+//! each class, and narrow the range of counters a search tries.
 use crate::hash::{MessageDigest, Node};
 use crate::params::{FORS_HEIGHT, FORS_TREES};
 use crate::sign::SignError;
@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 /// A class of fault site. Layers count from the bottom of the hypertree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Site {
+    /// `SK.seed` or `SK.prf` as key generation derives it from the two secret inputs.
+    Secret,
     /// An output of F at an address with this layer and kind byte.
     F(u8, u8),
     /// An output of T at an address with this layer and kind byte.

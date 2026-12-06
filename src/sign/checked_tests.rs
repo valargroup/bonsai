@@ -183,8 +183,27 @@ fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
     assert!(faulty[top_path..] != honest[top_path..]);
 }
 
-/// Each class of fault site that key generation reaches: the F and T outputs and the derived
-/// siblings of the top tree.
+/// Both computations also read the hash states that key generation prepared from the public
+/// seed, and the key-material digest does not cover them. A changed state of F or of T changes
+/// nodes that the signature links to the public key, and the verifier prepares its own states,
+/// so the signature does not verify. Only the verification step withholds it.
+#[test]
+fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
+    let other = Hashes::new(&[0x44; N]);
+    for (short, long) in [(true, false), (false, true)] {
+        let mut key = regular_key();
+        key.hashes.take_states(&other, short, long);
+        assert_eq!(
+            key.sign_checked(MESSAGE).err(),
+            Some(SignError::DoesNotVerify),
+            "F state changed: {short}, T state changed: {long}"
+        );
+        assert!(!verify(&key.public_key(), MESSAGE, &key.sign(MESSAGE)));
+    }
+}
+
+/// Each class of fault site that key generation reaches: the derived secret seeds, and the F
+/// and T outputs and the derived siblings of the top tree.
 #[test]
 fn a_fault_in_key_generation_withholds_the_key() {
     let honest = regular_key().public_key();
@@ -192,6 +211,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
     assert_eq!(
         sites.keys().copied().collect::<Vec<_>>(),
         [
+            Site::Secret,
             Site::F(2, 0),
             Site::F(2, 5),
             Site::T(2, 1),
@@ -217,6 +237,20 @@ fn a_fault_in_key_generation_withholds_the_key() {
         assert!(fired, "{site:?}");
         assert_ne!(faulty.public_key(), honest, "{site:?}");
     }
+
+    // A custody key's top tree does not depend on SK.prf, so a wrong SK.prf (the second
+    // occurrence of `Secret`) leaves the public key unchanged. Only the comparison of the
+    // key-material digests withholds that key.
+    let custody = || SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2]);
+    let (faulty, fired) = fault::inject(Site::Secret, 1, BIT, custody);
+    assert!(fired);
+    assert_eq!(faulty.public_key(), custody().public_key());
+    assert_ne!(faulty.key_digest, custody().key_digest);
+    let (result, fired) = fault::inject(Site::Secret, 1, BIT, || {
+        SigningKey::from_seeds_checked(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2])
+    });
+    assert!(fired);
+    assert_eq!(result.err(), Some(SignError::Mismatch));
 }
 
 #[test]
