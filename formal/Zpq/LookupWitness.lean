@@ -25,7 +25,7 @@ private theorem insert_other (st : Tables) {a b : Algorithm} {x y : Bytes}
     simp [beq_eq_false_iff_ne.mpr diff]
 
 open scoped Classical in
-private theorem extend (r : Route) (h : History) (d : Call) (y : Bytes)
+theorem lookupAfter (r : Route) (h : History) (d : Call) (y : Bytes)
     (alg : Algorithm) (x : Bytes) :
     lookup (table r ((d,y)::h)) alg x =
       if alg = d.alg ∧ x = r h d then (lookup (table r h) alg x).or (some y)
@@ -51,7 +51,7 @@ private theorem corresponding (r t : Route) (h : History) (alg : Algorithm) (x y
   | nil => cases alg <;> rfl
   | cons row h ih =>
     obtain ⟨d,v⟩ := row
-    rw [extend,extend,ih (fun b c oc => same b c (oc.later _))]
+    rw [lookupAfter,lookupAfter,ih (fun b c oc => same b c (oc.later _))]
     by_cases ha : alg = d.alg
     · simp only [ha, true_and, same h d (.here h d v) ha]
     · simp [ha]

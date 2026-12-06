@@ -2,7 +2,7 @@ module
 
 public import Zpq.Concrete
 public import Zpq.OracleLaw
-public import Zpq.Reserve
+public import Zpq.RawStep
 public import Zpq.Crossings
 public import Zpq.IndependentViews
 public import Zpq.WotsTargets
