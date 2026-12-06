@@ -1,103 +1,85 @@
-//! HMAC-BLAKE2b-512 with explicit wiping of the key and padded blocks.
+//! Native keyed BLAKE2b-512 for the nonempty Bonsai transcripts.
 use blake2::{
-    digest::{
-        consts::U64,
-        core_api::{Buffer, FixedOutputCore, UpdateCore},
-    },
-    Blake2b512, Blake2bCore, Digest,
+    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
+    Blake2bVarCore,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 #[derive(Clone)]
-pub(crate) struct Hmac {
-    inner: Blake2b512,
-    outer: Blake2b512,
-    empty_inner: Option<Zeroizing<[u8; 64]>>,
+pub(crate) struct KeyedBlake2b {
+    core: Blake2bVarCore,
+    buffer: Buffer<Blake2bVarCore>,
 }
 
-/// Feeding a whole pad through Digest::update would leave the reversible key
-/// bytes in BLAKE2's lazy buffer, including in every randomizer search clone.
-fn after_pad(pad: &[u8; 128]) -> Blake2b512 {
-    let mut core = Blake2bCore::<U64>::default();
-    core.update_blocks(core::slice::from_ref(pad.into()));
-    Blake2b512::from_core(core)
-}
-
-impl Hmac {
-    /// Hash keys longer than one block and wipe the temporary key and pads.
-    /// The compressed states are still secret.
-    pub(crate) fn new(key: &[u8]) -> Self {
-        let mut block = [0u8; 128];
-        if key.len() > block.len() {
-            block[..64].copy_from_slice(&Blake2b512::digest(key));
-        } else {
-            block[..key.len()].copy_from_slice(key);
-        }
-        let mut pad = [0u8; 128];
-        for (out, byte) in pad.iter_mut().zip(&block) {
-            *out = byte ^ 0x36;
-        }
-        let inner = after_pad(&pad);
-        // Only an empty message makes the inner pad a final block. Save that
-        // digest until the first message byte so we never need the pad again.
-        let mut buffer = Buffer::<Blake2bCore<U64>>::new(&pad);
-        let mut empty = Zeroizing::new([0u8; 64]);
-        Blake2bCore::<U64>::default().finalize_fixed_core(&mut buffer, (&mut *empty).into());
-        buffer.pad_with_zeros().as_mut_slice().zeroize();
-        for (out, byte) in pad.iter_mut().zip(&block) {
-            *out = byte ^ 0x5c;
-        }
-        // The outer pad is always followed by the 64-byte inner digest.
-        let outer = after_pad(&pad);
-        block.zeroize();
-        pad.zeroize();
-        Self {
-            inner,
-            outer,
-            empty_inner: Some(empty),
-        }
+impl KeyedBlake2b {
+    /// A nonempty prefix makes the key block nonfinal. Compress it directly so
+    /// the lazy message buffer and its clones never contain reversible key bytes.
+    /// The resulting chaining state is still secret.
+    pub(crate) fn new(key: &[u8], prefix: &[u8]) -> Self {
+        assert!(matches!(key.len(), 20 | 40));
+        assert!(!prefix.is_empty());
+        let mut core = Blake2bVarCore::new_with_params(&[], &[], key.len(), 64);
+        let mut block = Zeroizing::new([0u8; 128]);
+        block[..key.len()].copy_from_slice(key);
+        core.update_blocks(core::slice::from_ref((&*block).into()));
+        drop(block);
+        let mut mac = Self {
+            core,
+            buffer: Buffer::<Blake2bVarCore>::default(),
+        };
+        mac.update(prefix);
+        mac
     }
 
     pub(crate) fn update(&mut self, input: &[u8]) {
-        if !input.is_empty() {
-            self.empty_inner = None;
-            self.inner.update(input);
-        }
+        self.buffer
+            .digest_blocks(input, |blocks| self.core.update_blocks(blocks));
     }
 
-    pub(crate) fn finalize(self) -> [u8; 64] {
-        let mut outer = self.outer;
-        match self.empty_inner {
-            Some(digest) => outer.update(&digest[..]),
-            None => outer.update(self.inner.finalize()),
-        }
-        outer.finalize().into()
+    pub(crate) fn finalize(mut self) -> [u8; 64] {
+        let mut tag = [0; 64];
+        self.core
+            .finalize_variable_core(&mut self.buffer, (&mut tag).into());
+        tag
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Hmac;
+    use super::{Blake2bVarCore, Buffer, KeyedBlake2b};
+    use std::format;
 
     #[test]
-    fn hmac_buffers_hold_only_message_bytes_even_after_cloning() {
-        for key_len in [20, 40, 128, 129] {
-            let key = [0xa7; 129];
-            let mac = Hmac::new(&key[..key_len]);
-            let message = [0x42; 129];
-            for (length, buffered) in [(0, 0), (20, 20), (128, 128), (129, 1)] {
+    fn short_prefix_does_not_retain_key_bytes_past_the_cursor() {
+        // get_data() hides unused bytes, but Clone copies the entire block.
+        // The pinned buffer's Debug exposes that block. Use synthetic keys only
+        // and check that the comparison actually detects a stale key tail.
+        let mut padded = [0u8; 128];
+        padded[..40].fill(0xa7);
+        let prefix = [0x42; 19];
+        let clean = Buffer::<Blake2bVarCore>::new(&prefix);
+        let mut stale = Buffer::<Blake2bVarCore>::new(&padded);
+        stale.digest_blocks(&prefix, |_| {});
+        assert_eq!(stale.get_data(), clean.get_data());
+        assert_ne!(format!("{stale:?}"), format!("{clean:?}"));
+
+        for len in [20, 40] {
+            let mac = KeyedBlake2b::new(&padded[..len], &prefix);
+            assert_eq!(format!("{:?}", mac.clone().buffer), format!("{clean:?}"));
+        }
+    }
+
+    #[test]
+    fn cloned_buffers_contain_only_the_message_suffix() {
+        for len in [20, 40] {
+            let mac = KeyedBlake2b::new(&[0xa7; 40][..len], &[0x42; 20]);
+            for (length, buffered) in [(20, 20), (128, 128), (129, 1)] {
                 let mut attempt = mac.clone();
-                attempt.update(&message[..length]);
-                let saved = attempt.clone();
-                for state in [attempt, saved] {
-                    let (_, inner) = state.inner.decompose();
-                    let (_, outer) = state.outer.decompose();
-                    assert!(outer.get_data().is_empty());
-                    assert!(inner.get_data() == &message[length - buffered..length]);
+                attempt.update(&[0x42; 129][20..length]);
+                for state in [attempt.clone(), attempt] {
+                    assert_eq!(state.buffer.get_data(), &[0x42; 128][..buffered]);
                 }
             }
-            assert!(mac.inner.decompose().1.get_data().is_empty());
-            assert!(mac.outer.decompose().1.get_data().is_empty());
         }
     }
 }

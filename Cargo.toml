@@ -25,8 +25,6 @@ zeroize = { version = "1.8", default-features = false, optional = true }
 [dev-dependencies]
 # Checksums of vector files only.
 sha2 = "0.10.9"
-# An independent HMAC to check the signer's own against.
-hmac = "0.12.1"
 
 # Building a key and signing take a few hundred thousand hashes.
 [profile.test]

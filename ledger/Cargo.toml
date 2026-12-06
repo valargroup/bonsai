@@ -11,7 +11,6 @@ hybrid-array = { version = "0.3", features = ["extra-sizes"] }
 typenum = "1"
 zerocopy = { version = "0.7.34", features = ["derive"] }
 blake2 = { version = "0.10.6", default-features = false }
-hmac = "0.12"
 
 [features]
 # Replace the fixture commands with the Keystone bench port (src/scheme/bench.rs).
