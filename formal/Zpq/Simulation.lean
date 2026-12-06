@@ -1,6 +1,6 @@
 module
 
-public import Zpq.Interference
+public import Zpq.SelectionTrace
 public import Zpq.ProbeResampling
 public import Zpq.PreparedEncoding
 public import Zpq.Crossings
@@ -28,32 +28,6 @@ theorem probeBound {size count : ℕ} (slots : Fin count → Slot size) :
     refine le_trans (expect_mono _ fun p => hiddenGuess p) ?_
     rw [expect_const, Fintype.card_fin, Nat.cast_pow, Nat.cast_ofNat]
   simpa [probeCost, div_eq_mul_inv] using sum_le_sum (s := univ) (fun i _ => row i)
-
-/-- Freeze each message's set only once. The final transcript may also
-contain queries made after that message was signed. -/
-structure Frozen (n q : ℕ) where
-  messages : Finset Bytes
-  queries : Finset (Bytes × Fin n)
-  prior : Bytes → Finset (Fin n)
-  recorded : ∀ m ∈ messages, ∀ r ∈ prior m, (m,r) ∈ queries
-  budget : queries.card ≤ q
-
-def replayCost {n q : ℕ} (mode : Mode) (f : Frozen n q) : ℚ :=
-  ∑ m ∈ f.messages, (∑ π : Equiv.Perm (Fin n), interference mode (f.prior m) π) /
-    Fintype.card (Equiv.Perm (Fin n))
-
-theorem replayBound {n q : ℕ} [NeZero n] (mode : Mode) (paths : Coins (Frozen n q)) :
-    expect paths (replayCost mode) ≤ (gateCount mode : ℚ) * q / n := by
-  refine le_trans (expect_mono paths (g := fun _ => (gateCount mode : ℚ) * q / n) ?_)
-    (expect_const _ _).le
-  intro f
-  refine le_trans (sum_le_sum (s := f.messages) fun m _ => firstInterference mode (f.prior m)) ?_
-  rw [← sum_mul, ← Nat.cast_sum]
-  have h := (prequeryBudget f.messages f.queries f.prior f.recorded).trans f.budget
-  calc
-    _ ≤ (q : ℚ) * (gateCount mode / (n : ℚ)) :=
-      mul_le_mul_of_nonneg_right (by exact_mod_cast h) (by positivity)
-    _ = _ := by ring
 
 def signingLimit : Mode → ℕ
   | .regular => 2^21
@@ -116,11 +90,12 @@ structure Simulation {s q : ℕ} (mode : Mode) (a : Bytes → Strategy s q) wher
   candidates : Coins (Fin (q+1) → Bool)
   prefixSize : ℕ
   targets : Fin (publicCalls q) → Slot prefixSize
-  paths : Coins (Frozen (2^160) q)
-  extract : probability (ByteTrace.game mode a ByteTrace.blind) ≤
-    expect candidates anyCovered + probeCost targets +
-    expect paths (replayCost mode) +
+  coupling : Selection.Coupling mode a
+  agree : coupling.Agrees
+  exceptions : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.exceptionCost ≤
     (pairs (innerCount mode s q) + innerCount mode s q * (q+1) : ℕ)/(2:ℚ)^512
+  extract : expect (ByteTrace.traces mode a ByteTrace.blind) Selection.Coupling.residual ≤
+    expect candidates anyCovered + probeCost targets
   padDisclosures : ∀ i, expect candidates (fun bs => if bs i then 1 else 0) = coverageCost mode s
 
 end

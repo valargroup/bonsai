@@ -191,24 +191,29 @@ private theorem world_mem (w : World M R) :
     funext m
     split <;> [rfl; exact (h m ‹_›).symm]
 
-def risk (target : M → Option R) (p : Search M R (fun _ => ∅) ∅ q) : ℚ :=
-  let S : Finset (World M R) := worlds (messages p)
+theorem worlds_pos (domain : Finset M) :
+    0 < (worlds domain : Finset (World M R)).card :=
+  card_pos.mpr ⟨fun _ => 1, (world_mem _).mpr (by simp)⟩
+
+def risk (domain : Finset M) (target : M → Option R) (p : Search M R (fun _ => ∅) ∅ q) : ℚ :=
+  let S : Finset (World M R) := worlds domain
   (∑ w ∈ S, score target w p) / S.card
 
-theorem adaptive [Nonempty R] (target : M → Option R) (p : Search M R (fun _ => ∅) ∅ q) :
-    risk target p ≤ (q:ℚ) / Fintype.card R := by
-  let S : Finset (World M R) := worlds (messages p)
-  have pos : 0 < S.card := card_pos.mpr ⟨fun _ => 1, (world_mem _).mpr (by simp)⟩
+theorem adaptive [Nonempty R] (target : M → Option R) (p : Search M R (fun _ => ∅) ∅ q)
+    (cover : messages p ⊆ domain) :
+    risk domain target p ≤ (q:ℚ) / Fintype.card R := by
+  let S : Finset (World M R) := worlds domain
+  have pos : 0 < S.card := worlds_pos _
   change (∑ w ∈ S, score target w p) / S.card ≤ _
   rw [div_le_iff₀ (by positivity), mul_comm]
   by_cases lt : q < Fintype.card R
-  · have stable : Stable (messages p) S (fun _ => ∅) ∅ := by
+  · have stable : Stable domain S (fun _ => ∅) ∅ := by
       intro m dm _ a _ b _ w hw
       apply (world_mem _).mpr
       intro j hj
       have ne : j ≠ m := by rintro rfl; contradiction
       simpa only [swap, Function.update_of_ne ne] using (world_mem _).mp hw j hj
-    simpa using remaining target p (Subset.refl _) S stable _ lt (by simp)
+    simpa using remaining target p cover S stable _ lt (by simp)
   · have h := sum_le_sum (s := S) (fun w _ => score_le target w p)
     have one : (1:ℚ) ≤ (q:ℚ) / Fintype.card R := by
       rw [le_div_iff₀ (by positivity), one_mul]

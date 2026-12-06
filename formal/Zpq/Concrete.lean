@@ -9,7 +9,7 @@ set_option exponentiation.threshold 512
 
 /-- The bound becomes trivial beyond the signing budget. -/
 def forgeryBound (mode : Mode) (s q : ℕ) : ℚ :=
-  if s ≤ signingLimit mode then min 1 ((((gateCount mode : ℚ) + 4) * q + 1314) / 2^160)
+  if s ≤ signingLimit mode then min 1 ((5 * (q:ℚ) + 1314) / 2^160)
   else 1
 
 private theorem atMostOne (c : Coins Bool) : probability c ≤ 1 := by
@@ -59,23 +59,22 @@ theorem concreteBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
   · have keys := ByteTrace.keyBound mode a sim.keyTests
     have inputs := ByteTrace.hiddenBound mode a sim.hiddenTests
     have targets := probeBound sim.targets
-    have replay := replayBound mode sim.paths
+    have replay := sim.coupling.removeReplay sim.agree
     have cov := (paddedUnion sim.candidates _ sim.padDisclosures).trans
       (mul_le_mul_of_nonneg_left (coverage hs) (by positivity))
-    rw [Nat.cast_pow, Nat.cast_ofNat] at replay
     simp only [show publicCalls q = q + 656 from rfl, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat] at inputs targets cov
-    linarith only [keys, sim.extract, inputs, targets, replay, cov,
+    linarith only [keys, sim.extract, inputs, targets, replay, sim.exceptions, cov,
       wide hs hq]
   · have large : (2:ℚ)^160 < q := by exact_mod_cast Nat.lt_of_not_ge hq
     refine (atMostOne _).trans ?_
     rw [le_div_iff₀ (by positivity)]
-    nlinarith [show (0:ℚ) ≤ (gateCount mode : ℚ) * q by positivity]
+    linarith [Nat.cast_nonneg (α := ℚ) q]
 
 theorem regularBound {s q : ℕ} {a : Bytes → Strategy s q}
     (hs : s ≤ 2^21) (sim : Simulation .regular a) :
-    probability (experiment .regular a) ≤ min 1 ((516*(q:ℚ) + 1314)/2^160) := by
+    probability (experiment .regular a) ≤ min 1 ((5*(q:ℚ) + 1314)/2^160) := by
   have h := concreteBound hs sim
-  simp only [forgeryBound, signingLimit, hs, ↓reduceIte, gateCount] at h
+  simp only [forgeryBound, signingLimit, hs, ↓reduceIte] at h
   norm_num at h ⊢
   exact h
 
@@ -83,7 +82,7 @@ theorem custodyBound {s q : ℕ} {a : Bytes → Strategy s q}
     (hs : s ≤ 2^28) (sim : Simulation .custody a) :
     probability (experiment .custody a) ≤ min 1 ((5*(q:ℚ) + 1314)/2^160) := by
   have h := concreteBound hs sim
-  simp only [forgeryBound, signingLimit, hs, ↓reduceIte, gateCount] at h
+  simp only [forgeryBound, signingLimit, hs, ↓reduceIte] at h
   norm_num at h ⊢
   exact h
 
@@ -94,7 +93,8 @@ theorem commonBound {mode : Mode} {s q : ℕ} {a : Bytes → Strategy s q}
   have h := concreteBound hs sim
   rw [forgeryBound, ite_eq_left hs] at h
   refine (le_trans h (min_le_right _ _)).trans ?_
-  cases mode <;> norm_num [gateCount] <;> linarith [Nat.cast_nonneg (α := ℚ) q]
+  norm_num
+  linarith [Nat.cast_nonneg (α := ℚ) q]
 
 /-- Only in-budget strategies need a simulation. This implication intentionally
 does not fill the whole-scheme acceptance gate. -/

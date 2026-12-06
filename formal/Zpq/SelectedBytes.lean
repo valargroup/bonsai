@@ -77,6 +77,37 @@ theorem rename_search (mode : Mode) (f : ℕ → Bytes × View) (rename : Bytes 
     simp only [firstAccepted, Bind.bind, Pure.pure]
     split <;> [rfl; exact ih _]
 
+/-- One fixed table evaluation, retaining the entire inner and outer
+BLAKE2b replies. Both stages use the same randomizer bytes. -/
+def trial (h : Hashes Id) (prf pk m : Bytes) (i : ℕ) : Bytes × View :=
+  let r := randomizer h prf (pk.take 20) m i
+  (r,digest h r pk m)
+
+theorem asSearch (mode : Mode) (h : Hashes Id) (prf pk m : Bytes) :
+    findRandomizer mode h prf pk m =
+      firstAccepted (m := Id) (trial h prf pk m)
+        (fun p => positionScore mode p.2.index) 0 (2^32) 0 := rfl
+
+/-- The counter stream can repeat names. Preserve the private trial's
+two replies when switching to the corresponding public randomizer. -/
+theorem rename_find (mode : Mode) (src dst : Hashes Id) (prf pk m : Bytes)
+    (rename : Bytes → Bytes)
+    (keys : ∀ i, randomizer dst prf (pk.take 20) m i =
+      rename (randomizer src prf (pk.take 20) m i))
+    (inner : ∀ r, dst.blake2b (innerInput (rename r) pk m) =
+      src.blake2b (innerInput r pk m))
+    (outer : ∀ r, let x := src.blake2b (innerInput r pk m)
+      dst.blake2b (outerInput (rename r) pk x) = src.blake2b (outerInput r pk x)) :
+    findRandomizer mode dst prf pk m =
+      (findRandomizer mode src prf pk m : Option (Bytes × View)).map
+        (fun p => (rename p.1,p.2)) := by
+  have same : trial dst prf pk m = fun i =>
+      (rename (trial src prf pk m i).1, (trial src prf pk m i).2) := by
+    funext i
+    simp only [trial,keys,digest, Bind.bind,Pure.pure,inner,outer]
+  rw [asSearch,asSearch,same]
+  exact rename_search mode _ rename _ _
+
 /-- Fix the remaining coins first. `raw` receives only previously disclosed
 names, including the current inner lookup. This lets it implement outer
 lookups and cached replies without consulting a future permutation. -/
@@ -86,7 +117,8 @@ structure Tape where
   prf : Bytes
   hashes : Bytes → Hashes Id
   coins : ℕ → (bits : ℕ) → Fin (2^bits)
-  raw : Transcript → List (Bytes × Equiv.Perm Name) → List (Bytes × Name × Name) → Algorithm → Bytes → Bytes
+  raw : Transcript → List (Algorithm × Bytes) → List (Bytes × Equiv.Perm Name) →
+    List (Bytes × Name × Name) → Algorithm → Bytes → Bytes
 
 def winner (mode : Mode) (t : Tape) (m : Bytes) : Option Name := do
   let sig ← (sign mode (t.hashes m) t.secret t.prf t.pk m : Option Bytes)
@@ -106,6 +138,7 @@ theorem rendered (π : Equiv.Perm Name) (r : Name) (tail : Bytes) :
 
 structure Public where
   log : Transcript := []
+  queries : List (Algorithm × Bytes) := []
   released : List (Bytes × Equiv.Perm Name) := []
   rows : List (Bytes × Name × Name) := []
   toss : ℕ := 0
@@ -130,32 +163,30 @@ def compile (mode : Mode) (t : Tape) {s q : ℕ} (a : Strategy s q)
       compile mode t (k out)
         {pub with log := (m,out)::pub.log, released := (m,π)::pub.released} seen (insert m closed)
   | .hash alg input k =>
-    let reply := fun rows => t.raw pub.log pub.released rows alg input
+    let reply := fun rows => t.raw pub.log pub.queries pub.released rows alg input
+    let after := {pub with queries := (alg,input) :: pub.queries}
     match readInner t.pk alg input with
-    | none => .skip (compile mode t (k (reply pub.rows)) pub seen closed)
+    | none => .skip (compile mode t (k (reply pub.rows)) after seen closed)
     | some (m,r) =>
       if h : m ∉ closed ∧ r ∉ seen m then
         .test m r h.1 h.2 fun x =>
           let rows := (m,r,x)::pub.rows
-          compile mode t (k (reply rows)) {pub with rows} (Function.update seen m (insert r (seen m))) closed
-      else .skip (compile mode t (k (reply pub.rows)) pub seen closed)
+          compile mode t (k (reply rows)) {after with rows} (Function.update seen m (insert r (seen m))) closed
+      else .skip (compile mode t (k (reply pub.rows)) after seen closed)
 
-def selectedCost (mode : Mode) (a : Bytes → Strategy s q) (t : Tape) :=
-  risk (winner mode t) (compile mode t (a t.pk) {} (fun _ => ∅) ∅)
+def search (mode : Mode) (a : Bytes → Strategy s q) (t : Tape) :=
+  compile mode t (a t.pk) {} (fun _ => ∅) ∅
 
 theorem name_card : Fintype.card Name = 2^160 := by
   rw [Fintype.card_fun, Fintype.card_fin, Fintype.card_fin]
   decide
 
-theorem selectedBound (mode : Mode) (a : Bytes → Strategy s q) (t : Tape) :
-    selectedCost mode a t ≤ (q:ℚ) / 2^160 := by
-  have h := adaptive (winner mode t) (compile mode t (a t.pk) {} (fun _ => ∅) ∅)
+theorem selectedBound (mode : Mode) (a : Bytes → Strategy s q) (t : Tape)
+    {domain : Finset Bytes} (cover : messages (search mode a t) ⊆ domain) :
+    risk domain (winner mode t) (search mode a t) ≤ (q:ℚ) / 2^160 := by
+  have h := adaptive (winner mode t) (search mode a t) cover
   rw [name_card, Nat.cast_pow, Nat.cast_ofNat] at h
   exact h
-
-theorem selectedMean (mode : Mode) (a : Bytes → Strategy s q) (tapes : Coins Tape) :
-    expect tapes (selectedCost mode a) ≤ (q:ℚ) / 2^160 :=
-  (expect_mono tapes (selectedBound mode a)).trans_eq (expect_const _ _)
 
 end
 end Zpq.Game.Selection
