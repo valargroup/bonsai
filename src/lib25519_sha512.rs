@@ -6,6 +6,7 @@
 //! Cortex-M4 and M7 only. A Cortex-M0 can't assemble its Thumb-2 code, and on a Cortex-M3 its
 //! long multiplies take data-dependent time.
 #![allow(unsafe_code)]
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 core::arch::global_asm!(
     include_str!("../asm/lib25519-sha512-m4nofpu.s"),
@@ -23,6 +24,22 @@ extern "C" {
 
 #[repr(align(8))]
 struct Aligned<const L: usize>([u8; L]);
+
+/// The buffers hold a state and a block. In the signer's HMAC they hold the keyed state and the
+/// padded key, which are as good as the key, so each buffer is wiped when it goes out of scope.
+impl<const L: usize> Drop for Aligned<L> {
+    fn drop(&mut self) {
+        self.0[..].zeroize();
+    }
+}
+
+impl<const L: usize> ZeroizeOnDrop for Aligned<L> {}
+
+const _: () = {
+    const fn wipes_on_drop<T: ZeroizeOnDrop>() {}
+    wipes_on_drop::<Aligned<64>>();
+    wipes_on_drop::<Aligned<128>>();
+};
 
 /// Compresses one block into `state`, with the same result as `sha2::compress512`.
 ///
