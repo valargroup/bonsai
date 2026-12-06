@@ -3,6 +3,13 @@ use super::*;
 use crate::fixture;
 use zpq_sha2_160::{KeyMode, SigningKey};
 
+impl Key {
+    /// SK.seed and SK.prf, for tests that look for them in memory.
+    pub(crate) fn secret_seeds(&self) -> [[u8; N]; 2] {
+        [self.sk_seed.0, self.sk_prf.0]
+    }
+}
+
 /// Fixture key 0 as the device sets it up, and the reference signer's key from the same seeds.
 fn fixture_keys() -> (Key, SigningKey) {
     let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));

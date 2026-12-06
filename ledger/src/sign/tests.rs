@@ -123,3 +123,23 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
         assert_eq!(signer.piece, [0; MAX_PIECE_BYTES]);
     }
 }
+
+/// Completing a setup hands the key to the session and empties the setup slot. The slot must
+/// not keep SK.seed or SK.prf, as it did when the key moved out and `zeroize` emptied the slot.
+#[test]
+fn completing_a_setup_leaves_no_secret_in_the_setup_slot() {
+    let mut signer = Signer::new();
+    setup(&mut signer);
+    assert!(signer.setup.is_none());
+    let secrets = signer.session.as_ref().unwrap().0.secret_seeds();
+    // SAFETY: the slot is a live field of `size_of_val` bytes, and the setup wrote each of them.
+    let slot = unsafe {
+        core::slice::from_raw_parts(
+            core::ptr::addr_of!(signer.setup).cast::<u8>(),
+            core::mem::size_of_val(&signer.setup),
+        )
+    };
+    for secret in secrets {
+        assert!(!slot.windows(N).any(|window| window == secret));
+    }
+}

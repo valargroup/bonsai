@@ -3,7 +3,6 @@ use crate::{
     fixture,
     scheme::{wipe, Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
-use zeroize::Zeroize;
 #[cfg(test)]
 mod tests;
 
@@ -75,10 +74,11 @@ impl Signer {
         let setup = self.setup.as_mut()?;
         let len = setup.next_leaves(out);
         if setup.is_complete() {
-            let key = self.setup.take().and_then(KeySetup::finish);
-            // Taking the setup moves the key out and leaves a copy of its bytes in the slot.
-            self.setup.zeroize();
-            self.session = key.map(|key| (key, None));
+            self.session = setup.finish().map(|key| (key, None));
+            // Dropping the setup in place wipes its copy of the key. Neither moving the key out
+            // nor `zeroize` on the slot would: `zeroize` ends by writing a whole `None` over the
+            // slot, and the bytes of that `None` past its tag can be the moved key's.
+            self.setup = None;
         }
         Some(len)
     }

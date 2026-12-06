@@ -197,6 +197,7 @@ fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
 /// The tree hashes of one key. F is SHA-256 and H and T are SHA-512, each over the public seed
 /// padded to a block, then an address and nodes. The seed block is compressed once, here, and
 /// the rest runs on word blocks through [`lean`].
+#[derive(Clone)]
 struct TreeHash {
     /// The SHA-256 state after the seed block.
     short: [u32; 8],
@@ -467,6 +468,7 @@ fn find_randomizer(
 /// [`KeySetup::finish`] makes one, so a key always has its root.
 ///
 /// A key wipes SK.seed and SK.prf when it is dropped. Its other fields are public.
+#[derive(Clone)]
 pub struct Key {
     sk_seed: Node,
     sk_prf: Node,
@@ -475,16 +477,10 @@ pub struct Key {
     hash: TreeHash,
 }
 
-impl Zeroize for Key {
-    fn zeroize(&mut self) {
-        wipe(&mut self.sk_seed.0);
-        wipe(&mut self.sk_prf.0);
-    }
-}
-
 impl Drop for Key {
     fn drop(&mut self) {
-        self.zeroize();
+        wipe(&mut self.sk_seed.0);
+        wipe(&mut self.sk_prf.0);
     }
 }
 
@@ -511,12 +507,6 @@ pub struct KeySetup {
     /// By height, the root of a finished subtree that still waits for its right sibling.
     waiting: [Node; LIVE_HEIGHT],
     next_leaf: u32,
-}
-
-impl Zeroize for KeySetup {
-    fn zeroize(&mut self) {
-        self.key.zeroize();
-    }
 }
 
 /// SK.seed and SK.prf of a regular key. The HMAC key is both secret inputs, first then second,
@@ -612,9 +602,10 @@ impl KeySetup {
         self.next_leaf == TOP_LEAVES
     }
 
-    /// The key, once every leaf has been produced.
-    pub fn finish(self) -> Option<Key> {
-        self.is_complete().then_some(self.key)
+    /// A copy of the key, once every leaf has been produced. The setup keeps its own copy, which
+    /// dropping the setup wipes in place. Moving the key out instead would leave its bytes behind.
+    pub fn finish(&self) -> Option<Key> {
+        self.is_complete().then(|| self.key.clone())
     }
 }
 
