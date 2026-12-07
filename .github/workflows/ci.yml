@@ -17,8 +17,12 @@ jobs:
     name: Verifier, signer and vectors
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every step runs even when an earlier one fails, so that one failure hides no other.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The vector-change guard replays every change to vectors/ since 0.2.0.
+          fetch-depth: 0
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt
@@ -26,17 +30,51 @@ jobs:
           rustup default stable
       - run: cargo fmt --check
       - name: Minimum supported Rust version
+        if: ${{ !cancelled() }}
         run: cargo +1.87 check --locked --all-targets
+      - name: Three verifiers give every vector case its verdict, and SHA256SUMS lists every file
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --bin verify
+          python3 host/check_vectors.py --checks verdicts,sums --crate target/debug/verify
+          cd vectors && sha256sum --check --strict --quiet SHA256SUMS
+      - name: Every JSON vector file opens with the format header
+        if: ${{ !cancelled() }}
+        run: python3 host/check_vectors.py --checks headers
       - name: Python verifier agrees on every vector
+        if: ${{ !cancelled() }}
         working-directory: host
-        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers
-      - name: Vector bytes change only with a new label, parameter block or version
-        if: github.event_name == 'pull_request'
+        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers test_vector_files test_check_vectors test_signature_zip
+      - name: Vector values change only with a new key label or parameter block
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           python3 host/check_vector_change.py "$BASE"
+
+  signature-zip:
+    name: The signature ZIP states the parameter block and cites each vector file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The checker reads kat.json at the Bonsai commit the ZIP cites.
+          fetch-depth: 0
+      - name: Fetch the signature ZIP at the pinned commit
+        run: |
+          commit=$(cd host && python3 -c 'import check_signature_zip; print(check_signature_zip.PINNED_COMMIT)')
+          curl -fsSL -o "$RUNNER_TEMP/signature-zip.md" \
+            "https://raw.githubusercontent.com/valargroup/zips/$commit/zips/draft-valargroup-post-quantum-transparent-signature.md"
+      - name: The ZIP text agrees with the vectors
+        run: python3 host/check_signature_zip.py "$RUNNER_TEMP/signature-zip.md"
+      - name: Tests of the pinned ZIP text
+        if: ${{ !cancelled() }}
+        working-directory: host
+        env:
+          BONSAI_SIGNATURE_ZIP: ${{ runner.temp }}/signature-zip.md
+        run: python3 -m unittest test_signature_zip
 
   # Every feature set a consumer can ship, linted and tested on its own. Cargo unifies features
   # across a dependency graph, so a set that works only beside another one fails here.

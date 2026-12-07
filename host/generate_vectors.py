@@ -301,12 +301,14 @@ def kat_json(table, version, cases, signatures, functions):
     block = ref.parameter_block(table)
     header = [
         ("scheme", json.dumps("ZPQ-B2SB-160")),
+        ("format_version", "1"),
         ("public_key_bytes", str(ref.PUBLIC_KEY_BYTES)),
         ("signature_bytes", str(ref.SIGNATURE_BYTES)),
         ("key_label", json.dumps(ref.KEY_LABEL.decode())),
         ("parameter_block", json.dumps(block.hex())),
         ("parameter_block_blake2b", json.dumps(ref.parameter_hash(table).hex())),
         ("crate_version", json.dumps(version)),
+        ("source", json.dumps(table.source)),
         ("hash_table", json.dumps({"name": table.name, "source": table.source, **table.roles()})),
         ("generator", json.dumps({name: git_blob(ROOT / name) for name in GENERATOR_FILES})),
     ]

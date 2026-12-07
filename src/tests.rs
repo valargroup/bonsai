@@ -471,7 +471,9 @@ fn custody_case() -> Case {
     }
 }
 
-/// Every file under `vectors/` apart from `kat.json`, as the crate's signer writes it.
+/// The fixture files under `vectors/` as the crate's signer writes them: `pk.bin`, the ten
+/// messages and signatures, `ledger-bench.txt`, and the ten `SHA256SUMS` lines of the fixture
+/// signatures, with which `vectors/SHA256SUMS` opens.
 fn vector_files() -> Vec<(String, Vec<u8>)> {
     let signer = key(fixture_inputs(0));
     let mut files = vec![("pk.bin".to_string(), signer.public_key().to_vec())];
