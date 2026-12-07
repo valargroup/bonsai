@@ -136,6 +136,20 @@ pub struct SigningKey {
     key_digest: [u8; 32],
 }
 
+/// Borrow the original arguments so unwinding wipes them in place, even if the
+/// first clock read panics before key generation starts.
+struct SecretInputs<'a> {
+    first: &'a mut Node,
+    second: &'a mut Node,
+}
+
+impl Drop for SecretInputs<'_> {
+    fn drop(&mut self) {
+        self.first.zeroize();
+        self.second.zeroize();
+    }
+}
+
 impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
     /// and the selected mode, and builds the key twice. Returns the key only if both builds agree
@@ -157,8 +171,8 @@ impl SigningKey {
     ///
     /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
     /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
-    /// `Copy`: the caller wipes the ones it holds. A panic that unwinds out of the function, such
-    /// as a failure to start a custody setup thread, skips the wipe of its own copies.
+    /// `Copy`: the caller wipes the ones it holds. The input copies in this function are
+    /// wiped on success, on error and when a panic unwinds through the function.
     ///
     /// # Errors
     ///
@@ -169,17 +183,14 @@ impl SigningKey {
         mut second_secret: Node,
         pk_seed: Node,
     ) -> Result<Self, SignError> {
-        let built = Self::build_checked(
+        Self::build_checked(
             mode,
-            &first_secret,
-            &second_secret,
+            &mut first_secret,
+            &mut second_secret,
             pk_seed,
-            default_workers(),
-            &mut Stopwatch::off(),
-        );
-        first_secret.zeroize();
-        second_secret.zeroize();
-        Ok(built?.0)
+            Stopwatch::off,
+        )
+        .map(|(key, _)| key)
     }
 
     /// [`Self::from_seeds`], also timing each phase of the first build and then the second
@@ -196,34 +207,27 @@ impl SigningKey {
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> Result<(Self, KeygenTrace), SignError> {
-        let built = Self::build_checked(
-            mode,
-            &first_secret,
-            &second_secret,
-            pk_seed,
-            default_workers(),
-            &mut Stopwatch::new(clock),
-        );
-        first_secret.zeroize();
-        second_secret.zeroize();
-        built
+        Self::build_checked(mode, &mut first_secret, &mut second_secret, pk_seed, || {
+            Stopwatch::new(clock)
+        })
     }
 
-    /// Builds the key twice with `workers` threads each, timing the phases of the first build and
-    /// then the rest with `stopwatch`. Returns the key only if both builds agree.
-    fn build_checked(
+    /// Start timing only after both inputs are guarded. Return a key only if both builds agree.
+    fn build_checked<'a>(
         mode: KeyMode,
-        first_secret: &Node,
-        second_secret: &Node,
+        first: &mut Node,
+        second: &mut Node,
         pk_seed: Node,
-        workers: usize,
-        stopwatch: &mut Stopwatch,
+        start: impl FnOnce() -> Stopwatch<'a>,
     ) -> Result<(Self, KeygenTrace), SignError> {
-        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
+        let inputs = SecretInputs { first, second };
+        let workers = default_workers();
+        let stopwatch = &mut start();
+        let (sk_seed, sk_prf) = derive_secrets(inputs.first, inputs.second, mode);
         let secrets_ns = stopwatch.lap();
         let (first, top) =
             Self::build_derived(mode, &sk_seed, &sk_prf, pk_seed, workers, stopwatch);
-        let second = Self::build(mode, first_secret, second_secret, pk_seed, workers);
+        let second = Self::build(mode, inputs.first, inputs.second, pk_seed, workers);
         // No public key leaves before two computations of it agree.
         if first.public_key != second.public_key
             || first.key_digest != second.key_digest

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The reference signer wipes its secret inputs even when key generation unwinds, and clears derived secrets and partial or rejected signature buffers on drop.
+
 ## 0.4.0 (2026-12-06)
 
 ### Breaking changes

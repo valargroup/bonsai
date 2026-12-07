@@ -29,8 +29,8 @@ jobs:
       - name: The verifier builds without the signer or an allocator
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
       - run: cargo test --locked
-      - name: Check the verification hash counts
-        run: cargo test --locked --features trace --test verification_cost
+      - name: Check verification hash counts and signing cleanup
+        run: cargo test --locked --features trace --test verification_cost --test zeroize
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector

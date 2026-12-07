@@ -26,6 +26,19 @@ fn signing_sites(key: &SigningKey) -> BTreeMap<Site, u64> {
 }
 
 #[test]
+fn key_generation_wipes_both_inputs_if_the_first_clock_read_panics() {
+    let [mut first, mut second, public] = SEEDS;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        SigningKey::build_checked(KeyMode::Regular, &mut first, &mut second, public, || {
+            panic!("clock failed")
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(first, [0; N]);
+    assert_eq!(second, [0; N]);
+}
+
+#[test]
 fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
     for mode in [KeyMode::Regular, KeyMode::Custody] {
         let key = SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap();
