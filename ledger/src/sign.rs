@@ -49,7 +49,8 @@ impl Signer {
     }
 
     /// Writes the next chunk of the signature to `out` and returns its length: 0 once the
-    /// whole signature has been sent, `None` when no signature was started.
+    /// whole signature has been sent, `None` when no signature was started. It wipes the piece
+    /// buffer once the host has read the whole piece.
     pub fn next_chunk(&mut self, out: &mut [u8; CHUNK_BYTES]) -> Option<usize> {
         if self.sent == self.piece_len {
             let key = self.key.get()?.key()?;
@@ -59,6 +60,10 @@ impl Signer {
         let len = (self.piece_len - self.sent).min(CHUNK_BYTES);
         out[..len].copy_from_slice(&self.piece[self.sent..self.sent + len]);
         self.sent += len;
+        // The host has the whole piece now, so the buffer keeps none of it.
+        if self.sent == self.piece_len {
+            wipe(&mut self.piece);
+        }
         Some(len)
     }
 
