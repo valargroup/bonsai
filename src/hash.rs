@@ -111,9 +111,8 @@ impl Hashes {
         )
     }
 
-    /// Takes the prepared state of F and H (`short`), of T (`long`) or both from `other` and
-    /// keeps this instance's public seed. Tests of the checked signer use it to change a prepared
-    /// state.
+    /// Takes the prepared state of F (`short`), of T (`long`) or both from `other` and keeps this
+    /// instance's public seed. Tests of the checked signer use it to change a prepared state.
     #[cfg(all(test, feature = "sign"))]
     pub(crate) fn take_states(&mut self, other: &Self, short: bool, long: bool) {
         if short {
@@ -124,23 +123,7 @@ impl Hashes {
         }
     }
 
-    /// H hashes the address and both children in one final BLAKE2s block.
-    pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
-        #[cfg(feature = "trace")]
-        crate::trace::count_h();
-        tap!(
-            H(address[0], address[9]),
-            truncate(
-                &Blake2s256::from_core(self.short.clone())
-                    .chain_update(address)
-                    .chain_update(left)
-                    .chain_update(right)
-                    .finalize(),
-            )
-        )
-    }
-
-    /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
+    /// T: several nodes to one node, with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
@@ -246,7 +229,7 @@ pub(crate) fn fold_path(
             [sibling, node]
         };
         index >>= 1;
-        node = hashes.h(address_at(height, index), &pair[0], &pair[1]);
+        node = hashes.t(address_at(height, index), &pair);
     }
     node
 }
