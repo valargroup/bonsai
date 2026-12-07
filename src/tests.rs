@@ -45,7 +45,7 @@ fn counting_seeds() -> Seeds {
 }
 
 fn key(seeds: Seeds) -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, seeds[0], seeds[1], seeds[2])
+    SigningKey::from_seeds(KeyMode::Regular, seeds[0], seeds[1], seeds[2]).unwrap()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -129,7 +129,7 @@ fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     let mut honest = |name, comment, seeds: Seeds, message: Vec<u8>| {
         let key = key(seeds);
-        let signature = key.sign(&message).to_vec();
+        let signature = key.sign(&message).unwrap().to_vec();
         cases.push(Case {
             name,
             comment,
@@ -169,7 +169,7 @@ fn cases() -> Vec<Case> {
     let signer = key(seeds);
     let public_key = signer.public_key().to_vec();
     let message: Vec<u8> = (0..32).collect();
-    let signature = signer.sign(&message).to_vec();
+    let signature = signer.sign(&message).unwrap().to_vec();
     let mut invalid = |name, comment, public_key: &[u8], message: &[u8], signature: &[u8]| {
         cases.push(Case {
             name,
@@ -187,7 +187,7 @@ fn cases() -> Vec<Case> {
         "A valid signature of a different message under the same key.",
         &public_key,
         &message,
-        &signer.sign(b"another message"),
+        &signer.sign(b"another message").unwrap(),
     );
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
@@ -407,13 +407,13 @@ fn randomizer_counter(case: &Case) -> u32 {
 /// number of workers and once on one thread, and both keys must sign identically.
 fn custody_case() -> Case {
     let seeds = counting_seeds();
-    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]);
+    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]).unwrap();
     assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
         .find_map(|i| {
             let message = fixture_message(i);
-            let signature = custody.sign(&message);
+            let signature = custody.sign(&message).unwrap();
             let info = trace(&public_key, &message, &signature);
             (info.hypertree_index >= 1 << 31).then_some((message, signature))
         })
@@ -421,7 +421,7 @@ fn custody_case() -> Case {
     assert!(verify(&public_key, &message, &signature));
     let serial = SigningKey::build(KeyMode::Custody, seeds[0], seeds[1], seeds[2], 1);
     assert_eq!(serial.public_key(), public_key);
-    assert_eq!(serial.sign(&message), signature);
+    assert_eq!(serial.sign(&message), Ok(signature));
     Case {
         name: "custody-high-position",
         comment: "Full top tree, position bit 31 set.",
@@ -506,7 +506,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     let mut sums = String::new();
     for number in 130..140 {
         let message = fixture_message(number);
-        let signature = signer.sign(&message);
+        let signature = signer.sign(&message).unwrap();
         sums += &format!("{}  {number}.sig\n", hex(&Sha256::digest(signature)));
         files.push((format!("{number}.msg"), message));
         files.push((format!("{number}.sig"), signature.to_vec()));
@@ -522,7 +522,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         let signer = key(seeds);
         let mut message = b"keystone pq signature benchmark "[..28].to_vec();
         message.extend(iteration.to_be_bytes());
-        let fingerprint = Sha256::digest(signer.sign(&message));
+        let fingerprint = Sha256::digest(signer.sign(&message).unwrap());
         bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
     }
     files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
@@ -676,7 +676,11 @@ fn is_canonical_accepts_only_valid_signatures_with_the_smallest_counters() {
     let signer = key(counting_seeds());
     let public_key = signer.public_key();
     let message = b"second counter";
-    assert!(is_canonical(&public_key, message, &signer.sign(message)));
+    assert!(is_canonical(
+        &public_key,
+        message,
+        &signer.sign(message).unwrap()
+    ));
     for layer in 0..HEIGHTS.len() {
         let passed_over = Cell::new(false);
         let second_counter = signer.sign_with(message, |at, clear, sum| {
@@ -710,10 +714,10 @@ fn signs_and_verifies_messages_of_many_lengths() {
         177, 300,
     ] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
-        let signature = signer.sign(&message);
+        let signature = signer.sign(&message).unwrap();
         assert!(verify(&public_key, &message, &signature), "length {length}");
         assert!(
-            signature == signer.sign(&message),
+            signature == signer.sign(&message).unwrap(),
             "signing is deterministic"
         );
         assert_eq!(
@@ -728,8 +732,10 @@ fn signs_and_verifies_messages_of_many_lengths() {
 }
 
 /// A traced key setup and signature give the same key and signature as the untraced calls,
-/// lap each phase once, and count at least the hashes a regular key's structure needs. The
-/// counters are shared with tests running alongside, so only lower bounds are exact.
+/// lap each phase of the first computation once and the checks after it once (twice for a
+/// signature, whose first key-material check comes before the first computation), and count at
+/// least the hashes a regular key's structure needs. The counters are shared with tests running
+/// alongside, so only lower bounds are exact.
 #[cfg(feature = "trace")]
 #[test]
 fn tracing_changes_nothing_and_counts_every_hash() {
@@ -742,7 +748,8 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     let seeds = counting_seeds();
     crate::trace::reset();
     let (traced, keygen) =
-        SigningKey::from_seeds_traced(KeyMode::Regular, seeds[0], seeds[1], seeds[2], &mut clock);
+        SigningKey::from_seeds_traced(KeyMode::Regular, seeds[0], seeds[1], seeds[2], &mut clock)
+            .unwrap();
     let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
     assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(seeds).public_key());
@@ -751,22 +758,31 @@ fn tracing_changes_nothing_and_counts_every_hash() {
             keygen.secrets_ns,
             keygen.top.leaves_ns,
             keygen.top.merkle_ns,
-            keygen.top.pruned_ns
+            keygen.top.pruned_ns,
+            keygen.checks_ns
         ),
-        (1, 1, 1, 1)
+        (1, 1, 1, 1, 1)
     );
 
     let message = fixture_message(1);
     crate::trace::reset();
-    let (signature, sign) = traced.sign_traced(&message, &mut clock);
+    let (signature, sign) = traced.sign_traced(&message, &mut clock).unwrap();
     let counts = crate::trace::counts();
-    assert!(signature == traced.sign(&message));
+    assert!(signature == traced.sign(&message).unwrap());
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
     // Both lower trees rebuild their live one-time keys.
     assert!(counts.f >= 2 * (1 << LIVE_HEIGHTS[0]) * one_time_key);
     assert!(sign.randomizer_tries >= 1 && sign.wots_tries.iter().all(|&tries| tries >= 1));
-    assert_eq!((sign.randomizer_ns, sign.fors_ns, sign.paths_ns), (1, 1, 3));
+    assert_eq!(
+        (
+            sign.randomizer_ns,
+            sign.fors_ns,
+            sign.paths_ns,
+            sign.checks_ns
+        ),
+        (1, 1, 3, 2)
+    );
     assert_eq!(sign.wots_search_ns, [1; 3]);
     assert_eq!(sign.wots_chains_ns, [1; 3]);
     for tree in sign.lower_trees {
@@ -844,7 +860,8 @@ fn key_derivation_binds_the_published_parameter_block() {
 fn changing_either_secret_input_changes_every_one_time_key() {
     let [first, second, public] = counting_seeds();
     let other = [0x55; N];
-    let regular = |first, second| SigningKey::from_seeds(KeyMode::Regular, first, second, public);
+    let regular =
+        |first, second| SigningKey::from_seeds(KeyMode::Regular, first, second, public).unwrap();
     let base = regular(first, second);
     let base_leaves: BTreeSet<_> = base.top_levels()[0].iter().collect();
     assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);

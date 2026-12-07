@@ -1,9 +1,10 @@
 //! Tests of the checked signer and the checked key generation under the faults of
-//! `crate::fault`.
+//! `crate::fault`. The negative controls call the single unchecked computation that only the
+//! crate can reach.
 use super::*;
 use crate::fault::{self, Site};
 use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
-use std::{collections::BTreeMap, panic, vec::Vec};
+use std::{collections::BTreeMap, vec::Vec};
 
 const SEEDS: [Node; 3] = [[0x11; N], [0x22; N], [0x33; N]];
 const MESSAGE: &[u8] = b"Bonsai checked signing";
@@ -11,27 +12,32 @@ const MESSAGE: &[u8] = b"Bonsai checked signing";
 const BIT: u8 = 5;
 
 fn regular_key() -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2])
+    SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap()
 }
 
-/// How often one signature of [`MESSAGE`] reaches each fault site class.
+/// One unchecked build of the key in `mode`.
+fn one_build(mode: KeyMode) -> SigningKey {
+    SigningKey::build(mode, SEEDS[0], SEEDS[1], SEEDS[2], default_workers())
+}
+
+/// How often one computation of a signature of [`MESSAGE`] reaches each fault site class.
 fn signing_sites(key: &SigningKey) -> BTreeMap<Site, u64> {
-    fault::record(|| key.sign(MESSAGE)).1
+    fault::record(|| key.sign_once(MESSAGE)).1
 }
 
 #[test]
 fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
-    let unchecked = regular_key();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let key = SigningKey::from_seeds_checked(mode, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap();
+        let key = SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap();
+        let unchecked = one_build(mode);
         assert_eq!(key.mode(), mode);
-        assert_eq!(
-            key.public_key() == unchecked.public_key(),
-            mode == KeyMode::Regular
-        );
+        assert_eq!(key.public_key(), unchecked.public_key(), "{mode:?}");
         for message in [&b""[..], MESSAGE, &[0xa5; 52]] {
-            let signature = key.sign_checked(message).unwrap();
-            assert!(signature == key.sign(message), "{mode:?}");
+            let signature = key.sign(message).unwrap();
+            assert!(
+                signature == unchecked.sign_once(message).unwrap(),
+                "{mode:?}"
+            );
         }
     }
 }
@@ -49,8 +55,7 @@ fn a_fault_in_either_computation_withholds_the_signature() {
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first computation and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
-            let (result, fired) =
-                fault::inject(site, occurrence, BIT, || key.sign_checked(MESSAGE));
+            let (result, fired) = fault::inject(site, occurrence, BIT, || key.sign(MESSAGE));
             assert!(fired, "{site:?} at {occurrence}");
             // An accepted randomizer that a regular key must reject selects a leaf outside the
             // live subtrees. That computation fails before it reads a sibling path there.
@@ -71,9 +76,10 @@ fn a_fault_in_either_computation_withholds_the_signature() {
 #[test]
 fn a_skipped_randomizer_gives_a_valid_signature_at_another_position() {
     let key = regular_key();
-    let honest = key.sign(MESSAGE);
-    let (skipped, fired) =
-        fault::inject(Site::RandomizerSearch(true), 0, BIT, || key.sign(MESSAGE));
+    let honest = key.sign_once(MESSAGE).unwrap();
+    let (skipped, fired) = fault::inject(Site::RandomizerSearch(true), 0, BIT, || {
+        key.sign_once(MESSAGE).unwrap()
+    });
     assert!(fired);
     assert!(skipped[..N] != honest[..N]);
     assert!(verify(&key.public_key(), MESSAGE, &skipped));
@@ -89,7 +95,7 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     use Site::{Derived, Search, F, H, T};
     let key = regular_key();
     let public_key = key.public_key();
-    let honest = key.sign(MESSAGE);
+    let honest = key.sign_once(MESSAGE).unwrap();
     let mut released = Vec::new();
     for (&site, &count) in &signing_sites(&key) {
         // A changed decision of the randomizer search changes the position (see
@@ -98,7 +104,8 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
         if matches!(site, Site::RandomizerSearch(_)) {
             continue;
         }
-        let (faulty, fired) = fault::inject(site, count / 2, BIT, || key.sign(MESSAGE));
+        let (faulty, fired) =
+            fault::inject(site, count / 2, BIT, || key.sign_once(MESSAGE).unwrap());
         assert!(fired, "{site:?}");
         // No other fault site touches the randomizer's computation, so the signature uses the
         // honest one-time keys. If it verifies and differs from the honest signature, one of
@@ -141,7 +148,7 @@ fn a_changed_key_material_withholds_every_signature() {
         let mut key = regular_key();
         corrupt(&mut key);
         assert_eq!(
-            key.sign_checked(MESSAGE).err(),
+            key.sign(MESSAGE).err(),
             Some(SignError::KeyMaterialChanged),
             "{name}"
         );
@@ -152,10 +159,10 @@ fn a_changed_key_material_withholds_every_signature() {
     // value than it should. Only the key-material check withholds it.
     let mut key = regular_key();
     key.sk_prf[3] ^= 0x10;
-    let signature = key.sign(MESSAGE);
-    assert!(signature == key.sign(MESSAGE));
+    let signature = key.sign_once(MESSAGE).unwrap();
+    assert!(signature == key.sign_once(MESSAGE).unwrap());
     assert!(verify(&key.public_key(), MESSAGE, &signature));
-    assert!(signature != regular_key().sign(MESSAGE));
+    assert!(signature != regular_key().sign_once(MESSAGE).unwrap());
 }
 
 /// Both computations read the top tree from key generation, and the key-material digest does
@@ -164,16 +171,13 @@ fn a_changed_key_material_withholds_every_signature() {
 /// verification step withholds the signature.
 #[test]
 fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
-    let honest = regular_key().sign(MESSAGE);
+    let honest = regular_key().sign_once(MESSAGE).unwrap();
     let mut key = regular_key();
     for leaf in &mut key.top[0] {
         leaf[0] ^= 1;
     }
-    assert_eq!(
-        key.sign_checked(MESSAGE).err(),
-        Some(SignError::DoesNotVerify)
-    );
-    let faulty = key.sign(MESSAGE);
+    assert_eq!(key.sign(MESSAGE).err(), Some(SignError::DoesNotVerify));
+    let faulty = key.sign_once(MESSAGE).unwrap();
     assert!(!verify(&key.public_key(), MESSAGE, &faulty));
     let top_path = SIGNATURE_BYTES - HEIGHTS[TOP_LAYER] * N;
     assert!(faulty[..top_path] == honest[..top_path]);
@@ -191,11 +195,12 @@ fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
         let mut key = regular_key();
         key.hashes.take_states(&other, short, long);
         assert_eq!(
-            key.sign_checked(MESSAGE).err(),
+            key.sign(MESSAGE).err(),
             Some(SignError::DoesNotVerify),
             "F and H state changed: {short}, T state changed: {long}"
         );
-        assert!(!verify(&key.public_key(), MESSAGE, &key.sign(MESSAGE)));
+        let faulty = key.sign_once(MESSAGE).unwrap();
+        assert!(!verify(&key.public_key(), MESSAGE, &faulty));
     }
 }
 
@@ -203,8 +208,9 @@ fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
 /// and T outputs and the derived siblings of the top tree.
 #[test]
 fn a_fault_in_key_generation_withholds_the_key() {
-    let honest = regular_key().public_key();
-    let sites = fault::record(regular_key).1;
+    let regular_build = || one_build(KeyMode::Regular);
+    let honest = regular_build().public_key();
+    let sites = fault::record(regular_build).1;
     assert_eq!(
         sites.keys().copied().collect::<Vec<_>>(),
         [
@@ -216,7 +222,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
             Site::Derived(2)
         ]
     );
-    let checked = || SigningKey::from_seeds_checked(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]);
+    let checked = || SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]);
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first build and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
@@ -230,7 +236,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
         }
         // One build alone gives another public key. After a restart the signer derives the
         // honest key again, which cannot sign for it.
-        let (faulty, fired) = fault::inject(site, count / 2, BIT, regular_key);
+        let (faulty, fired) = fault::inject(site, count / 2, BIT, regular_build);
         assert!(fired, "{site:?}");
         assert_ne!(faulty.public_key(), honest, "{site:?}");
     }
@@ -238,13 +244,13 @@ fn a_fault_in_key_generation_withholds_the_key() {
     // A custody key's top tree does not depend on SK.prf, so a wrong SK.prf (the second
     // occurrence of `Secret`) leaves the public key unchanged. Only the comparison of the
     // key-material digests withholds that key.
-    let custody = || SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2]);
+    let custody = || one_build(KeyMode::Custody);
     let (faulty, fired) = fault::inject(Site::Secret, 1, BIT, custody);
     assert!(fired);
     assert_eq!(faulty.public_key(), custody().public_key());
     assert_ne!(faulty.key_digest, custody().key_digest);
     let (result, fired) = fault::inject(Site::Secret, 1, BIT, || {
-        SigningKey::from_seeds_checked(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2])
+        SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2])
     });
     assert!(fired);
     assert_eq!(result.err(), Some(SignError::Mismatch));
@@ -253,7 +259,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
 #[test]
 fn an_exhausted_search_returns_an_error_and_no_signature() {
     let key = regular_key();
-    let honest = key.sign(MESSAGE);
+    let honest = key.sign(MESSAGE).unwrap();
     // The first counter that succeeds in each search.
     let (_, _, tries) = key.randomizer(MESSAGE).unwrap();
     let mut searches = vec![(SignError::RandomizerExhausted, tries - 1)];
@@ -265,15 +271,9 @@ fn an_exhausted_search_returns_an_error_and_no_signature() {
     }
     for (exhausted, first) in searches {
         assert!(first > 0, "{exhausted:?}");
-        let short = 0..=first - 1;
-        let result = fault::bounded(exhausted, short.clone(), || key.sign_checked(MESSAGE));
+        let result = fault::bounded(exhausted, 0..=first - 1, || key.sign(MESSAGE));
         assert_eq!(result.err(), Some(exhausted));
-        // `sign` keeps its contract and panics.
-        let unwound = fault::bounded(exhausted, short, || {
-            panic::catch_unwind(panic::AssertUnwindSafe(|| key.sign(MESSAGE)))
-        });
-        assert!(unwound.is_err(), "{exhausted:?}");
-        let result = fault::bounded(exhausted, 0..=first, || key.sign_checked(MESSAGE));
+        let result = fault::bounded(exhausted, 0..=first, || key.sign(MESSAGE));
         assert!(result == Ok(honest), "{exhausted:?}");
     }
     // Each search stops after the last 32-bit counter. Neither of the last two counters
@@ -282,9 +282,7 @@ fn an_exhausted_search_returns_an_error_and_no_signature() {
         .into_iter()
         .chain((0..HEIGHTS.len()).map(|layer| SignError::CounterExhausted { layer }));
     for exhausted in searches {
-        let result = fault::bounded(exhausted, u32::MAX - 1..=u32::MAX, || {
-            key.sign_checked(MESSAGE)
-        });
+        let result = fault::bounded(exhausted, u32::MAX - 1..=u32::MAX, || key.sign(MESSAGE));
         assert_eq!(result.err(), Some(exhausted));
     }
 }

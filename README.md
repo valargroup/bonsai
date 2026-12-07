@@ -21,17 +21,20 @@ Expected output: `Signature verified.`
 As a library, `zpq_blake2_160::verify(public_key, message, signature) -> bool` takes byte slices and needs no allocator or standard library. `zpq_blake2_160::SigningKey` is the reference signer:
 
 ```rust
-use zpq_blake2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{KeyMode, SignError, SigningKey};
 
-let (first_secret, second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
-let key = SigningKey::from_seeds(KeyMode::Regular, first_secret, second_secret, pk_seed);
-let signature = key.sign(b"message");
-assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
+fn main() -> Result<(), SignError> {
+    let (first_secret, second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
+    let key = SigningKey::from_seeds(KeyMode::Regular, first_secret, second_secret, pk_seed)?;
+    let signature = key.sign(b"message")?;
+    assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
+    Ok(())
+}
 ```
 
 `from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
-`SigningKey::sign` computes a signature once and checks nothing. `SigningKey::sign_checked` returns the same bytes only after two computations agree, the signature verifies and the key material matches a digest taken at key generation, at about twice the cost. `SigningKey::from_seeds_checked` builds the key twice and returns it only if both builds agree. `zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
+`SigningKey::from_seeds` builds the key twice and returns it only if both builds agree. `SigningKey::sign` computes a signature twice and returns it only after the two computations agree, the signature verifies and the key material matches a digest taken at key generation. Each costs about twice one computation. On any failed check, either returns a `SignError` and no key or signature byte. The crate has no public call that skips these checks. `zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
 
 The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
 
