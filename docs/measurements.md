@@ -52,13 +52,13 @@ The [v1 native keyed samples](ledger-native-blake2-v1-streaming.csv) and [HMAC s
 
 The host started with an empty companion cache and kept it across all ten messages, recording 20 lower-tree fills and 0 hits. Timing included host work and USB transfers through the last device reply. The host then verified each signature independently in Python and compared the public key and every 7,812-byte signature with the Rust fixtures. Verification and file writes were outside the timer.
 
-Compared with the earlier native keyed run using the v2 key label, setup took 0.22% longer, median signing took 0.05% longer, mean signing took 0.06% less time and p90 took 0.13% longer.
+Compared with the earlier native keyed run using an experimental key label, setup took 0.22% longer, median signing took 0.05% longer, mean signing took 0.06% less time and p90 took 0.13% longer.
 
 Switching from HMAC to native keyed mode changes the key, randomizer search and WOTS+C counter searches. Ten messages and one setup per build cannot isolate the cost of keyed mode or establish a repeatable speedup.
 
-### Historical native keyed BLAKE2 with the v2 key label
+### Historical native keyed BLAKE2 with an experimental key label
 
-The signatures and checksums in this run correspond to the earlier build linked below. That build used the key derivation label `ZPQ-B2SB-160/key/v2` and BLAKE2b parents. Its signing secrets differ from those of both builds in the parent hash comparison.
+The signatures and checksums in this run correspond to the earlier build linked below. That build used an experimental key derivation label and BLAKE2b parents. Its signing secrets differ from those of both builds in the parent hash comparison.
 
 On December 6, 2026, a physical Nano S Plus running OS 1.7.0 signed public fixture messages 130–139 in order over USB HID. The [default streaming build](https://github.com/valargroup/bonsai/commit/79f60ac25483082cc2cfd4a9e44d05fd8f98fdc1) had application hash `91e5a45cdd788b5531ccbe81c8aade7ff5295bc5fbfd4a812258f48d4f50b4cc`. The separate benchmark build was excluded.
 
