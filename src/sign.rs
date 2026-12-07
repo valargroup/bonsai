@@ -3,7 +3,7 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop but is not hardened against side channels or fault injection.
-use crate::backend::{Backend, Hmac, Signer, State};
+use crate::backend::KeyedBlake2b;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
@@ -15,17 +15,15 @@ use crate::trace::KeygenTrace;
 use crate::trace::{SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
 use alloc::{vec, vec::Vec};
+use blake2::{Blake2b512, Digest};
 use zeroize::Zeroize;
-
-/// HMAC-SHA512 on the signer's SHA-512 core.
-type SignerHmac = Hmac<<Signer as Backend>::Long>;
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
-/// Selects the top tree built from the input seeds. Both modes share a verifier.
+/// Selects the top tree built during key generation. Both modes share a verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum KeyMode {
@@ -34,17 +32,16 @@ pub enum KeyMode {
 }
 
 /// Derives SK.seed (role 0), SK.prf (role 1) and the public seed S (role 2), in that order, from
-/// the secret. The whole secret is the HMAC key, so changing any byte of it changes all three.
-/// The HMAC message is the key label, the mode and role bytes, then the SHA-512 hash of the
-/// parameter block, so each mode and each parameter set gets its own seeds.
+/// the secret. The whole secret is the BLAKE2b key, so changing any byte of it changes all three.
+/// The BLAKE2b message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of
+/// the parameter block, so each mode and each parameter set gets its own seeds.
 ///
 /// S is a function of the secret, the mode and the parameter block only. No caller can choose
 /// or influence it, and no derived seed is an input to it. It erases its copy of the secret.
 pub(crate) fn derive_secrets(mut secret: [u8; SECRET_BYTES], mode: KeyMode) -> (Node, Node, Node) {
-    let parameters = <Signer as Backend>::Long::new().hash(&[&PARAMETER_BLOCK]);
+    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| -> Node {
-        let mut mac = SignerHmac::new(&secret);
-        mac.update(KEY_LABEL);
+        let mut mac = KeyedBlake2b::new(&secret, KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         mac.finalize()[..N].try_into().unwrap()
@@ -60,12 +57,12 @@ pub struct SigningKey {
     sk_seed: Node,
     sk_prf: Node,
     public_key: [u8; PUBLIC_KEY_BYTES],
-    hashes: Hashes<Signer>,
+    hashes: Hashes,
     top: Levels,
 }
 
 impl SigningKey {
-    /// Derives the key from its 40-byte secret, which derives every secret value, every
+    /// Derives the key from its 40-byte secret, which derives `SK.seed`, `SK.prf`, every
     /// randomizer and the public seed. Choose the secret uniformly at random for each key, or
     /// derive it with a keyed pseudorandom function on a path unique to that key. The same
     /// secret gives a different key, with a different public seed, in each mode. The key keeps
@@ -131,7 +128,7 @@ impl SigningKey {
             sk_seed,
             sk_prf,
             public_key: [0; PUBLIC_KEY_BYTES],
-            hashes: Hashes::<Signer>::new(&pk_seed),
+            hashes: Hashes::new(&pk_seed),
             top: Vec::new(),
         };
         let top = Position::new(TOP_LAYER, 0);
@@ -243,14 +240,13 @@ impl SigningKey {
         out.try_into().expect("the fields add up to a signature")
     }
 
-    /// Tries counters from zero until the position belongs to the prepared top tree. The HMAC
+    /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
     /// takes the message, so the randomizer depends on it through the secret key. The counter
-    /// comes last, so the HMAC state after the message is computed once and each trial appends
+    /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
     /// four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
     fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = SignerHmac::new(&self.sk_prf);
-        mac.update(&self.public_key[..N]);
+        let mut mac = KeyedBlake2b::new(&self.sk_prf, &self.public_key[..N]);
         mac.update(MESSAGE_LABEL);
         mac.update(message);
         for counter in 0..=u32::MAX {
@@ -259,7 +255,7 @@ impl SigningKey {
             let tag = attempt.finalize();
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest::<Signer>(&randomizer, &self.public_key, message);
+            let digest = message_digest(&randomizer, &self.public_key, message);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
@@ -316,9 +312,10 @@ impl SigningKey {
                 }
                 index >>= 1;
                 height += 1;
-                node = self.hashes.t(
+                node = self.hashes.h(
                     key.fors_node(height as u32, (first >> height) + index),
-                    &[waiting[height - 1], node],
+                    &waiting[height - 1],
+                    &node,
                 );
             }
         }
@@ -352,7 +349,7 @@ impl SigningKey {
         out: &mut Vec<u8>,
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let mut search = wots::DigitSearch::new(&self.hashes, key, message);
+        let search = wots::DigitSearch::new(&self.hashes, key, message);
         let (counter, words) = (0..=u32::MAX)
             .find_map(|counter| {
                 let counter = counter.to_be_bytes();
@@ -387,13 +384,14 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = SignerHmac::new(&self.sk_prf);
-            mac.update(&self.public_key[..N]);
+            let mut mac = KeyedBlake2b::new(&self.sk_prf, &self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             pair.push(mac.finalize()[..N].try_into().unwrap());
-            let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
+            let parent = self
+                .hashes
+                .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
             levels.push(vec![parent]);
         }
         let trace = TreeTrace {
@@ -444,7 +442,7 @@ impl Drop for SigningKey {
 }
 
 fn merkle_levels(
-    hashes: &Hashes<Signer>,
+    hashes: &Hashes,
     leaves: Vec<Node>,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Levels {
@@ -457,7 +455,7 @@ fn merkle_levels(
         let parents = below
             .chunks_exact(2)
             .zip(0..)
-            .map(|(pair, index)| hashes.t(address_at(height, index), pair))
+            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
             .collect();
         levels.push(parents);
     }

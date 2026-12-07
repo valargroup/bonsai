@@ -2,7 +2,6 @@
 //!
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
-use crate::backend::Signer;
 use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
 use crate::params::{
     DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
@@ -11,9 +10,10 @@ use crate::params::{
 };
 use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, KeyMode, SigningKey};
+use blake2::{digest::Mac, Blake2bMac512};
+use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
-use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256, Sha512};
+use sha2::Sha256;
 use std::{
     collections::BTreeSet,
     env, format, fs,
@@ -29,16 +29,20 @@ type Secret = [u8; SECRET_BYTES];
 /// The public test secret of the Ledger research firmware (`ledger/src/fixture.rs`): its seeds
 /// for roles 5 and 6, in that order.
 fn fixture_secret(key_number: u32) -> Secret {
+    ledger_secret(key_number, [5 ^ 0xc0, 6 ^ 0xc0])
+}
+
+fn ledger_secret(key_number: u32, roles: [u8; 2]) -> Secret {
     let counter = key_number.to_le_bytes();
     core::array::from_fn(|i| {
-        let (role, i) = (5 + (i / N) as u8, i % N);
-        (role ^ 0xc0) ^ counter[i % 4] ^ (i as u8).wrapping_mul(29)
+        let (role, i) = (roles[i / N], i % N);
+        role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29)
     })
 }
 
 /// The numbered message the firmware signs.
 fn fixture_message(number: u32) -> Vec<u8> {
-    let mut message = b"ZPQ-SHA2-160 fixture message no.".to_vec();
+    let mut message = b"ZPQ-B2SB-160 fixture message no.".to_vec();
     message.extend(number.to_be_bytes());
     message
 }
@@ -82,9 +86,9 @@ struct Trace {
 }
 
 fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) -> Trace {
-    let hashes = Hashes::<Signer>::new(public_key[..N].try_into().unwrap());
+    let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut signature = Reader(signature);
-    let digest = message_digest::<Signer>(&signature.node(), public_key, message);
+    let digest = message_digest(&signature.node(), public_key, message);
     let fors_public_key = fors::public_key_from_signature(&hashes, &digest, &mut signature);
     let mut signed = fors_public_key;
     let mut index = digest.index;
@@ -94,10 +98,10 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
     let mut digit_sums = [0; HEIGHTS.len()];
     let layer_roots = core::array::from_fn(|layer| {
         let key = Position::new(layer, index);
-        let counter = signature.take(WOTS_COUNTER_BYTES).try_into().unwrap();
+        let counter = signature.take(WOTS_COUNTER_BYTES);
         let (clear, digits) = wots::digits(&hashes, key, &signed, counter);
         leading_zero[layer] = clear;
-        counters[layer] = u32::from_be_bytes(*counter);
+        counters[layer] = u32::from_be_bytes(counter.try_into().unwrap());
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
         let path = signature.take(HEIGHTS[layer] * N);
@@ -353,7 +357,7 @@ fn smallest_counters(
     signature: &[u8],
 ) -> [bool; HEIGHTS.len()] {
     let trace = trace(public_key, message, signature);
-    let hashes = Hashes::<Signer>::new(public_key[..N].try_into().unwrap());
+    let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut index = trace.hypertree_index;
     core::array::from_fn(|layer| {
         let key = Position::new(layer, index);
@@ -371,15 +375,15 @@ fn smallest_counters(
     })
 }
 
-/// The randomizer for one counter, with the HMAC message laid out as the specification gives it:
+/// The randomizer for one counter, with the BLAKE2b message laid out as the specification gives it:
 /// the public seed, the message label, the message, then the counter.
 fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: u32) -> [u8; N] {
     let mut transcript = public_key[..N].to_vec();
-    transcript.extend(b"ZPQ-SHA2-160/FORS/v1");
+    transcript.extend(b"ZPQ-B2SB-160/FORS/v1");
     transcript.extend(message);
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 44 + message.len());
-    let mut mac = Hmac::<Sha512>::new_from_slice(sk_prf).unwrap();
+    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -435,7 +439,7 @@ fn custody_case() -> Case {
 }
 
 fn json(cases: &[Case]) -> String {
-    let mut out = String::from("{\n  \"scheme\": \"ZPQ-SHA2-160\",\n");
+    let mut out = String::from("{\n  \"scheme\": \"ZPQ-B2SB-160\",\n");
     out += &format!("  \"public_key_bytes\": {PUBLIC_KEY_BYTES},\n");
     out += &format!("  \"signature_bytes\": {SIGNATURE_BYTES},\n");
     out += &format!(
@@ -444,8 +448,8 @@ fn json(cases: &[Case]) -> String {
     );
     out += &format!("  \"parameter_block\": \"{}\",\n", hex(&PARAMETER_BLOCK));
     out += &format!(
-        "  \"parameter_block_sha512\": \"{}\",\n  \"cases\": [\n",
-        hex(&Sha512::digest(PARAMETER_BLOCK))
+        "  \"parameter_block_blake2b\": \"{}\",\n  \"cases\": [\n",
+        hex(&Blake2b512::digest(PARAMETER_BLOCK))
     );
     for (number, case) in cases.iter().enumerate() {
         let mut fields = vec![
@@ -513,6 +517,16 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         files.push((format!("{number}.sig"), signature.to_vec()));
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
+    // The Ledger phase benchmark uses different public fixtures from the streaming app.
+    let mut bench = String::new();
+    for iteration in 0u32..10 {
+        let signer = key(ledger_secret(iteration, [9, 10]));
+        let mut message = b"keystone pq signature benchmark "[..28].to_vec();
+        message.extend(iteration.to_be_bytes());
+        let fingerprint = Sha256::digest(signer.sign(&message));
+        bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
+    }
+    files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
     let mut cases = cases();
     cases.push(custody_case());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
@@ -646,9 +660,10 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_secret());
     let public_key = signer.public_key();
-    // Exercise SHA-512 padding and block boundaries in both message-dependent inputs.
+    // Exercise BLAKE2b-512 final block boundaries in both message-dependent inputs.
     for length in [
-        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 67, 68, 110, 111, 126, 127, 159, 160, 300,
+        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 49, 83, 84, 85, 87, 88, 89, 127, 128, 129, 175, 176,
+        177, 300,
     ] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
         let signature = signer.sign(&message);
@@ -714,12 +729,12 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     }
 }
 
-/// The digit hash G is SHA-256 of the public seed padded to 64 bytes, the 22-byte address of
+/// The digit hash G is BLAKE2s-256 of the public seed padded to 64 bytes, the 22-byte address of
 /// type 7 with words (leaf, 0, 0), the signed node and the 4-byte counter: 110 bytes in all.
 #[test]
 fn digits_skip_exactly_the_leading_bit() {
     let seed = [7; N];
-    let hashes = Hashes::<Signer>::new(&seed);
+    let hashes = Hashes::new(&seed);
     let key = Position::new(1, 12345);
     let mut address = [0; 22];
     address[0] = 1;
@@ -732,7 +747,7 @@ fn digits_skip_exactly_the_leading_bit() {
         let (clear, digits) = wots::digits(&hashes, key, &[9; N], &c);
         let input = [&seed[..], &[0; 64 - N], &address, &[9; N], &c].concat();
         assert_eq!(input.len(), 110);
-        let digest = Sha256::digest(&input);
+        let digest = Blake2s256::digest(&input);
         assert_eq!(clear, digest[0] & 0x80 == 0);
         assert_eq!(digits[0], (digest[0] as u32 >> 4) & 7);
         assert_eq!(digits[WOTS_CHAINS - 1], digest[N - 1] as u32 & 7);
@@ -741,21 +756,30 @@ fn digits_skip_exactly_the_leading_bit() {
 
 /// F and G hash under one public seed, so they must never share an input. G's input is 110
 /// bytes and F's is 106, and G's address type, 7, is one that F never takes. G with a zero
-/// counter is F's input plus four zero bytes, so it would match F's padded block if the lengths
-/// were not part of SHA-256's padding.
+/// counter is F's input plus four zero bytes; BLAKE2s still tells them apart, because it
+/// compresses the byte count with the final block.
 #[test]
 fn digit_hash_never_shares_an_input_with_f() {
     let seed = [3; N];
-    let hashes = Hashes::<Signer>::new(&seed);
+    let hashes = Hashes::new(&seed);
     let key = Position::new(2, 77);
     let node = [0x42; N];
     let address = key.digits_address();
-    let g = hashes.g(address, &node, &[0; 4]);
+    let g = hashes
+        .digit_prefix(key, &node)
+        .chain_update([0; 4])
+        .finalize();
     let padded_seed = [&seed[..], &[0; 64 - N]].concat();
     let f_input = [&padded_seed[..], &address, &node].concat();
-    assert_eq!(hashes.f(address, &node)[..], Sha256::digest(&f_input)[..N]);
-    assert_eq!(g[..], Sha256::digest([&f_input[..], &[0; 4]].concat())[..N]);
-    assert_ne!(hashes.f(address, &node), g);
+    assert_eq!(
+        hashes.f(address, &node)[..],
+        Blake2s256::digest(&f_input)[..N]
+    );
+    assert_eq!(
+        g[..],
+        Blake2s256::digest([&f_input[..], &[0; 4]].concat())[..]
+    );
+    assert_ne!(hashes.f(address, &node)[..], g[..N]);
 }
 
 /// Key derivation hashes the parameter block, and the specification publishes that hash.
@@ -764,23 +788,22 @@ fn digit_hash_never_shares_an_input_with_f() {
 #[test]
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
-        hex(&Sha512::digest(PARAMETER_BLOCK)),
-        "c7f23176d208ac9d2a8508fe13131dbd3841b7603e17a2324809cc38d875ce6f\
-         08b88fb95a56aeba58679ab2dded686a388fc59dcf545ece653a260aab6cb219"
+        hex(&Blake2b512::digest(PARAMETER_BLOCK)),
+        "392d65332d6b9ad7be438b9af97087c61c661cf5bb146e72551ae82ac47ae09330d50c93db60d197112753ce960d1423fc78235720b598bb0d4f2f9096682de3"
     );
     let secret: Secret = core::array::from_fn(|i| 9 + (i / N) as u8);
     let mut seeds = Vec::new();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
         let derived = derive_secrets(secret, mode);
         for (role, seed) in [(0, derived.0), (1, derived.1), (2, derived.2)] {
-            // The HMAC key and message exactly as the specification lays them out. The public
+            // The BLAKE2b key and message exactly as the specification lays them out. The public
             // seed (role 2) has the same inputs as the two secret seeds and none of its own.
             let key = secret;
-            let mut message = b"ZPQ-SHA2-160/key/v2".to_vec();
+            let mut message = b"ZPQ-B2SB-160/key/v2".to_vec();
             message.extend([mode as u8, role]);
-            message.extend(Sha512::digest(PARAMETER_BLOCK));
+            message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
-            let mut mac = Hmac::<Sha512>::new_from_slice(&key).unwrap();
+            let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(seed[..], mac.finalize().into_bytes()[..N]);
             seeds.push(seed);
@@ -861,7 +884,7 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {
             let randomizer = randomizer_for(&sk_prf, public_key, &case.message, counter);
-            message_digest::<Signer>(&randomizer, public_key, &case.message).index
+            message_digest(&randomizer, public_key, &case.message).index
         };
         match mode_of(&case) {
             KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
@@ -885,31 +908,25 @@ fn message_hashes_follow_the_specified_layout() {
     let randomizer = [0xa5; N];
     for message in [&b""[..], b"short", &[0x77; 48], &[0x77; 300]] {
         let inner_input = [
-            b"ZPQ-SHA2-160/FORS/v1",
+            b"ZPQ-B2SB-160/FORS/v1",
             &randomizer[..],
             &public_key[..],
             message,
         ]
         .concat();
-        let inner: [u8; 64] = Sha512::digest(&inner_input).into();
-        assert_eq!(
-            inner,
-            inner_hash::<Signer>(&randomizer, &public_key, message)
-        );
+        let inner: [u8; 64] = Blake2b512::digest(&inner_input).into();
+        assert_eq!(inner, inner_hash(&randomizer, &public_key, message));
 
         let digest_input = [
-            b"ZPQ-SHA2-160/DGST/v1",
+            b"ZPQ-B2SB-160/DGST/v1",
             &randomizer[..],
             &public_key[..N],
             &inner[..],
             &[0; 4],
         ]
         .concat();
-        let digest: [u8; 64] = Sha512::digest(&digest_input).into();
-        assert_eq!(
-            digest,
-            message_hash::<Signer>(&randomizer, &public_key, message)
-        );
+        let digest: [u8; 64] = Blake2b512::digest(&digest_input).into();
+        assert_eq!(digest, message_hash(&randomizer, &public_key, message));
 
         assert_eq!(inner_input.len(), 80 + message.len());
         assert_eq!(digest_input.len(), 128);
@@ -921,11 +938,11 @@ fn message_hashes_follow_the_specified_layout() {
 
 #[test]
 fn direct_digit_search_matches_the_reference_digits() {
-    let hashes = Hashes::<Signer>::new(&[0x5a; N]);
+    let hashes = Hashes::new(&[0x5a; N]);
     for (layer, index, fill) in [(0, 3, 0x11), (1, 200, 0x7e), (2, 65_535, 0xc4)] {
         let key = Position::new(layer, index);
         let message = core::array::from_fn(|i| fill ^ (i as u8).wrapping_mul(13));
-        let mut search = wots::DigitSearch::new(&hashes, key, &message);
+        let search = wots::DigitSearch::new(&hashes, key, &message);
         for counter in 0..3_000u32 {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
@@ -939,55 +956,99 @@ fn direct_digit_search_matches_the_reference_digits() {
 }
 
 #[test]
-fn long_hash_core_matches_sha512() {
-    use crate::backend::{Sha512Core, State};
-    let input: Vec<u8> = (0..600u32).map(|i| (i * 7 + 3) as u8).collect();
-    for length in 0..=input.len() {
-        // Feed the input in two uneven parts so every buffer boundary is crossed.
-        let (first, second) = input[..length].split_at(length / 3);
-        let mut core = Sha512Core::new();
-        core.update(first);
-        core.update(second);
-        assert_eq!(
-            core.finish()[..],
-            Sha512::digest(&input[..length])[..],
-            "length {length}"
-        );
-    }
-}
-
-#[test]
-fn compact_sha512_matches_sha2() {
-    use sha2::digest::generic_array::GenericArray;
-    let mut ours = [0x0123_4567_89ab_cdef_u64; 8];
-    let mut theirs = ours;
-    for round in 0..200u32 {
-        let block: [u8; 128] = core::array::from_fn(|i| (i as u32 * 31 + round * 17) as u8);
-        crate::sha512::compress(&mut ours, &block);
-        sha2::compress512(
-            &mut theirs,
-            core::slice::from_ref(GenericArray::from_slice(&block)),
-        );
-        assert_eq!(ours, theirs, "round {round}");
-    }
-}
-
-#[test]
-fn signer_hmac_matches_the_hmac_crate() {
-    use crate::backend::{Hmac as SignerHmac, Sha512Core};
-    for key_len in [0usize, 20, 40, 127, 128, 129, 300] {
-        let key: Vec<u8> = (0..key_len).map(|i| (i * 7 + 1) as u8).collect();
-        for message_len in [0usize, 1, 111, 112, 128, 300] {
-            let message: Vec<u8> = (0..message_len).map(|i| (i * 13 + 5) as u8).collect();
-            let mut ours = SignerHmac::<Sha512Core>::new(&key);
-            ours.update(&message);
-            let mut theirs = Hmac::<Sha512>::new_from_slice(&key).unwrap();
-            theirs.update(&message);
-            assert_eq!(
-                ours.finalize()[..],
-                theirs.finalize().into_bytes()[..],
-                "key {key_len}, message {message_len}"
-            );
+fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
+    use crate::backend::KeyedBlake2b;
+    let mut key = [0; 40];
+    key[..20].fill(0xa7);
+    for key in [&key[..20], &key[..]] {
+        for len in [1, 123, 124, 125, 127, 128, 129, 256, 300] {
+            let message = vec![0x42; len];
+            let mut prefix = KeyedBlake2b::new(key, &message[..1]);
+            prefix.update(&[]);
+            prefix.update(&message[1..]);
+            for counter in [0u32, 255, 256, u32::MAX] {
+                let mut attempt = prefix.clone();
+                attempt.update(&counter.to_be_bytes());
+                let mut reference = Blake2bMac512::new_from_slice(key).unwrap();
+                reference.update(&message);
+                reference.update(&counter.to_be_bytes());
+                assert_eq!(
+                    attempt.finalize()[..],
+                    reference.finalize().into_bytes()[..]
+                );
+            }
         }
+    }
+}
+
+#[test]
+fn key_length_and_digest_length_are_bound_by_initialization() {
+    use crate::backend::KeyedBlake2b;
+    // Python hashlib.blake2b with the same padded key bytes and two key lengths.
+    let mut key = [0; 40];
+    key[..20].fill(0xa7);
+    let message = b"Bonsai";
+    let short = KeyedBlake2b::new(&key[..20], message).finalize();
+    let long = KeyedBlake2b::new(&key, message).finalize();
+    assert_ne!(short, long);
+    // The second half of the derivation key is present even when it is all zero.
+    let mut secret = [0; SECRET_BYTES];
+    secret[..N].fill(0xa7);
+    let (seed, _, _) = derive_secrets(secret, KeyMode::Regular);
+    assert_eq!(hex(&seed), "8a07ec26bfcce88343239279a34424fd5fd2214e");
+    assert_ne!(short[..], Blake2b512::digest(message)[..]);
+    assert_eq!(
+        short[..20],
+        [149, 6, 19, 186, 91, 93, 57, 203, 77, 37, 99, 49, 110, 26, 144, 247, 161, 112, 78, 251]
+    );
+    assert_eq!(
+        long[..20],
+        [13, 45, 68, 206, 252, 14, 136, 70, 68, 27, 105, 84, 195, 87, 48, 103, 113, 116, 248, 42]
+    );
+    assert_ne!(
+        short[..20],
+        [
+            211, 135, 75, 52, 246, 18, 222, 228, 91, 197, 201, 198, 231, 197, 181, 242, 195, 246,
+            19, 121
+        ]
+    );
+}
+
+/// Compare the cached nonfinal seed block to a one-shot digest, including
+/// parent nodes, FORS roots and all WOTS+C chain endpoints.
+#[test]
+fn cached_seed_matches_full_blake2_inputs() {
+    let seed = [0x7b; N];
+    let hashes = Hashes::new(&seed);
+    let address = Position::new(0, 42).tree_node(1, 3);
+    let value = [0x6a; N];
+    let f = Blake2s256::new()
+        .chain_update(seed)
+        .chain_update([0; 64 - N])
+        .chain_update(address)
+        .chain_update(value)
+        .finalize();
+    assert_eq!(hashes.f(address, &value), f[..N]);
+    let right = [0xb9; N];
+    for address in [address, Position::new(0, 42).fors_node(1, 3)] {
+        let h = Blake2s256::new()
+            .chain_update(seed)
+            .chain_update([0; 64 - N])
+            .chain_update(address)
+            .chain_update(value)
+            .chain_update(right)
+            .finalize();
+        assert_eq!(hashes.h(address, &value, &right), h[..N]);
+        assert_ne!(hashes.h(address, &right, &value), h[..N]);
+    }
+    for count in [FORS_TREES, WOTS_CHAINS] {
+        let nodes = vec![value; count];
+        let t = Blake2b512::new()
+            .chain_update(seed)
+            .chain_update([0; 128 - N])
+            .chain_update(address)
+            .chain_update(nodes.as_flattened())
+            .finalize();
+        assert_eq!(hashes.t(address, &nodes), t[..N]);
     }
 }

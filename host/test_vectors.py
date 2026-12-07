@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 import json
 import struct
 import unittest
@@ -18,8 +17,8 @@ GRIND_BITS = 0
 LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
-PRUNED_NODE_LABEL = b"ZPQ-SHA2-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-SHA2-160/key/v2"
+PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v2"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -35,14 +34,20 @@ def parameter_block():
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
-                       for label in (MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL)))
+                       for label in (MESSAGE_LABEL, DIGEST_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
 
 
 def derive_secret(secret, mode, role):
     """SK.seed (role 0), SK.prf (role 1) or the public seed S (role 2) from the 40-byte secret.
     Regular mode is 0, custody 1."""
-    message = KEY_LABEL + bytes([mode, role]) + hashlib.sha512(parameter_block()).digest()
-    return hmac.digest(secret, message, "sha512")[:NODE_BYTES]
+    message = KEY_LABEL + bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
+    return hashlib.blake2b(message, key=secret, digest_size=64).digest()[:NODE_BYTES]
+
+
+def derived_sibling(sk_prf, seed, layer, tree, level):
+    """The derived right sibling at `level` of a regular key's tree."""
+    transcript = seed + PRUNED_NODE_LABEL + address(layer, tree, 2, 0, level, 1)
+    return hashlib.blake2b(transcript, key=sk_prf, digest_size=64).digest()[:NODE_BYTES]
 
 
 def top_leaves(sk_seed, seed, start, end):
@@ -60,11 +65,11 @@ def top_leaves(sk_seed, seed, start, end):
     return [leaf(index) for index in range(start, end)]
 
 
-def top_subtree_root(hash512, leaves):
+def top_subtree_root(hash256, leaves):
     """The node of the top tree above `leaves`, which start at leaf 0."""
     layer, nodes = len(HEIGHTS) - 1, leaves
     for level in range(1, len(leaves).bit_length()):
-        nodes = [hash512(address(layer, 0, 2, 0, level, i), nodes[2 * i] + nodes[2 * i + 1])
+        nodes = [hash256(address(layer, 0, 2, 0, level, i), nodes[2 * i] + nodes[2 * i + 1])
                  for i in range(len(nodes) // 2)]
     return nodes[0]
 
@@ -73,27 +78,26 @@ def regular_public_key(secret):
     """A regular key's public key from its secret, built as section 4 of the specification
     describes: the 512 live top leaves, then the seven derived right siblings above them."""
     sk_seed, sk_prf, seed = (derive_secret(secret, 0, role) for role in range(3))
-    _, hash512 = tree_hashes(seed)
+    hash256, _ = tree_hashes(seed)
     layer, height, live = len(HEIGHTS) - 1, HEIGHTS[0], LIVE_HEIGHTS[0]
-    node = top_subtree_root(hash512, top_leaves(sk_seed, seed, 0, 1 << live))
+    node = top_subtree_root(hash256, top_leaves(sk_seed, seed, 0, 1 << live))
     for level in range(live, height):
-        transcript = seed + PRUNED_NODE_LABEL + address(layer, 0, 2, 0, level, 1)
-        sibling = hmac.digest(sk_prf, transcript, "sha512")[:NODE_BYTES]
-        node = hash512(address(layer, 0, 2, 0, level + 1, 0), node + sibling)
+        sibling = derived_sibling(sk_prf, seed, layer, 0, level)
+        node = hash256(address(layer, 0, 2, 0, level + 1, 0), node + sibling)
     return seed + node
 
 
 def custody_public_key(secret):
-    """A custody key's public key from its secret: the root of all 65,536 top leaves. One
-    process takes about 20 seconds, so the leaves are built in batches across processes."""
+    """A custody key's public key from its secret: the root of all 65,536 top leaves, built in
+    batches across processes."""
     sk_seed, _, seed = (derive_secret(secret, 1, role) for role in range(3))
-    _, hash512 = tree_hashes(seed)
+    hash256, _ = tree_hashes(seed)
     leaves, batch = 1 << HEIGHTS[0], 1 << 10
     starts = range(0, leaves, batch)
     with ProcessPoolExecutor() as pool:
         batches = pool.map(top_leaves, repeat(sk_seed), repeat(seed), starts,
                            (start + batch for start in starts))
-        return seed + top_subtree_root(hash512, [leaf for part in batches for leaf in part])
+        return seed + top_subtree_root(hash256, [leaf for part in batches for leaf in part])
 
 
 class Vectors(unittest.TestCase):
@@ -146,10 +150,11 @@ class Vectors(unittest.TestCase):
 
     def test_key_derivation_follows_the_specification(self):
         kat = json.loads((VECTORS / "kat.json").read_text())
+        self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 143)
+        self.assertEqual(len(block), 158)
         self.assertEqual(block.hex(), kat["parameter_block"])
-        self.assertEqual(hashlib.sha512(block).hexdigest(), kat["parameter_block_sha512"])
+        self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
         derived = [case for case in kat["cases"] if "derived_sk_seed" in case]
         self.assertEqual({case["mode"] for case in derived}, {"regular", "custody"})
@@ -172,7 +177,8 @@ class Vectors(unittest.TestCase):
         for case in cases:
             if "secret" in case:
                 inputs[case["secret"]].add((case["mode"], case["public_key"][:40]))
-        both = [modes for modes in inputs.values() if {mode for mode, _ in modes} == {"regular", "custody"}]
+        both = [modes for modes in inputs.values()
+                if {mode for mode, _ in modes} == {"regular", "custody"}]
         self.assertTrue(both)
         for modes in both:
             self.assertEqual(len({seed for _, seed in modes}), 2)
@@ -214,9 +220,7 @@ class Vectors(unittest.TestCase):
                 position >>= full
                 offset += WOTS_BYTES
                 for height in range(live, full):
-                    node_address = address(layer, position, 2, 0, height, 1)
-                    transcript = pk[:NODE_BYTES] + PRUNED_NODE_LABEL + node_address
-                    sibling = hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
+                    sibling = derived_sibling(prf, pk[:NODE_BYTES], layer, position, height)
                     start = offset + height * NODE_BYTES
                     self.assertEqual(signature[start:start + NODE_BYTES], sibling)
                     expected.append(sibling.hex())
@@ -224,7 +228,7 @@ class Vectors(unittest.TestCase):
             self.assertEqual(expected, case["omitted_siblings"])
 
     def test_randomizers_follow_the_specification(self):
-        """Each honest randomizer is the HMAC of its recorded counter, and that counter is the first
+        """Each honest randomizer is keyed BLAKE2b over its recorded counter, and that counter is the first
         one whose position the key can sign: zero for custody, the first live position otherwise."""
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         honest = [case for case in cases if "randomizer_counter" in case]
@@ -236,7 +240,7 @@ class Vectors(unittest.TestCase):
             prf = derive_secret(secret, mode, 1)
             def randomizer(counter):
                 transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
-                return hmac.digest(prf, transcript, "sha512")[:NODE_BYTES]
+                return hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
 
             def position(counter):
                 return message_digest(randomizer(counter), pk, message) & 0xFFFFFFFF
@@ -254,7 +258,7 @@ class Vectors(unittest.TestCase):
     def test_empty_message_digest_layout(self):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
-        first = b"ZPQ-SHA2-160/FORS/v1" + randomizer + pk
-        second = b"ZPQ-SHA2-160/DGST/v1" + randomizer + pk[:20] + hashlib.sha512(first).digest() + bytes(4)
+        first = b"ZPQ-B2SB-160/FORS/v1" + randomizer + pk
+        second = b"ZPQ-B2SB-160/DGST/v1" + randomizer + pk[:20] + hashlib.blake2b(first).digest() + bytes(4)
         self.assertEqual((len(first), len(second)), (80, 128))
-        self.assertEqual(message_hash(randomizer, pk, b""), hashlib.sha512(second).digest())
+        self.assertEqual(message_hash(randomizer, pk, b""), hashlib.blake2b(second).digest())
