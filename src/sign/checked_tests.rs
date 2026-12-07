@@ -6,18 +6,28 @@ use crate::fault::{self, Site};
 use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
 use std::{collections::BTreeMap, vec::Vec};
 
-const SEEDS: [Node; 3] = [[0x11; N], [0x22; N], [0x33; N]];
+/// The secret is 20 bytes of 0x11 followed by 20 bytes of 0x22.
+const SECRET: [u8; 2 * N] = {
+    let mut secret = [0x11; 2 * N];
+    let mut i = N;
+    while i < 2 * N {
+        secret[i] = 0x22;
+        i += 1;
+    }
+    secret
+};
+const PK_SEED: Node = [0x33; N];
 const MESSAGE: &[u8] = b"Bonsai checked signing";
 /// The bit selector of every fault (see `fault::Flip`).
 const BIT: u8 = 5;
 
 fn regular_key() -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap()
+    SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap()
 }
 
 /// One unchecked build of the key in `mode`.
 fn one_build(mode: KeyMode) -> SigningKey {
-    SigningKey::build(mode, SEEDS[0], SEEDS[1], SEEDS[2], default_workers())
+    SigningKey::build(mode, SECRET, PK_SEED, default_workers())
 }
 
 /// How often one computation of a signature of [`MESSAGE`] reaches each fault site class.
@@ -28,7 +38,7 @@ fn signing_sites(key: &SigningKey) -> BTreeMap<Site, u64> {
 #[test]
 fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let key = SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap();
+        let key = SigningKey::from_seed(mode, SECRET, PK_SEED).unwrap();
         let unchecked = one_build(mode);
         assert_eq!(key.mode(), mode);
         assert_eq!(key.public_key(), unchecked.public_key(), "{mode:?}");
@@ -245,7 +255,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
             Site::Derived(2)
         ]
     );
-    let checked = || SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]);
+    let checked = || SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first build and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
@@ -273,7 +283,7 @@ fn a_fault_in_key_generation_withholds_the_key() {
     assert_eq!(faulty.public_key(), custody().public_key());
     assert_ne!(faulty.key_digest, custody().key_digest);
     let (result, fired) = fault::inject(Site::Secret, 1, BIT, || {
-        SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2])
+        SigningKey::from_seed(KeyMode::Custody, SECRET, PK_SEED)
     });
     assert!(fired);
     assert_eq!(result.err(), Some(SignError::Mismatch));
