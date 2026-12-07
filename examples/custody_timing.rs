@@ -13,7 +13,7 @@ fn main() -> Result<(), SignError> {
     );
     assert_eq!(std::env::consts::ARCH, "x86_64");
     let start = Instant::now();
-    let key = SigningKey::from_seeds(KeyMode::Custody, [1; 20], [2; 20], [3; 20])?;
+    let key = SigningKey::from_seeds(KeyMode::Custody, &mut [1; 20], &mut [2; 20], [3; 20])?;
     let setup = start.elapsed().as_secs_f64();
     println!("message,setup_s,sign_s,signature_bytes");
     for number in 130u32..160 {

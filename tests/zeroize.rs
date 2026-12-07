@@ -1,13 +1,12 @@
 //! A signing key wipes its secret seeds and its signature buffers before it frees their memory.
 //!
 //! The test runs under an allocator that hands out zeroed blocks and, while the test thread
-//! watches, inspects every block it frees. Stack copies are out of a test's reach; review covers
+//! watches, inspects byte buffers it frees. Stack copies are out of a test's reach; review covers
 //! them.
 #![cfg(feature = "sign")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
 /// The inputs and derived seeds of the regular `vectors/kat.json` case whose secret inputs count
@@ -33,10 +32,8 @@ const fn counting(start: u8) -> [u8; 20] {
 
 thread_local! {
     static WATCHING: Cell<bool> = const { Cell::new(false) };
+    static FREED: Cell<[usize; 4]> = const { Cell::new([0; 4]) };
 }
-/// Blocks freed while watching: seed-sized blocks that read as zeros, blocks that held a
-/// secret, signature buffers, and signature buffers that still held a nonzero byte.
-static FREED: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 
 struct Watch;
 
@@ -48,10 +45,10 @@ unsafe impl GlobalAlloc for Watch {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if WATCHING.try_with(Cell::get).unwrap_or(false) {
-            // SAFETY: the block is still allocated, `layout.size()` bytes long and initialized.
-            // While watching, the test thread frees only buffers of bytes and nodes, which have
-            // no padding.
+        if layout.align() == 1 && WATCHING.try_with(Cell::get).unwrap_or(false) {
+            // SAFETY: the watched signer's byte-aligned allocations contain only bytes
+            // or arrays of bytes. Unused capacity starts zeroed. The outer tree vectors
+            // contain pointers and are excluded by the alignment check.
             let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
             let signature_buffer = block.len() == SIGNATURE_BYTES;
             let counts = [
@@ -62,9 +59,13 @@ unsafe impl GlobalAlloc for Watch {
                 signature_buffer,
                 signature_buffer && block.iter().any(|&byte| byte != 0),
             ];
-            for (count, add) in FREED.iter().zip(counts) {
-                count.fetch_add(usize::from(add), Ordering::Relaxed);
-            }
+            FREED.with(|freed| {
+                let mut totals = freed.get();
+                for (count, add) in totals.iter_mut().zip(counts) {
+                    *count += usize::from(add);
+                }
+                freed.set(totals);
+            });
         }
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -73,15 +74,20 @@ unsafe impl GlobalAlloc for Watch {
 #[global_allocator]
 static ALLOCATOR: Watch = Watch;
 
-/// Runs `f` with the allocator watching, and returns the counts of [`FREED`].
+/// Count wiped seed boxes, blocks containing secrets, signature buffers and dirty signatures.
 fn watch(f: impl FnOnce()) -> [usize; 4] {
-    for count in &FREED {
-        count.store(0, Ordering::Relaxed);
+    struct StopWatching;
+    impl Drop for StopWatching {
+        fn drop(&mut self) {
+            WATCHING.set(false);
+        }
     }
-    WATCHING.with(|w| w.set(true));
+    FREED.set([0; 4]);
+    WATCHING.set(true);
+    let guard = StopWatching;
     f();
-    WATCHING.with(|w| w.set(false));
-    FREED.each_ref().map(|count| count.load(Ordering::Relaxed))
+    drop(guard);
+    FREED.get()
 }
 
 #[test]
@@ -108,7 +114,8 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+        let key =
+            SigningKey::from_seeds(KeyMode::Regular, &mut { K1 }, &mut { K2 }, PK_SEED).unwrap();
         key.sign(b"use the key once").unwrap();
         drop(key);
     });
@@ -126,4 +133,36 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
         with_signature, 0,
         "a freed signature buffer held signature bytes"
     );
+}
+
+#[cfg(feature = "trace")]
+#[test]
+fn unwinding_wipes_partial_and_completed_signatures() {
+    let key = SigningKey::from_seeds(KeyMode::Regular, &mut { K1 }, &mut { K2 }, PK_SEED).unwrap();
+    let message = b"interrupt signing";
+    let mut reads = 0;
+    key.sign_traced(message, &mut || {
+        reads += 1;
+        reads
+    })
+    .unwrap();
+
+    // The fourth read follows the FORS proof. The final read follows the release
+    // checks while both completed candidates are still in scope.
+    for (stop, expected_buffers) in [(4, 1), (reads, 2)] {
+        let counts = watch(|| {
+            let mut current = 0;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                key.sign_traced(message, &mut || {
+                    current += 1;
+                    if current == stop {
+                        std::panic::resume_unwind(Box::new(()));
+                    }
+                    current
+                })
+            }));
+            assert!(result.is_err());
+        });
+        assert_eq!(counts, [0, 0, expected_buffers, 0]);
+    }
 }

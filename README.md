@@ -24,8 +24,8 @@ As a library, `zpq_blake2_160::verify(public_key, message, signature) -> bool` t
 use zpq_blake2_160::{KeyMode, SignError, SigningKey};
 
 fn main() -> Result<(), SignError> {
-    let (first_secret, second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
-    let key = SigningKey::from_seeds(KeyMode::Regular, first_secret, second_secret, pk_seed)?;
+    let (mut first_secret, mut second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
+    let key = SigningKey::from_seeds(KeyMode::Regular, &mut first_secret, &mut second_secret, pk_seed)?;
     let signature = key.sign(b"message")?;
     assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
     Ok(())

@@ -1,0 +1,10 @@
+[package]
+name = "heap-watch"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+publish = false
+description = "A global allocator for the signer's unit tests that inspects the blocks it frees"
+
+[dependencies]

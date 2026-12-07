@@ -56,7 +56,13 @@ fn counting_seeds() -> Seeds {
 }
 
 fn key(seeds: Seeds) -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, seeds[0], seeds[1], seeds[2]).unwrap()
+    SigningKey::from_seeds(
+        KeyMode::Regular,
+        &mut { seeds[0] },
+        &mut { seeds[1] },
+        seeds[2],
+    )
+    .unwrap()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -418,7 +424,13 @@ fn randomizer_counter(case: &Case) -> u32 {
 /// number of workers and once on one thread, and both keys must sign identically.
 fn custody_case() -> Case {
     let seeds = counting_seeds();
-    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]).unwrap();
+    let custody = SigningKey::from_seeds(
+        KeyMode::Custody,
+        &mut { seeds[0] },
+        &mut { seeds[1] },
+        seeds[2],
+    )
+    .unwrap();
     assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
@@ -781,9 +793,14 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     };
     let seeds = counting_seeds();
     crate::trace::reset();
-    let (traced, keygen) =
-        SigningKey::from_seeds_traced(KeyMode::Regular, seeds[0], seeds[1], seeds[2], &mut clock)
-            .unwrap();
+    let (traced, keygen) = SigningKey::from_seeds_traced(
+        KeyMode::Regular,
+        &mut { seeds[0] },
+        &mut { seeds[1] },
+        seeds[2],
+        &mut clock,
+    )
+    .unwrap();
     let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
     assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(seeds).public_key());
@@ -894,8 +911,9 @@ fn key_derivation_binds_the_published_parameter_block() {
 fn changing_either_secret_input_changes_every_one_time_key() {
     let [first, second, public] = counting_seeds();
     let other = [0x55; N];
-    let regular =
-        |first, second| SigningKey::from_seeds(KeyMode::Regular, first, second, public).unwrap();
+    let regular = |mut first, mut second| {
+        SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, public).unwrap()
+    };
     let base = regular(first, second);
     let base_leaves: BTreeSet<_> = base.top_levels()[0].iter().collect();
     assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);

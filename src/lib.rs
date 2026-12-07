@@ -27,6 +27,8 @@ macro_rules! tap {
     };
 }
 
+#[cfg(doctest)]
+mod api_surface;
 #[cfg(feature = "sign")]
 mod backend;
 mod canonical;

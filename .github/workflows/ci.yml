@@ -28,14 +28,23 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - name: The verifier builds without the signer or an allocator
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
-      - run: cargo test --locked
-      - name: Check the verification hash counts
-        run: cargo test --locked --features trace --test verification_cost
+      - name: The heap watcher finds needles and dirty signature buffers
+        run: cargo test --locked --manifest-path test-support/heap-watch/Cargo.toml
+      - name: The release library holds no fault hook and no unchecked signing call
+        run: |
+          cargo build --locked --release --lib
+          rlib=target/release/libzpq_blake2_160.rlib
+          if nm -C "$rlib" 2>/dev/null | grep -E '::fault::|sign_once|sign_with'; then exit 1; fi
+      - name: Check verification hash counts and signing cleanup
+        run: cargo test --locked --features trace --test verification_cost --test zeroize
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
         working-directory: host
         run: python3 -m unittest test_vectors test_transport test_fors_keys test_sign_fixture
+      # Last, so the expected failures of the release tests leave every other check visible.
+      - name: Tests, every target even when one fails
+        run: cargo test --locked --no-fail-fast
 
   firmware:
     name: ${{ matrix.name }}

@@ -67,6 +67,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "heap-watch"
+version = "0.0.0"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -112,6 +116,7 @@ name = "zpq-blake2-160"
 version = "0.4.0"
 dependencies = [
  "blake2",
+ "heap-watch",
  "sha2",
  "zeroize",
 ]
