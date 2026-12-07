@@ -18,6 +18,10 @@ use alloc::{vec, vec::Vec};
 use blake2::{Blake2b512, Digest};
 use zeroize::Zeroize;
 
+// Slow negative controls for #56; the scheduled job runs them.
+#[cfg(all(test, bonsai_scheduled))]
+mod custody_analysis_tests;
+
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
 
