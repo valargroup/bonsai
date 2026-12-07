@@ -10,13 +10,20 @@ impl Key {
     }
 }
 
+impl KeySetup {
+    /// SK.seed and SK.prf of the key being set up, for tests that look for them in memory.
+    pub(crate) fn secret_seeds(&self) -> [[u8; N]; 2] {
+        self.key.secret_seeds()
+    }
+}
+
 /// Fixture key 0 as the device sets it up, and the reference signer's key from the same seeds.
-fn fixture_keys() -> (Key, SigningKey) {
+fn fixture_keys() -> (KeySetup, SigningKey) {
     let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
     let mut setup = KeySetup::new(first, second, pk_seed);
     while setup.next_leaves(&mut [0; 12 * N]) != 0 {}
     let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
-    (setup.finish().unwrap(), reference)
+    (setup, reference)
 }
 
 /// The first 31 bytes of the message digest, computed from its definition: BLAKE2b-512 of the
@@ -44,7 +51,8 @@ fn digest_by_definition(randomizer: &[u8], public_key: &[u8], message: &[u8]) ->
 /// the reference signer's randomizer.
 #[test]
 fn finds_the_reference_randomizer_for_every_message_length() {
-    let (key, reference) = fixture_keys();
+    let (setup, reference) = fixture_keys();
+    let key = setup.key().unwrap();
     assert_eq!(key.public_key(), reference.public_key());
     for length in 0..=MAX_MESSAGE_BYTES {
         let message: Vec<u8> = (0..length).map(|i| (7 * i + length) as u8).collect();
