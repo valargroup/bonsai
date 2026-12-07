@@ -28,8 +28,6 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - name: The verifier builds without the signer or an allocator
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
-      - name: Tests, every target even when one fails
-        run: cargo test --locked --no-fail-fast
       - name: The heap watcher finds needles and dirty signature buffers
         run: cargo test --locked --manifest-path test-support/heap-watch/Cargo.toml
       - name: The release library holds no fault hook and no unchecked signing call
@@ -44,6 +42,9 @@ jobs:
       - name: Python verifier agrees on every vector
         working-directory: host
         run: python3 -m unittest test_vectors test_transport test_fors_keys
+      # Last, so the expected failures of the release tests leave every other check visible.
+      - name: Tests, every target even when one fails
+        run: cargo test --locked --no-fail-fast
 
   firmware:
     name: ${{ matrix.name }}
