@@ -7,7 +7,7 @@ use super::{
     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_STEPS,
 };
 use crate::address::{ForsTree, HashTree, WotsHash};
-use crate::AppSW;
+use crate::{fixture, AppSW};
 use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
 use hybrid_array::Array;
@@ -24,12 +24,6 @@ const LEAF_BATCH: usize = 32;
 const TOP_LEAVES: usize = 1 << LIVE_HEIGHT;
 const LOWER_LEAVES: usize = 1 << LOWER_LIVE_HEIGHT;
 const LOWER_HEIGHT: usize = HEIGHTS[0] as usize;
-
-/// The Keystone bench's seed for a role and an iteration (its `bonsai_seed`).
-fn seed(role: u8, iteration: u32) -> [u8; N] {
-    let counter = iteration.to_le_bytes();
-    core::array::from_fn(|i| role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29))
-}
 
 /// The address of the node at `height` and `index` in the tree of `address`.
 fn tree_node(address: &WotsHash, height: u32, index: u32) -> HashTree {
@@ -266,7 +260,7 @@ impl Signer {
     /// Starts key setup for one Keystone bench iteration in `slot`, replacing any earlier key.
     #[inline(never)]
     fn start(slot: &mut Option<Self>, iteration: u32, backend: u8) {
-        let pk_seed = seed(11, iteration);
+        let pk_seed = fixture::public_seed(iteration);
         *slot = Some(Self {
             key: Key {
                 sk_seed: Node::default(),
@@ -311,9 +305,8 @@ impl Signer {
         self.sent = 0;
         match phase {
             Phase::Secrets => {
-                let (sk_seed, sk_prf) =
-                    regular_seeds(&seed(9, self.iteration), &seed(10, self.iteration));
-                (self.key.sk_seed, self.key.sk_prf) = (sk_seed, sk_prf);
+                (self.key.sk_seed, self.key.sk_prf) =
+                    regular_seeds(fixture::secret(self.iteration));
             }
             Phase::Leaves { layer, batch } => {
                 let mut address = self.wots_address(layer.into());

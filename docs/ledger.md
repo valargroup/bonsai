@@ -1,6 +1,8 @@
 # Ledger Nano S Plus test signer
 
-The regular-mode fixture app, `ZPQ 7812 Test`, signs numbered test messages with seeds that anyone can compute. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
+The regular-mode fixture app, `ZPQ 7812 Test`, signs numbered test messages with keys that anyone can compute. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
+
+The streaming app and benchmark each generate a 40-byte test secret K and a 20-byte public seed S from the fixture number. Both use the full K to derive SK.seed and SK.prf as specified in [key generation](spec.md#4-key-generation). The benchmark uses the Keystone fixture values to keep measurements comparable.
 
 For a reproducible application hash, use a fresh checkout or move an existing `ledger/target/` aside before building. The SDK can reuse the app name from an earlier build in that directory. From the repository root, with Docker running and network access to GitHub Container Registry, GitHub and crates.io:
 

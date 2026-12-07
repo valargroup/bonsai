@@ -108,7 +108,7 @@ pub struct TreeTrace {
 /// Where the time of one key setup went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeygenTrace {
-    /// Deriving the two secret seeds from the inputs.
+    /// Deriving SK.seed and SK.prf from the 40-byte secret.
     pub secrets_ns: u64,
     /// Building the top tree, whose root is the public key.
     pub top: TreeTrace,

@@ -339,14 +339,9 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// SK.seed and SK.prf of a regular key. The BLAKE2b key is both secret inputs, first then second,
-/// so changing either changes both secrets. The message is the key label, regular mode (0),
-/// the secret role (0 for tree secrets, 1 for randomizers), then the BLAKE2b-512 hash of the
-/// parameter block.
-fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
-    let mut key = [0; 2 * N];
-    key[..N].copy_from_slice(first);
-    key[N..].copy_from_slice(second);
+/// Both regular-mode seeds use the full 40-byte secret. The role byte separates
+/// tree secrets from randomizers and pruned siblings.
+fn regular_seeds(mut key: [u8; 2 * N]) -> (Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
@@ -363,8 +358,8 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
 }
 
 impl KeySetup {
-    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N], pk_seed: [u8; N]) -> Self {
-        let (sk_seed, sk_prf) = regular_seeds(&sk_seed, &sk_prf);
+    pub fn new(secret: [u8; 2 * N], pk_seed: [u8; N]) -> Self {
+        let (sk_seed, sk_prf) = regular_seeds(secret);
         Self {
             key: Key {
                 sk_seed,
