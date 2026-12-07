@@ -8,6 +8,8 @@
   `from_seed_traced`. Concatenate the two 0.4.0 20-byte secrets in argument order
   to form the 40-byte secret. Keep the same mode and public seed to recover
   the same key and deterministic signatures.
+- In `vectors/kat.json`, `secret` replaces `sk_seed` and `sk_prf` with their
+  concatenated hex strings in that order.
 
 ## 0.4.0 (2026-12-06)
 

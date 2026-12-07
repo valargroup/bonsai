@@ -489,10 +489,8 @@ fn json(cases: &[Case]) -> String {
                 ));
             }
             let (derived_sk_seed, derived_sk_prf) = derive_secrets(secret, mode);
-            // Preserve the published JSON fields for the two halves of the input secret.
             fields.extend([
-                ("sk_seed", format!("\"{}\"", hex(&secret[..N]))),
-                ("sk_prf", format!("\"{}\"", hex(&secret[N..]))),
+                ("secret", format!("\"{}\"", hex(&secret))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
                 ("derived_sk_seed", format!("\"{}\"", hex(&derived_sk_seed))),
                 ("derived_sk_prf", format!("\"{}\"", hex(&derived_sk_prf))),
