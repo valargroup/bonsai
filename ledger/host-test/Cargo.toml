@@ -1,0 +1,49 @@
+[package]
+name = "zpq-fixture-host-test"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The Ledger app's source built for the host, to test it against the reference signer"
+build = "build.rs"
+autoexamples = false
+
+[lib]
+path = "src/lib.rs"
+
+# The app's dependencies (../Cargo.toml), at the versions of ../Cargo.lock, with the device SDK
+# replaced by host stand-ins.
+[dependencies]
+ledger_device_sdk = { package = "zpq-fixture-host-sdk", path = "sdk" }
+hybrid-array = { version = "=0.3.1", features = ["extra-sizes"] }
+typenum = "=1.20.1"
+zerocopy = { version = "=0.7.35", features = ["derive"] }
+blake2 = { version = "=0.10.6", default-features = false }
+
+[dev-dependencies]
+zpq-blake2-160 = { path = "../.." }
+
+[[example]]
+name = "reference_sign"
+path = "examples/reference_sign.rs"
+
+[features]
+# Builds the app's bench port (../src/scheme/bench.rs) instead of the fixture signer, as
+# `ledger/build.sh nanosplus --features bench` does.
+bench = []
+# Tests that the scheduled job runs: scans of the stack, which depend on the optimizer.
+scheduled = []
+
+# A key setup and a signature take a few hundred thousand hashes.
+[profile.test]
+opt-level = 3
+
+# The memory scans also run without optimization, which places copies differently.
+[profile.test-unoptimized]
+inherits = "test"
+opt-level = 0
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nanosplus", "flex"))'] }
+
+[workspace]

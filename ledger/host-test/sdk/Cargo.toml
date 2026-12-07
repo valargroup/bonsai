@@ -1,0 +1,10 @@
+[package]
+name = "zpq-fixture-host-sdk"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The parts of the Ledger device SDK that the app's source names, for a host build"
+
+[lib]
+path = "src/lib.rs"
