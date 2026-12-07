@@ -99,6 +99,22 @@ impl fmt::Display for SignError {
 
 impl core::error::Error for SignError {}
 
+/// Checks the agreed candidate with the public key before the signer releases its bytes.
+pub(crate) fn check_signature_for_release(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    signature: &[u8; SIGNATURE_BYTES],
+) -> Result<(), SignError> {
+    if !verify(public_key, message, signature) {
+        return Err(SignError::DoesNotVerify);
+    }
+    let canonical = crate::canonical::smallest_counters(public_key, message, signature);
+    if !tap!(CanonicalCounters, canonical) {
+        return Err(SignError::NotCanonical);
+    }
+    Ok(())
+}
+
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
 pub struct SigningKey {
     mode: KeyMode,
@@ -353,13 +369,7 @@ impl SigningKey {
         if first != second {
             return Err(SignError::Mismatch);
         }
-        if !verify(&self.public_key, message, &first) {
-            return Err(SignError::DoesNotVerify);
-        }
-        let canonical = crate::canonical::smallest_counters(&self.public_key, message, &first);
-        if !tap!(CanonicalCounters, canonical) {
-            return Err(SignError::NotCanonical);
-        }
+        check_signature_for_release(&self.public_key, message, &first)?;
         self.check_key_material()?;
         trace.checks_ns = checks_ns + stopwatch.lap();
         Ok(first)
