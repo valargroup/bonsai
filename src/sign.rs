@@ -141,7 +141,8 @@ impl SigningKey {
     /// and the selected mode, and builds the key twice. Returns the key only if both builds agree
     /// on the public key, the digest of the key material and every node of the top tree. Choose
     /// a fresh uniform public seed `pk_seed` for each key, or derive it with a keyed pseudorandom
-    /// function on a path unique to that key.
+    /// function on a path unique to that key. Use separate paths across modes and scheme
+    /// revisions. Key derivation uses `pk_seed` unchanged, even when the signing secrets change.
     ///
     /// One wrong value during key generation gives a public key that the honest key cannot sign
     /// for: after a restart the signer derives the honest key again, and funds sent to the
@@ -589,9 +590,10 @@ impl SigningKey {
                 }
                 index >>= 1;
                 height += 1;
-                node = self.hashes.t(
+                node = self.hashes.h(
                     key.fors_node(height as u32, (first >> height) + index),
-                    &[waiting[height - 1], node],
+                    &waiting[height - 1],
+                    &node,
                 );
             }
         }
@@ -684,7 +686,9 @@ impl SigningKey {
                 Derived(key.layer),
                 mac.finalize()[..N].try_into().unwrap()
             ));
-            let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
+            let parent = self
+                .hashes
+                .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
             levels.push(vec![parent]);
         }
         let trace = TreeTrace {
@@ -784,7 +788,7 @@ fn merkle_levels(
         let parents = below
             .chunks_exact(2)
             .zip(0..)
-            .map(|(pair, index)| hashes.t(address_at(height, index), pair))
+            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
             .collect();
         levels.push(parents);
     }

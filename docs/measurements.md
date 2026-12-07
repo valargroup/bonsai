@@ -2,6 +2,24 @@
 
 ## Nano S Plus streaming firmware
 
+### BLAKE2s parents in FORS and XMSS
+
+On December 6, 2026, one physical Ledger Nano S Plus ran the streaming signer with BLAKE2b parents and then with BLAKE2s parents over USB HID. For each revision the host set up public regular fixture key zero, requested messages 130–139 in order, then repeated setup twice. The host checked every public key and signature against the corresponding Rust vectors and independently verified the signatures in Python.
+
+| Operation | BLAKE2b parents | BLAKE2s parents | Reduction |
+| --- | ---: | ---: | ---: |
+| Median setup | 9.592 s | 9.562 s | 0.32% |
+| Median signing | 11.253 s | 8.380 s | 25.53% |
+| Mean signing | 11.278 s | 8.527 s | 24.40% |
+| Signing p90 | 12.111 s | 9.465 s | 21.85% |
+
+The timer includes USB transfer and host cache work through the final device response. Verification and CSV writes follow the timer. Each run began with an empty host cache and recorded 20 fills and zero hits. The p90 is the ninth smallest of ten times. Each signing row repeats the first setup time. The BLAKE2s parent application hash was `85083ff63b5757f7f32f9c5625d9a8513aa4ffd328b65401b65361a8e194a894`.
+
+The signer hashes 18 × 1,023 FORS parents per signature. Its Thumb-2 BLAKE2s path now handles those parents and the XMSS parents. Both builds use v1 labels. The new parent hash name in the parameter block changes the derived secrets, randomizers and digit searches, so this comparison measures the complete revision. Individual messages can require different numbers of attempts.
+
+- [BLAKE2b setup](ledger-parents-blake2b-setups.csv) and [signing](ledger-parents-blake2b-stream.csv) with [the prior vectors](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f/vectors)
+- [BLAKE2s setup](ledger-parents-blake2s-setups.csv) and [signing](ledger-parents-blake2s-stream.csv) with [the revised vectors](../vectors/)
+
 ### Thumb-2 BLAKE2s with native keyed BLAKE2 and v1 labels
 
 On December 6, 2026, the [streaming signer](https://github.com/valargroup/bonsai/commit/787a72445d8636d368f1623747d1356ada542227) ran on a physical Ledger Nano S Plus over USB HID. The default firmware uses Thumb-2 rounds for the short BLAKE2s hash F and streams the top leaves to the host. Its application hash was `ea2b23a1f3774879e53cfdce2f69709dbc9c3d1f26dc064aea9b13f56a276284`.
@@ -34,13 +52,13 @@ The [v1 native keyed samples](ledger-native-blake2-v1-streaming.csv) and [HMAC s
 
 The host started with an empty companion cache and kept it across all ten messages, recording 20 lower-tree fills and 0 hits. Timing included host work and USB transfers through the last device reply. The host then verified each signature independently in Python and compared the public key and every 7,812-byte signature with the Rust fixtures. Verification and file writes were outside the timer.
 
-Compared with the earlier native keyed run using v2 labels, setup took 0.22% longer, median signing took 0.05% longer, mean signing took 0.06% less time and p90 took 0.13% longer.
+Compared with the earlier native keyed run using an experimental key label, setup took 0.22% longer, median signing took 0.05% longer, mean signing took 0.06% less time and p90 took 0.13% longer.
 
 Switching from HMAC to native keyed mode changes the key, randomizer search and WOTS+C counter searches. Ten messages and one setup per build cannot isolate the cost of keyed mode or establish a repeatable speedup.
 
-### Historical native keyed BLAKE2 with v2 labels
+### Historical native keyed BLAKE2 with an experimental key label
 
-The signatures and checksums in this run correspond to the earlier build linked below. The current v1 fixtures differ.
+The signatures and checksums in this run correspond to the earlier build linked below. That build used an experimental key derivation label and BLAKE2b parents. Its signing secrets differ from those of both builds in the parent hash comparison.
 
 On December 6, 2026, a physical Nano S Plus running OS 1.7.0 signed public fixture messages 130–139 in order over USB HID. The [default streaming build](https://github.com/valargroup/bonsai/commit/79f60ac25483082cc2cfd4a9e44d05fd8f98fdc1) had application hash `91e5a45cdd788b5531ccbe81c8aade7ff5295bc5fbfd4a812258f48d4f50b4cc`. The separate benchmark build was excluded.
 
