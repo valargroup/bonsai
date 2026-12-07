@@ -161,6 +161,16 @@ impl Signer {
     }
 }
 
+/// Dropping the signer wipes the unsent rest of the piece and the cache key. Its slots wipe the
+/// key and the stream. The app never drops its signer, because it ends only through the SDK's
+/// exits, so this serves code that does, such as the host tests.
+impl Drop for Signer {
+    fn drop(&mut self) {
+        wipe(&mut self.piece);
+        wipe(&mut self.cache_secret);
+    }
+}
+
 /// A place that holds a value or nothing, like an `Option`, but that never writes a whole
 /// `None`. A build can write `None` by copying a stack temporary, whose bytes past the tag can
 /// hold a key's secrets from an earlier call. Clearing the slot drops its value in place and
