@@ -38,8 +38,6 @@ const WOTS_STEPS: u32 = 7;
 const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
-/// Bytes of every message the fixture signs.
-const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-B2S/I/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
@@ -468,7 +466,7 @@ impl Key {
     }
 
     /// Searches randomizers from counter zero for a position in the live subtree.
-    pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
+    pub fn start(&self, message: &[u8]) -> Option<Stream> {
         let (randomizer, digest, _) =
             find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, message)?;
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;

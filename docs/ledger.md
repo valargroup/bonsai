@@ -30,6 +30,20 @@ A successful comparison exits with status zero. The emulator listens on localhos
 
 With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup.
 
+### Timing the message search
+
+With the streaming app open on a physical Nano S Plus, run
+`python3 host/measure_lengths.py timings.csv` with a new output path.
+The host sets up public fixture key zero once and signs messages 130–139
+at 52 bytes, then at 55 bytes. Each message starts with the original
+36 bytes and ends with zeros. Each length starts with an empty host cache.
+
+The host times the start command separately within the full signing time,
+ending at the last device reply before final verification. It verifies each
+signature, replays the randomizer search using the public fixture inputs
+and reads the three one-time signature counters. All counts include the
+successful attempt. See the [physical measurements](measurements.md#message-label-length).
+
 The same app runs on a Ledger Flex. Build it with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and start its emulator with `./ledger/speculos.sh flex`. Flex OS 1.6.1 runs API level 26 apps and rejects the image's API level 27 SDK with status 0x511F, hence the SDK release v26.6.5.
 
 ## Bench
@@ -100,7 +114,7 @@ All commands use class 0xE0 and short APDUs.
 | 0x27 | None | Read the next twelve public leaves of the top tree, in order. The 43rd read returns the last eight and completes the key |
 | 0x2C | None | Read the seven derived right siblings, 140 bytes in increasing height order |
 | 0x28 | None | Read the public key, once setup is complete |
-| 0x25 | Message number, four bytes big-endian | Start a signature and return the selected top-tree leaf |
+| 0x25 | Message number, four bytes big-endian | Start a signature and return the selected top-tree leaf. P1 = 0 selects 36 bytes. P1 = 52 or 55 selects the padded length in bytes |
 | 0x26 | Sibling path of that leaf (P1 = 1 when more follows) | The device checks the path against its own root before releasing anything |
 | 0x21 | None | Read the next piece of the signature; an empty reply ends it |
 | 0x29 | None (P1 = layer 0 or 1) | Compute this bottom tree's path and a tag over its root |

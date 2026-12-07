@@ -55,7 +55,7 @@ pub enum Instruction {
     UpperSiblings,
     TopLeaves,
     PublicKey,
-    Start,
+    Start(usize),
     TopPath { more: bool },
     Fill(u8),
     CachedPath(u8),
@@ -73,7 +73,8 @@ impl TryFrom<ApduHeader> for Instruction {
             (0x03, 0, 0) => Ok(Instruction::Nop),
             (0x21, 0, 0) => Ok(Instruction::Next),
             (0x24, 0, 0) => Ok(Instruction::Setup),
-            (0x25, 0, 0) => Ok(Instruction::Start),
+            (0x25, 0, 0) => Ok(Instruction::Start(36)),
+            (0x25, len @ (52 | 55), 0) => Ok(Instruction::Start(len.into())),
             (0x26, part @ 0..=1, 0) => Ok(Instruction::TopPath { more: part == 1 }),
             (0x2c, 0, 0) => Ok(Instruction::UpperSiblings),
             (0x27, 0, 0) => Ok(Instruction::TopLeaves),
@@ -184,9 +185,9 @@ fn handle_apdu<'a>(
             response.append(&public_key)?;
             Ok(response)
         }
-        Instruction::Start => {
+        Instruction::Start(len) => {
             let iteration = iteration(command.get_data())?;
-            let index = signer.start(iteration).ok_or(AppSW::NotReady)?;
+            let index = signer.start(iteration, len).ok_or(AppSW::NotReady)?;
             let mut response = command.into_response();
             response.append(&index.to_be_bytes())?;
             Ok(response)

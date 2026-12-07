@@ -12,8 +12,10 @@ TOP_LEAVES = 1 << LIVE_HEIGHT
 LEAVES_PER_PAGE = 12
 
 
-def fixture_message(number):
-    return b"ZPQ-B2SB-160 fixture message no." + number.to_bytes(4, "big")
+def fixture_message(number, length=36):
+    if length not in (36, 52, 55):
+        raise ValueError("expected a 36-, 52- or 55-byte fixture")
+    return (b"ZPQ-B2SB-160 fixture message no." + number.to_bytes(4, "big")).ljust(length, b"\0")
 
 
 def tree_levels(pk_seed, layer, tree, leaves, height=None):
@@ -62,9 +64,9 @@ def path_for(levels, leaf):
     return b"".join(nodes[(leaf >> height) ^ 1] for height, nodes in enumerate(levels[:-1]))
 
 
-def sign(app, pk, top, cache, number):
+def sign(app, pk, top, cache, number, *, length=36):
     """Assemble and verify one signature. Cache certificates belong to this key setup."""
-    message = fixture_message(number)
+    message = fixture_message(number, length)
     signature = bytearray()
 
     def drain(end):
@@ -74,7 +76,7 @@ def sign(app, pk, top, cache, number):
                 raise ValueError("device crossed a signature piece boundary")
             signature.extend(piece)
 
-    top_index = app.send(0x25, data=number.to_bytes(4, "big"))
+    top_index = app.send(0x25, p1=0 if length == 36 else length, data=number.to_bytes(4, "big"))
     if len(top_index) != 2:
         raise ValueError("invalid top leaf response")
     selected = int.from_bytes(top_index, "big")

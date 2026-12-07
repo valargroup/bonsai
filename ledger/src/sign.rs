@@ -82,13 +82,16 @@ impl Signer {
         Some(self.session.as_ref()?.0.upper_siblings())
     }
 
-    pub fn start(&mut self, iteration: u32) -> Option<u16> {
+    pub fn start(&mut self, iteration: u32, len: usize) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
-        let stream = key.start(&fixture::message(iteration))?;
+        // Longer timing fixtures extend the original numbered message with zero bytes.
+        let mut message = [0; 55];
+        message[..36].copy_from_slice(&fixture::message(iteration));
+        let stream = key.start(message.get(..len)?)?;
         let index = stream.top_index(key);
         *current = Some(stream);
         Some(index)

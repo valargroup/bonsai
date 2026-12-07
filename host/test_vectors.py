@@ -4,6 +4,8 @@ import struct
 import unittest
 from pathlib import Path
 
+from measure_lengths import attempts
+from sign_fixture import fixture_message
 from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
                     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
                     message_digest, message_hash, verify, wots_digits)
@@ -65,6 +67,21 @@ class Vectors(unittest.TestCase):
                 accepted = verify(*(bytes.fromhex(case[field])
                                     for field in ("public_key", "message", "signature")))
                 self.assertEqual(accepted, case["valid"])
+
+    def test_streaming_measurement(self):
+        case = json.loads((VECTORS / "kat.json").read_text())["cases"][0]
+        message = bytes.fromhex(case["message"])
+        self.assertEqual(fixture_message(130), message)
+        for length in (52, 55):
+            self.assertEqual(fixture_message(130, length), message + bytes(length - 36))
+        with self.assertRaises(ValueError):
+            fixture_message(130, 53)
+        pk = bytes.fromhex(case["public_key"])
+        signature = bytes.fromhex(case["signature"])
+        expected = [case["randomizer_counter"], *case["one_time_counters"]]
+        self.assertEqual(attempts(pk, message, signature), tuple(c + 1 for c in expected))
+        with self.assertRaisesRegex(ValueError, "first live position"):
+            attempts(pk, message, bytes(NODE_BYTES) + signature[NODE_BYTES:])
 
     def test_honest_counters_are_the_smallest(self):
         """Signers must use the smallest qualifying counter. Verifiers do not check it."""

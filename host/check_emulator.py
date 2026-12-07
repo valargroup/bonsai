@@ -52,6 +52,10 @@ def check(port):
     for ins in (0x03, 0x21, 0x27, 0x28, 0x29, 0x2b, 0x2c):
         expect_status(lambda: app.send(ins, data=b"x"), 0x6e03)
     number = 130
+    expect_status(lambda: app.send(0x25, p1=53, data=bytes(4)), 0x6a86)
+    for length in (52, 55):
+        # sign verifies the result against the host's independently padded message.
+        sign(app, pk, top, {}, number, length=length)
     leaf = int.from_bytes(app.send(0x25, data=number.to_bytes(4, "big")), "big")
     expect_status(lambda: app.send(0x21), 0x6985)
     expect_status(lambda: app.send(0x26, data=bytes(180)), 0x6a80)
