@@ -58,7 +58,7 @@ jobs:
       - name: Python verifier agrees on every vector
         if: ${{ !cancelled() }}
         working-directory: host
-        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers test_vector_files test_check_vectors
+        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers test_vector_files test_check_vectors test_signature_zip
       - name: Vector values change only with a new key label or parameter block
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
@@ -66,6 +66,29 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           python3 host/check_vector_change.py "$BASE"
+
+  signature-zip:
+    name: The signature ZIP states the parameter block and cites each vector file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The checker reads kat.json at the Bonsai commit the ZIP cites.
+          fetch-depth: 0
+      - name: Fetch the signature ZIP at the pinned commit
+        run: |
+          commit=$(cd host && python3 -c 'import check_signature_zip; print(check_signature_zip.PINNED_COMMIT)')
+          curl -fsSL -o "$RUNNER_TEMP/signature-zip.md" \
+            "https://raw.githubusercontent.com/valargroup/zips/$commit/zips/draft-valargroup-post-quantum-transparent-signature.md"
+      - name: The ZIP text agrees with the vectors
+        run: python3 host/check_signature_zip.py "$RUNNER_TEMP/signature-zip.md"
+      - name: Tests of the pinned ZIP text
+        if: ${{ !cancelled() }}
+        working-directory: host
+        env:
+          BONSAI_SIGNATURE_ZIP: ${{ runner.temp }}/signature-zip.md
+        run: python3 -m unittest test_signature_zip
 
   trace:
     name: Library tests with tracing
