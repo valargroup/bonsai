@@ -226,3 +226,226 @@ fn device_testing_11_no_piece_leaves_before_the_last_search() {
     hooks::reset();
     assert!(failures.is_empty(), "device-testing-11: {failures:#?}");
 }
+
+/// The states of the command table, in the order the protocol reaches them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Fresh,
+    SettingUp,
+    Ready,
+    /// `0x25` accepted, no top path yet.
+    Started,
+    /// The top path accepted and the randomizer read.
+    Streaming,
+    /// The layer-0 one-time signature read; the next piece is that layer's path.
+    LowerPath,
+    /// The empty reply sent.
+    Finished,
+}
+
+/// What the command table in `docs/ledger.md` lets the device answer.
+#[derive(Debug, PartialEq)]
+enum Expect {
+    /// 0x9000 with this many reply bytes.
+    Reply(usize),
+    /// 0x9000 with one of these reply lengths, or 0x6985.
+    ReplyOrNotReady(&'static [usize]),
+    /// 0x9000 with the next chunk of a piece: 1 to 255 bytes.
+    Chunk,
+    Status(u16),
+    /// A refusal; the table names no single status word.
+    Refused,
+}
+
+const KNOWN: [u8; 11] = [
+    0x03, 0x21, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c,
+];
+
+/// The table, written from `docs/ledger.md` ("Protocol" and the paragraph below it) and the
+/// ISO 7816-4 meaning of each status word.
+fn expected(state: State, ins: u8, p1: u8, p2: u8, len: usize) -> Expect {
+    use State::*;
+    if !KNOWN.contains(&ins) {
+        return Expect::Status(BAD_INS);
+    }
+    let p1_ok = match ins {
+        0x26 | 0x29 | 0x2a => p1 <= 1,
+        0x2b => p1 <= 10,
+        _ => p1 == 0,
+    };
+    if !p1_ok || p2 != 0 {
+        return Expect::Status(BAD_P1_P2);
+    }
+    let len_ok = match ins {
+        0x24 | 0x25 => len == 4,
+        0x26 | 0x2a => true,
+        _ => len == 0,
+    };
+    if !len_ok {
+        return Expect::Status(BAD_LENGTH);
+    }
+    let key = !matches!(state, Fresh | SettingUp);
+    match ins {
+        0x03 | 0x24 => Expect::Reply(0),
+        0x27 if state == SettingUp => Expect::Reply(12 * N),
+        0x28 if key => Expect::Reply(2 * N),
+        0x2c if key => Expect::Reply(7 * N),
+        0x25 if key => Expect::Reply(2),
+        0x27 | 0x28 | 0x2c | 0x25 => Expect::Status(NOT_READY),
+        // A fragment with more to follow is accepted. A final fragment of zeros, or an empty
+        // fragment, is not the path to the device's root.
+        0x26 if state == Started && p1 == 1 && len > 0 => Expect::Reply(0),
+        0x26 if state == Started => Expect::Status(BAD_DATA),
+        0x21 if state == Streaming => Expect::Chunk,
+        0x21 if state == Finished => Expect::Reply(0),
+        // The table does not say whether the device computes a lower path itself.
+        0x21 if state == LowerPath => Expect::ReplyOrNotReady(&[LOWER_PATH_BYTES]),
+        0x21 => Expect::Status(NOT_READY),
+        0x29 if state == LowerPath && p1 == 0 => Expect::Reply(LOWER_PATH_BYTES + 32),
+        // A path and tag of zeros carries no valid tag.
+        0x2a if state == LowerPath && p1 == 0 => Expect::Status(BAD_DATA),
+        // After a 0x29 Fill, the pages hold that tree's 128 live leaves: ten pages of twelve and
+        // a last page of eight. Only `Finished` follows a fill.
+        0x2b if state == Finished && p1 < 10 => Expect::Reply(12 * N),
+        0x2b if state == Finished => Expect::Reply(8 * N),
+        _ => Expect::Refused,
+    }
+}
+
+/// Builds `state` on a new signer.
+fn reach(state: State) -> Box<Signer> {
+    use State::*;
+    let expected = reference(0).sign(&fixture::message(130));
+    let start = 130u32.to_be_bytes();
+    let mut signer = Box::new(Signer::new());
+    let mut host = Host::new(&mut signer);
+    let mut signature = Vec::new();
+    match state {
+        Fresh => {}
+        SettingUp => {
+            host.send(0x24, 0, &[0; 4]).unwrap();
+            host.send(0x27, 0, &[]).unwrap();
+        }
+        Ready => drop(host.setup(0).unwrap()),
+        Started => {
+            host.setup(0).unwrap();
+            host.send(0x25, 0, &start).unwrap();
+        }
+        Streaming | LowerPath => {
+            host.setup(0).unwrap();
+            host.start(&start, top_path(&expected)).unwrap();
+            let end = if state == Streaming {
+                N
+            } else {
+                FORS_END + WOTS_BYTES
+            };
+            host.drain(&mut signature, end).unwrap();
+        }
+        Finished => {
+            host.setup(0).unwrap();
+            host.sign(&start, top_path(&expected), &mut [None, None])
+                .unwrap();
+        }
+    }
+    signer
+}
+
+/// device-testing-12 (FUZZ-017): each combination of instruction, P1, P2, data length and signer
+/// state returns the status word of the command table, and every success returns the reply
+/// length the table gives. After a command that the device refuses while a signature waits for
+/// its top path, `0x21 Next` returns no piece bytes. Altered and wrongly split top paths are
+/// refused, and `0x21` then returns nothing.
+#[test]
+fn device_testing_12_every_command_returns_the_status_of_the_table() {
+    use State::*;
+    let mut instructions = KNOWN.to_vec();
+    instructions.extend([0x00, 0x20, 0x22, 0x23, 0x2d, 0x30, 0xe0, 0xff]);
+    let mut mismatches = Vec::new();
+    for state in [
+        Fresh, SettingUp, Ready, Started, Streaming, LowerPath, Finished,
+    ] {
+        let snapshot = reach(state);
+        for &ins in &instructions {
+            for p1 in [0, 1, 2, 10, 11, 0xff] {
+                for p2 in [0, 1] {
+                    for len in [0, 1, 4, FIRST_FRAGMENT, 255] {
+                        // SAFETY: `Signer` owns no heap memory and no handle, so a bitwise copy
+                        // is an independent signer in the same state.
+                        let mut signer = unsafe { core::ptr::read(&*snapshot) };
+                        let (status, reply) = signer.apdu(ins, p1, p2, &vec![0; len]);
+                        let want = expected(state, ins, p1, p2, len);
+                        let ok = match want {
+                            Expect::Reply(bytes) => status == OK && reply.len() == bytes,
+                            Expect::ReplyOrNotReady(lengths) => {
+                                status == OK && lengths.contains(&reply.len())
+                                    || status == NOT_READY && reply.is_empty()
+                            }
+                            Expect::Chunk => status == OK && (1..=255).contains(&reply.len()),
+                            Expect::Status(sw) => status == sw && reply.is_empty(),
+                            Expect::Refused => status != OK && reply.is_empty(),
+                        };
+                        if !ok {
+                            mismatches.push(format!(
+                                "{state:?} INS {ins:#04x} P1 {p1} P2 {p2} {len} bytes: \
+                                 {status:#06x} with {} bytes, table says {want:?}",
+                                reply.len()
+                            ));
+                        }
+                        if state == Started && status != OK {
+                            let (next, piece) = signer.apdu(0x21, 0, 0, &[]);
+                            if next != NOT_READY || !piece.is_empty() {
+                                mismatches.push(format!(
+                                    "Started, after a refused INS {ins:#04x}: 0x21 returned \
+                                     {next:#06x} with {} bytes",
+                                    piece.len()
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Altered top paths: one bit of each sibling, and each wrong split of the right path into
+    // short APDUs (at most 255 bytes of data each).
+    let expected = reference(0).sign(&fixture::message(130));
+    let path = top_path(&expected).to_vec();
+    let snapshot = reach(Started);
+    let mut altered: Vec<Vec<(u8, Vec<u8>)>> = (0..TOP_PATH_BYTES / N)
+        .map(|sibling| {
+            let mut path = path.clone();
+            path[sibling * N] ^= 1;
+            vec![
+                (1, path[..FIRST_FRAGMENT].to_vec()),
+                (0, path[FIRST_FRAGMENT..].to_vec()),
+            ]
+        })
+        .collect();
+    altered.push(vec![
+        (1, path[..FIRST_FRAGMENT].to_vec()),
+        (0, path[..80].to_vec()),
+    ]);
+    altered.push(vec![
+        (1, path[..FIRST_FRAGMENT].to_vec()),
+        (1, path[FIRST_FRAGMENT..].to_vec()),
+    ]);
+    altered.push(vec![(0, path[..FIRST_FRAGMENT].to_vec())]);
+    for (case, fragments) in altered.iter().enumerate() {
+        // SAFETY: as above.
+        let mut signer = unsafe { core::ptr::read(&*snapshot) };
+        let statuses: Vec<u16> = fragments
+            .iter()
+            .map(|(p1, data)| signer.apdu(0x26, *p1, 0, data).0)
+            .collect();
+        let (next, piece) = signer.apdu(0x21, 0, 0, &[]);
+        if statuses.iter().all(|&status| status == OK) || next != NOT_READY || !piece.is_empty() {
+            mismatches.push(format!(
+                "altered top path {case}: 0x26 returned {statuses:x?}, then 0x21 returned \
+                 {next:#06x} with {} bytes",
+                piece.len()
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "device-testing-12: {mismatches:#?}");
+}
