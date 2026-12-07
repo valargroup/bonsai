@@ -10,7 +10,7 @@ that hash:
 - SIGNATURE_ZIP follows the signature ZIP as merged (valargroup/zips valar-bonsai-draft
   ccab55b9): parents use T, which is BLAKE2b-512, and P is 167 bytes. Crate 0.3.0 implements it.
 - PARENTS_BLAKE2S follows docs/spec.md on this branch and zips#46: parents use H, which is
-  BLAKE2s-256, and P is 182 bytes, ending with the name "BLAKE2s-256". Crate 0.4.0 implements it.
+  BLAKE2s-256, and P is 182 bytes, ending with the name "BLAKE2s-256". Crate 0.4.0-rc.1 implements it.
 
 Public functions:
     parameter_block(table)                          -> P
@@ -122,7 +122,7 @@ SIGNATURE_ZIP = HashTable(
 # docs/spec.md section 3 "H" and section 4 "P is 182 bytes"; valargroup/zips#46.
 PARENTS_BLAKE2S = SIGNATURE_ZIP.with_parent(
     "BLAKE2s-256", True, "parents-blake2s",
-    "docs/spec.md; valargroup/zips#46; zpq-blake2-160 0.4.0")
+    "docs/spec.md; valargroup/zips#46; zpq-blake2-160 0.4.0-rc.1")
 
 TABLES = {table.name: table for table in (SIGNATURE_ZIP, PARENTS_BLAKE2S)}
 
