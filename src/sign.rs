@@ -54,8 +54,10 @@ pub(crate) fn derive_secrets(
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         let tag = Zeroizing::new(mac.finalize());
+        // The fault hook taps only the bytes the secret keeps.
+        let kept: &Node = tag.first_chunk().expect("the tag is longer than a node");
         let mut secret = Zeroizing::new([0; N]);
-        secret.copy_from_slice(&tap!(Secret, *tag)[..N]);
+        *secret = tap!(Secret, *kept);
         secret
     };
     (derive(0), derive(1))

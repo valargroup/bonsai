@@ -349,6 +349,39 @@ fn a_fault_in_key_generation_withholds_the_key() {
     assert_eq!(result.err(), Some(SignError::Mismatch));
 }
 
+/// The fault hook taps each derived secret seed as the key keeps it, so a flip at any bit the
+/// hook can select changes one bit of that seed and nothing else. A tap of the whole BLAKE2b tag
+/// would lose the flips that land in the tag bytes the derivation discards.
+#[test]
+fn a_secret_fault_at_any_bit_changes_the_derived_seed() {
+    let derive = || derive_secrets(&SEEDS[0], &SEEDS[1], KeyMode::Regular);
+    let (sk_seed, sk_prf) = derive();
+    let flipped_bits = |faulty: &Node, honest: &Node| -> u32 {
+        faulty
+            .iter()
+            .zip(honest)
+            .map(|(a, b)| (a ^ b).count_ones())
+            .sum()
+    };
+    for bit in 0..=u8::MAX {
+        // Occurrence 0 derives SK.seed and occurrence 1 derives SK.prf. The fault flips one bit
+        // of the secret it reaches and leaves the other secret honest.
+        for (occurrence, expected) in [(0, [1, 0]), (1, [0, 1])] {
+            let ((faulty_seed, faulty_prf), fired) =
+                fault::inject(Site::Secret, occurrence, bit, derive);
+            assert!(fired);
+            assert_eq!(
+                [
+                    flipped_bits(&faulty_seed, &sk_seed),
+                    flipped_bits(&faulty_prf, &sk_prf)
+                ],
+                expected,
+                "occurrence {occurrence}, bit {bit}"
+            );
+        }
+    }
+}
+
 #[test]
 fn an_exhausted_search_returns_an_error_and_no_signature() {
     let key = regular_key();
