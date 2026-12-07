@@ -3,7 +3,7 @@
 //! keep, and checks first that the search finds them where they belong.
 use super::*;
 use crate::support::{
-    bytes_of, occurrences, reference, top_path, Host, FORS_END, TOP_PATH_BYTES, WOTS_BYTES,
+    bytes_of, occurrences, reference, top_path, vector, Host, FORS_END, TOP_PATH_BYTES, WOTS_BYTES,
 };
 use std::mem::MaybeUninit;
 use zpq_blake2_160::SIGNATURE_BYTES;
@@ -120,11 +120,11 @@ fn device_testing_5_a_new_setup_leaves_no_copy_of_the_old_secrets() {
 /// Sets up key 0, starts fixture signature 130 and reads into the layer-0 one-time signature,
 /// so that the piece buffer holds unsent bytes of it.
 fn mid_piece() -> Box<Signer> {
-    let expected = reference(0).sign(&crate::fixture::message(130));
+    let message = vector("130.msg");
+    let expected = reference(0).sign(&message);
     let (mut signer, _) = set_up();
     let mut host = Host::new(&mut signer);
-    host.start(&130u32.to_be_bytes(), top_path(&expected))
-        .unwrap();
+    host.start(&message, top_path(&expected)).unwrap();
     host.drain(&mut Vec::new(), FORS_END + 255).unwrap();
     assert_eq!(signer.piece_len, WOTS_BYTES);
     assert!(signer.piece[signer.sent..signer.piece_len]
@@ -140,14 +140,11 @@ fn mid_piece() -> Box<Signer> {
 /// only its first 320 bytes.
 #[test]
 fn device_testing_7_the_last_piece_leaves_no_one_time_signature_behind() {
-    let expected = reference(0).sign(&crate::fixture::message(130));
+    let message = vector("130.msg");
+    let expected = reference(0).sign(&message);
     let (mut signer, _) = set_up();
     let signature = Host::new(&mut signer)
-        .sign(
-            &130u32.to_be_bytes(),
-            top_path(&expected),
-            &mut [None, None],
-        )
+        .sign(&message, top_path(&expected), &mut [None, None])
         .unwrap();
     assert!(signature == expected);
     let layer_2 = SIGNATURE_BYTES - TOP_PATH_BYTES - WOTS_BYTES;
@@ -259,15 +256,12 @@ fn device_testing_9_no_secret_stays_on_the_stack() {
     #[inline(never)]
     fn work() {
         let expected = crate::support::vector("130.sig");
+        let message = vector("130.msg");
         let mut signer = Box::new(Signer::new());
         let mut host = Host::new(&mut signer);
         host.setup(0).unwrap();
-        host.sign(
-            &130u32.to_be_bytes(),
-            top_path(&expected),
-            &mut [None, None],
-        )
-        .unwrap();
+        host.sign(&message, top_path(&expected), &mut [None, None])
+            .unwrap();
     }
 
     /// Reads the stack region that `work` used, below this frame.
