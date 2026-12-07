@@ -12,6 +12,7 @@ use blake2::{
 
 /// Only the benchmark can select a different implementation. In the streaming
 /// app this stores just the eight words after hashing the public seed block.
+#[derive(Clone)]
 pub(super) enum Short {
     Thumb([u32; 8]),
     #[cfg(feature = "bench")]
@@ -129,6 +130,7 @@ fn compress(
     core::array::from_fn(|i| h[i] ^ v[i] ^ v[i + 8])
 }
 
+#[cfg(target_arch = "arm")]
 fn thumb_rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     // SAFETY: both arrays contain 16 aligned words. The 160 public schedule
     // offsets are multiples of four in 0..=60. Only v is written and the
@@ -138,7 +140,13 @@ fn thumb_rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     }
 }
 
-#[cfg(feature = "bench")]
+/// The host test build (`ledger/host-test`) has no Thumb-2 assembly, so it runs the Rust rounds.
+#[cfg(not(target_arch = "arm"))]
+fn thumb_rounds(v: &mut [u32; 16], m: &[u32; 16]) {
+    rounds(v, m)
+}
+
+#[cfg(any(feature = "bench", not(target_arch = "arm")))]
 #[inline(never)]
 fn rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     macro_rules! g {
@@ -167,6 +175,7 @@ fn rounds(v: &mut [u32; 16], m: &[u32; 16]) {
     }
 }
 
+#[cfg(target_arch = "arm")]
 const OFFSETS: [[u8; 16]; 10] = {
     let mut offsets = SIGMA;
     let mut i = 0;
@@ -177,7 +186,9 @@ const OFFSETS: [[u8; 16]; 10] = {
     offsets
 };
 
+#[cfg(target_arch = "arm")]
 core::arch::global_asm!(include_str!("rounds.S"), options(raw));
+#[cfg(target_arch = "arm")]
 extern "C" {
     fn b2s_rounds(v: &mut [u32; 16], m: &[u32; 16], offsets: &[[u8; 16]; 10]);
 }
