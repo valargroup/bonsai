@@ -45,3 +45,8 @@ required-features = ["std"]
 [[example]]
 name = "signing_samples"
 required-features = ["std"]
+
+[[bench]]
+name = "scheme"
+harness = false
+required-features = ["std", "trace"]
