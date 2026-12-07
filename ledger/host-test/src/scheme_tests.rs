@@ -87,3 +87,21 @@ fn device_testing_2_the_device_starts_a_signature_of_every_spend_length() {
          (MESSAGE_BYTES = {MESSAGE_BYTES})"
     );
 }
+
+// device-testing-18: the reference signer's parameter module, included the way
+// `tests/cache_tag.rs` includes the app's tag module.
+#[path = "../../../src/params.rs"]
+#[allow(dead_code)]
+mod reference_params;
+
+/// device-testing-18: the app's published parameter block equals the reference signer's, byte
+/// for byte. Both crates check their block against their own published copy at compile time;
+/// this test ties the two copies together, so that a change to one fails here before any
+/// emulator run.
+#[test]
+fn device_testing_18_the_parameter_block_equals_the_reference_signers() {
+    assert_eq!(PARAMETER_BLOCK_BYTES, 182, "docs/spec.md: P is 182 bytes");
+    assert_eq!(PUBLISHED_PARAMETER_BLOCK, &PARAMETER_BLOCK);
+    assert_eq!(PARAMETER_BLOCK[..], reference_params::PARAMETER_BLOCK[..]);
+    assert_eq!(KEY_LABEL, reference_params::KEY_LABEL);
+}

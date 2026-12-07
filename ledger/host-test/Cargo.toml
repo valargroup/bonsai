@@ -44,6 +44,11 @@ inherits = "test"
 opt-level = 0
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nanosplus", "flex"))'] }
+# `src/scheme_tests.rs` includes the reference signer's `src/params.rs`, which names its `sign`
+# feature.
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(target_os, values("nanosplus", "flex"))',
+    'cfg(feature, values("sign"))',
+] }
 
 [workspace]
