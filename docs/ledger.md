@@ -1,6 +1,6 @@
 # Ledger Nano S Plus test signer
 
-The regular-mode fixture app, `ZPQ 7812 Test`, signs numbered test messages with seeds that anyone can compute. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
+The regular-mode fixture app, `ZPQ 7812 Test`, signs messages of up to 67 bytes with seeds that anyone can compute. That covers the messages a Zcash spend signs: 52 bytes on Mainnet and Testnet and 55 on Regtest. It never derives a wallet key and asks the device for no curve or derivation path. All examples use test key number zero.
 
 For a reproducible application hash, use a fresh checkout or move an existing `ledger/target/` aside before building. The SDK can reuse the app name from an earlier build in that directory. From the repository root, with Docker running and network access to GitHub Container Registry, GitHub and crates.io:
 
@@ -26,9 +26,11 @@ python3 host/sign_fixture.py 130 ledger/target/reproduced-130.sig
 cmp ledger/target/reproduced-130.sig vectors/130.sig
 ```
 
-A successful comparison exits with status zero. The emulator listens on localhost port 9999. Set `APDU_PORT` on the emulator and pass `--port` to the host to choose another port. The host also supports `--usb` for an already-running research app through the optional `ledgercomm[hid]` package.
+A successful comparison exits with status zero. In place of a number, the host takes a file that holds the message, such as `vectors/spend-main.msg` (52 bytes) or `vectors/spend-regtest.msg` (55 bytes). The emulator listens on localhost port 9999. Set `APDU_PORT` on the emulator and pass `--port` to the host to choose another port. The host also supports `--usb` for an already-running research app through the optional `ledgercomm[hid]` package.
 
-With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup.
+With the emulator running, `python3 host/check_emulator.py` exercises command ordering, cache hits, and recovery after a new key setup, and reproduces both spend signatures.
+
+The signer's modules also build for the computer, without the device SDK. From the repository root, `cargo test --manifest-path ledger/host-test/Cargo.toml` runs their tests against the reference signer. Run it from the root so that the firmware's toolchain and build settings in `ledger/` do not apply.
 
 The same app runs on a Ledger Flex. Build it with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and start its emulator with `./ledger/speculos.sh flex`. Flex OS 1.6.1 runs API level 26 apps and rejects the image's API level 27 SDK with status 0x511F, hence the SDK release v26.6.5.
 
@@ -100,7 +102,7 @@ All commands use class 0xE0 and short APDUs.
 | 0x27 | None | Read the next twelve public leaves of the top tree, in order. The 43rd read returns the last eight and completes the key |
 | 0x2C | None | Read the seven derived right siblings, 140 bytes in increasing height order |
 | 0x28 | None | Read the public key, once setup is complete |
-| 0x25 | Message number, four bytes big-endian | Start a signature and return the selected top-tree leaf |
+| 0x25 | The message, at most 67 bytes | Start a signature and return the selected top-tree leaf. Any earlier signature is dropped, even when the device refuses the message |
 | 0x26 | Sibling path of that leaf (P1 = 1 when more follows) | The device checks the path against its own root before releasing anything |
 | 0x21 | None | Read the next piece of the signature; an empty reply ends it |
 | 0x29 | None (P1 = layer 0 or 1) | Compute this bottom tree's path and a tag over its root |
@@ -119,4 +121,5 @@ The reference signer compresses the padded key immediately and wipes the tempora
 
 - **The host must keep the top leaves.** They are public, about 10 KB per key, and the device cannot sign without a path built from them. A host that loses them has to run key setup again.
 - **The cache rarely helps.** A regular signature selects one of 2^16 bottom trees and one of 512 trees in the layer above. Tags expire at the next setup.
-- It asks for no confirmation, does not wipe key material, and has no defence against fault injection. See the [security notes](security.md).
+- It asks for no confirmation and has no defence against fault injection. See the [security notes](security.md).
+- **It wipes key material only on the exits it controls.** Dropping a key wipes SK.seed and SK.prf, then every byte of the place that held the key, on a new key setup among others. The key stays where its setup built it, so completing the setup neither copies nor moves it. Once the host has read a whole piece, the device wipes the piece buffer. Every start of a signature, even one that the device refuses, and every key setup wipes the unsent rest of the piece in progress. The firmware does not yet wipe the keyed BLAKE2b states that SK.prf or the secret inputs key, or the one-time and FORS secrets and chain values that F handles. The Ledger SDK exits the app without running the app's code in three places: the quit button, the BOLOS quit command (CLA 0xB0, INS 0xA7) that any connected host can send, and the panic handler. Key material stays in RAM after those exits. Copies that Rust leaves on the stack when it moves or returns a value, and the working variables of the hash functions, are out of the app's reach. The cache-tag MAC does not wipe its state, which serves only until the next setup draws a new cache key.

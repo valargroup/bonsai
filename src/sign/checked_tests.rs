@@ -3,7 +3,7 @@
 //! crate can reach.
 use super::*;
 use crate::fault::{self, Site};
-use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
+use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES, WOTS_COUNTER_BYTES};
 use std::{collections::BTreeMap, vec::Vec};
 
 const SEEDS: [Node; 3] = [[0x11; N], [0x22; N], [0x33; N]];
@@ -188,55 +188,125 @@ fn a_changed_key_material_withholds_every_signature() {
 }
 
 /// The key material can change during a call, after the first key-material check has passed. A
-/// fault that passes that check on a changed key stands for this. With a flipped bit of SK.prf
-/// both computations agree on a signature that verifies (see
+/// fault that passes that check on a changed key stands for this. Both computations agree on
+/// the changed value, so only the second check or verification can withhold the signature.
+/// With a flipped bit of SK.prf the signature verifies (see
 /// `a_changed_key_material_withholds_every_signature`), so only the second check withholds it.
+/// The other changes give a signature that does not verify, but release-9 accepts verification
+/// as the catch for a top-tree node only, so the second check runs before verification. The
+/// mode is left out: a regular key in custody mode selects a position outside its live subtrees.
 #[test]
 fn the_second_key_material_check_withholds_a_change_the_first_missed() {
-    let mut key = regular_key();
-    key.sk_prf[3] ^= 0x10;
-    // Occurrence 0 is the check before the two computations.
-    let (result, fired) = fault::inject(Site::KeyMaterialCheck, 0, BIT, || key.sign(MESSAGE));
-    assert!(fired);
-    assert_eq!(result.err(), Some(SignError::KeyMaterialChanged));
+    type Corruption = (&'static str, fn(&mut SigningKey));
+    let corruptions: [Corruption; 7] = [
+        ("SK.seed", |key| key.sk_seed[7] ^= 0x10),
+        ("SK.prf", |key| key.sk_prf[3] ^= 0x10),
+        ("public seed of the hashes", |key| {
+            key.hashes.pk_seed[0] ^= 1
+        }),
+        ("public seed of the public key", |key| {
+            key.public_key[0] ^= 1
+        }),
+        ("root", |key| key.public_key[N] ^= 1),
+        ("state of F and H", |key| {
+            key.hashes
+                .take_states(&Hashes::new(&[0x44; N]), true, false)
+        }),
+        ("state of T", |key| {
+            key.hashes
+                .take_states(&Hashes::new(&[0x44; N]), false, true)
+        }),
+    ];
+    for (name, corrupt) in corruptions {
+        let mut key = regular_key();
+        corrupt(&mut key);
+        // Occurrence 0 is the check before the two computations.
+        let (result, fired) = fault::inject(Site::KeyMaterialCheck, 0, BIT, || key.sign(MESSAGE));
+        assert!(fired, "{name}");
+        assert_eq!(result.err(), Some(SignError::KeyMaterialChanged), "{name}");
+    }
+}
+
+/// The leaf of the top tree that a signature of `message` selects.
+fn top_leaf(key: &SigningKey, message: &[u8]) -> usize {
+    let (_, digest, _) = key.randomizer(message).unwrap();
+    let tree = (0..TOP_LAYER).fold(digest.index, |index, layer| {
+        Position::new(layer, index).tree
+    });
+    Position::new(TOP_LAYER, tree).leaf as usize
 }
 
 /// Both computations read the top tree from key generation, and the key-material digest does
-/// not cover it. A changed top-tree node changes only the top sibling path, so no one-time key
-/// signs a second value, and the verifier rebuilds another root from that path. Only the
-/// verification step withholds the signature.
+/// not cover it. A changed node on the signature's path changes only that sibling in the
+/// signature, so no one-time key signs a second value, and the verifier rebuilds another root
+/// from the path. Only the verification step withholds that signature. Every other node,
+/// including the selected leaf and the root, stays out of the signature, so changing all of them
+/// leaves the honest signature. Both modes behave alike.
 #[test]
-fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
-    let honest = regular_key().sign_once(MESSAGE).unwrap();
-    let mut key = regular_key();
-    for leaf in &mut key.top[0] {
-        leaf[0] ^= 1;
+fn a_changed_top_tree_node_withholds_the_signature_or_stays_out_of_it() {
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        let mut key = one_build(mode);
+        let honest = key.sign_once(MESSAGE).unwrap();
+        let leaf = top_leaf(&key, MESSAGE);
+        let root_height = key.top.len() - 1;
+        let flip_off_path = |key: &mut SigningKey| {
+            for (height, nodes) in key.top.iter_mut().enumerate() {
+                for (index, node) in nodes.iter_mut().enumerate() {
+                    if height == root_height || index != (leaf >> height) ^ 1 {
+                        node[0] ^= 1;
+                    }
+                }
+            }
+        };
+        flip_off_path(&mut key);
+        assert!(key.sign(MESSAGE) == Ok(honest), "{mode:?}");
+        flip_off_path(&mut key);
+
+        let top_path = SIGNATURE_BYTES - HEIGHTS[TOP_LAYER] * N;
+        // The lowest sibling, and the highest, which a regular key derives.
+        for height in [0, root_height - 1] {
+            let sibling = (leaf >> height) ^ 1;
+            key.top[height][sibling][0] ^= 1;
+            assert_eq!(
+                key.sign(MESSAGE).err(),
+                Some(SignError::DoesNotVerify),
+                "{mode:?}, height {height}"
+            );
+            let faulty = key.sign_once(MESSAGE).unwrap();
+            assert!(!verify(&key.public_key(), MESSAGE, &faulty));
+            let at = top_path + height * N;
+            assert!(faulty[..at] == honest[..at], "{mode:?}, height {height}");
+            assert!(faulty[at..at + N] != honest[at..at + N]);
+            assert!(
+                faulty[at + N..] == honest[at + N..],
+                "{mode:?}, height {height}"
+            );
+            key.top[height][sibling][0] ^= 1;
+        }
     }
-    assert_eq!(key.sign(MESSAGE).err(), Some(SignError::DoesNotVerify));
-    let faulty = key.sign_once(MESSAGE).unwrap();
-    assert!(!verify(&key.public_key(), MESSAGE, &faulty));
-    let top_path = SIGNATURE_BYTES - HEIGHTS[TOP_LAYER] * N;
-    assert!(faulty[..top_path] == honest[..top_path]);
-    assert!(faulty[top_path..] != honest[top_path..]);
 }
 
 /// Both computations also read the hash states that key generation prepared from the public
-/// seed, and the key-material digest does not cover them. A changed state of F and H, or of T,
-/// changes nodes that the signature links to the public key, and the verifier prepares its own
-/// states, so the signature does not verify. Only the verification step withholds it.
+/// seed. The key-material digest covers them, so a changed state of F and H, or of T, withholds
+/// every signature at the first key-material check, in both modes. Verification alone would also
+/// catch the change, because the verifier prepares its own states.
 #[test]
-fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
+fn a_changed_hash_state_withholds_every_signature() {
     let other = Hashes::new(&[0x44; N]);
-    for (short, long) in [(true, false), (false, true)] {
-        let mut key = regular_key();
-        key.hashes.take_states(&other, short, long);
-        assert_eq!(
-            key.sign(MESSAGE).err(),
-            Some(SignError::DoesNotVerify),
-            "F and H state changed: {short}, T state changed: {long}"
-        );
-        let faulty = key.sign_once(MESSAGE).unwrap();
-        assert!(!verify(&key.public_key(), MESSAGE, &faulty));
+    let intact = Hashes::new(&SEEDS[2]);
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        let mut key = one_build(mode);
+        for (short, long) in [(true, false), (false, true)] {
+            key.hashes.take_states(&other, short, long);
+            assert_eq!(
+                key.sign(MESSAGE).err(),
+                Some(SignError::KeyMaterialChanged),
+                "{mode:?}, F and H state changed: {short}, T state changed: {long}"
+            );
+            let faulty = key.sign_once(MESSAGE).unwrap();
+            assert!(!verify(&key.public_key(), MESSAGE, &faulty), "{mode:?}");
+            key.hashes.take_states(&intact, true, true);
+        }
     }
 }
 
@@ -290,6 +360,81 @@ fn a_fault_in_key_generation_withholds_the_key() {
     });
     assert!(fired);
     assert_eq!(result.err(), Some(SignError::Mismatch));
+}
+
+/// The fault hook taps each derived secret seed as the key keeps it, so a flip at any bit the
+/// hook can select changes one bit of that seed and nothing else. A tap of the whole BLAKE2b tag
+/// would lose the flips that land in the tag bytes the derivation discards.
+#[test]
+fn a_secret_fault_at_any_bit_changes_the_derived_seed() {
+    let derive = || derive_secrets(&SEEDS[0], &SEEDS[1], KeyMode::Regular);
+    let (sk_seed, sk_prf) = derive();
+    let flipped_bits = |faulty: &Node, honest: &Node| -> u32 {
+        faulty
+            .iter()
+            .zip(honest)
+            .map(|(a, b)| (a ^ b).count_ones())
+            .sum()
+    };
+    for bit in 0..=u8::MAX {
+        // Occurrence 0 derives SK.seed and occurrence 1 derives SK.prf. The fault flips one bit
+        // of the secret it reaches and leaves the other secret honest.
+        for (occurrence, expected) in [(0, [1, 0]), (1, [0, 1])] {
+            let ((faulty_seed, faulty_prf), fired) =
+                fault::inject(Site::Secret, occurrence, bit, derive);
+            assert!(fired);
+            assert_eq!(
+                [
+                    flipped_bits(&faulty_seed, &sk_seed),
+                    flipped_bits(&faulty_prf, &sk_prf)
+                ],
+                expected,
+                "occurrence {occurrence}, bit {bit}"
+            );
+        }
+    }
+}
+
+/// The fault hook taps the digits of each accepted counter as the one-time signature uses them,
+/// so a flip at any bit the hook can select changes one digit: the counter stays, and exactly
+/// one chain value differs from the honest one, in every layer. A tap of a bit that no digit
+/// reads, such as the leading bit that must be clear, would leave the signature honest.
+#[test]
+fn a_digits_fault_at_any_bit_changes_one_chain_value() {
+    let key = regular_key();
+    let one_time_signature = |layer: usize| {
+        let mut out = Vec::new();
+        let sum_ok = |clear, sum| honest_counter(layer, clear, sum);
+        let position = Position::new(layer, 0);
+        key.wots_sign(
+            position,
+            &[0x5a; N],
+            sum_ok,
+            &mut out,
+            &mut Stopwatch::off(),
+        )
+        .unwrap();
+        out
+    };
+    for layer in 0..HEIGHTS.len() {
+        let honest = one_time_signature(layer);
+        for bit in 0..=u8::MAX {
+            let (faulty, fired) =
+                fault::inject(Site::Digits(layer), 0, bit, || one_time_signature(layer));
+            assert!(fired);
+            let (counter, chains) = faulty.split_at(WOTS_COUNTER_BYTES);
+            assert!(
+                counter == &honest[..WOTS_COUNTER_BYTES],
+                "layer {layer}, bit {bit}"
+            );
+            let changed = chains
+                .chunks_exact(N)
+                .zip(honest[WOTS_COUNTER_BYTES..].chunks_exact(N))
+                .filter(|(faulty, honest)| faulty != honest)
+                .count();
+            assert_eq!(changed, 1, "layer {layer}, bit {bit}");
+        }
+    }
 }
 
 #[test]

@@ -42,7 +42,7 @@ impl Stream {
         let mut nodes: [Node; MAX_LEAVES] = core::array::from_fn(|_| Node::default());
         for i in 0..count {
             let node = if i as u32 == leaf {
-                self.message.clone()
+                self.message
             } else {
                 key.xmss_node(&address, 0, i as u32)
             };
@@ -65,12 +65,16 @@ impl Stream {
         let right = key.surrogate(&address, LIVE_LOWER_HEIGHT);
         entry[LIVE_LOWER_HEIGHT * N..path_bytes].copy_from_slice(&right);
         nodes[0] = key.parent(&address, height as u32, 0, &nodes[0], &right);
+        // Open: a fault while computing this tree gives a wrong root, and the tag below certifies
+        // it for every signature that reuses the entry until the next setup. The defence, to
+        // compute the tree a second time and tag only a root both computations agree on, waits
+        // on the choice of fault defence for the signer as a whole. It goes here.
         entry[path_bytes..path_bytes + 32].copy_from_slice(
             &cache_tag(secret, &key.public_key(), layer, tree, &nodes[0].0)
                 .finalize()
                 .into_bytes(),
         );
-        self.message = nodes[0].clone();
+        self.message = nodes[0];
         self.piece += 1;
         Some((entry, path_bytes + 32, count * N))
     }
@@ -89,7 +93,7 @@ impl Stream {
             return None;
         }
         let (path, tag) = entry.split_at(path_bytes);
-        let mut node = self.message.clone();
+        let mut node = self.message;
         for (h, bytes) in path.chunks_exact(N).enumerate() {
             node = key.join(
                 &address,

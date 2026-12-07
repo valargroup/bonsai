@@ -13,7 +13,7 @@ mod sign;
 use ledger_device_sdk::include_gif;
 use ledger_device_sdk::io::{self, init_comm, ApduHeader, Command, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{NbglGlyph, NbglHomeAndSettings};
-use sign::{Signer, CHUNK_BYTES, LEAF_PAGE_BYTES};
+use sign::{Signer, StartError, CHUNK_BYTES, LEAF_PAGE_BYTES};
 
 ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
@@ -185,8 +185,12 @@ fn handle_apdu<'a>(
             Ok(response)
         }
         Instruction::Start => {
-            let iteration = iteration(command.get_data())?;
-            let index = signer.start(iteration).ok_or(AppSW::NotReady)?;
+            let index = signer
+                .start(command.get_data())
+                .map_err(|error| match error {
+                    StartError::NotReady => AppSW::NotReady,
+                    StartError::MessageTooLong => AppSW::WrongApduLength,
+                })?;
             let mut response = command.into_response();
             response.append(&index.to_be_bytes())?;
             Ok(response)

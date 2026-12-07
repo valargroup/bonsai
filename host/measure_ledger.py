@@ -1,4 +1,5 @@
-"""Measure one fresh setup and messages 130 through 159, independently verifying every signature."""
+"""Measure one fresh setup, messages 130 through 159 and the two spend messages, independently
+verifying every signature."""
 import argparse
 import csv
 import hashlib
@@ -45,7 +46,7 @@ def main():
             if number < 140 and fixture_message(number) != (VECTORS / f"{number}.msg").read_bytes():
                 raise ValueError(f"fixture message {number} differs from the reference")
             start = perf_counter()
-            signature = sign(app, pk, top, cache, number)
+            signature = sign(app, pk, top, cache, fixture_message(number))
             elapsed = app.last_response - start
             if number < 140 and signature != (VECTORS / f"{number}.sig").read_bytes():
                 raise ValueError(f"signature {number} differs from the reference")
@@ -53,8 +54,21 @@ def main():
             writer.writerow([source, number, f"{setup:.6f}", f"{elapsed:.6f}",
                              hashlib.sha256(signature).hexdigest()])
             out.flush()
+        # The 52-byte Mainnet and 55-byte Regtest messages a Zcash spend signs.
+        spends = []
+        for name in ("spend-main", "spend-regtest"):
+            start = perf_counter()
+            signature = sign(app, pk, top, cache, (VECTORS / f"{name}.msg").read_bytes())
+            elapsed = app.last_response - start
+            if signature != (VECTORS / f"{name}.sig").read_bytes():
+                raise ValueError(f"signature {name} differs from the reference")
+            spends.append(f"{name} {elapsed:.3f}s")
+            writer.writerow([source, name, f"{setup:.6f}", f"{elapsed:.6f}",
+                             hashlib.sha256(signature).hexdigest()])
+            out.flush()
     print(f"{source}, 30 verified signatures: setup {setup:.3f}s, mean {mean(timings):.3f}s, "
-          f"median {median(timings):.3f}s, nearest-rank p90 {sorted(timings)[26]:.3f}s")
+          f"median {median(timings):.3f}s, nearest-rank p90 {sorted(timings)[26]:.3f}s; "
+          f"{', '.join(spends)}")
 
 
 if __name__ == "__main__":

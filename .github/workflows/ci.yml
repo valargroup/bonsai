@@ -41,7 +41,7 @@ jobs:
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
         working-directory: host
-        run: python3 -m unittest test_vectors test_transport test_fors_keys
+        run: python3 -m unittest test_vectors test_transport test_fors_keys test_sign_fixture
       # Last, so the expected failures of the release tests leave every other check visible.
       - name: Tests, every target even when one fails
         run: cargo test --locked --no-fail-fast
@@ -62,6 +62,19 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # A pinned release, so that lints added in a later Clippy do not fail code that predates
+      # them. Run from the repository root, so that the firmware's toolchain and build settings in
+      # ledger/ do not apply.
+      - name: Install Rust
+        if: matrix.options == ''
+        run: rustup toolchain install 1.97 --profile minimal --component rustfmt,clippy
+      - name: The signer's modules agree with the reference signer on the host
+        if: matrix.options == ''
+        run: |
+          manifest="--manifest-path ledger/host-test/Cargo.toml"
+          cargo +1.97 fmt --check $manifest
+          cargo +1.97 clippy --locked $manifest --all-targets -- -D warnings
+          cargo +1.97 test --locked $manifest
       - name: Build the Nano S Plus app in the pinned image
         run: ./ledger/build.sh nanosplus ${{ matrix.options }}
       - name: Check the emulated firmware against the reference

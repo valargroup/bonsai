@@ -54,8 +54,10 @@ pub(crate) fn derive_secrets(
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
         let tag = Zeroizing::new(mac.finalize());
+        // The fault hook taps only the bytes the secret keeps.
+        let kept: &Node = tag.first_chunk().expect("the tag is longer than a node");
         let mut secret = Zeroizing::new([0; N]);
-        secret.copy_from_slice(&tap!(Secret, *tag)[..N]);
+        *secret = tap!(Secret, *kept);
         secret
     };
     (derive(0), derive(1))
@@ -66,8 +68,8 @@ pub(crate) fn derive_secrets(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignError {
-    /// The mode, a secret seed, the public seed or the public key differs from the value the key
-    /// recorded when it was generated.
+    /// The mode, a secret seed, the public seed, a hash state prepared from it or the public key
+    /// differs from the value the key recorded when it was generated.
     KeyMaterialChanged,
     /// No randomizer counter in the 32-bit range selects a position the key can sign at.
     RandomizerExhausted,
@@ -311,8 +313,9 @@ impl SigningKey {
     /// `sign` checks the following before releasing a signature.
     ///
     /// 1. The key material still matches the digest recorded at key generation: the mode, both
-    ///    secret seeds, the public seed and the public key. A changed value would make every
-    ///    later signature wrong, and both computations below would agree on it.
+    ///    secret seeds, the public seed, the hash states prepared from it and the public key. A
+    ///    changed value would make every later signature wrong, and both computations below
+    ///    would agree on it.
     /// 2. Two computations of the whole signature agree on every byte. Besides the key
     ///    material, they share only the top tree and the hash states from key generation. Each
     ///    derives the randomizer, builds the FORS trees and both lower trees, and runs every
@@ -325,7 +328,7 @@ impl SigningKey {
     /// verifies and whose one-time key has signed a second value, which brings a forgery within
     /// reach. Verification alone misses it, and the comparison of step 2 catches it.
     /// Verification catches a wrong value common to both computations in code the verifier
-    /// does not share, such as a corrupted top-tree node or prepared hash state.
+    /// does not share, such as a corrupted top-tree node on the signature's path.
     ///
     /// A skipped randomizer counter gives a valid signature at another position, and the
     /// comparison withholds it too. A randomizer counter that a fault accepts although the search
@@ -336,8 +339,8 @@ impl SigningKey {
     /// The checks assume one fault per call. Two faults, such as one that corrupts a
     /// computation and one that skips the comparison, can release a faulty signature.
     ///
-    /// The key-material check runs before and after the two computations, so a change during
-    /// either also withholds the signature.
+    /// The key-material check runs before the two computations and again after them, before
+    /// verification. So a change during either computation fails the second check.
     ///
     /// # Errors
     ///
@@ -391,32 +394,37 @@ impl SigningKey {
         if first != second {
             return Err(SignError::Mismatch);
         }
+        // Before verification, so that the check, not verification, withholds a signature
+        // made with key material that changed after the first check.
+        self.check_key_material()?;
         let signature: &[u8; SIGNATURE_BYTES] = first
             .as_slice()
             .try_into()
             .map_err(|_| SignError::DoesNotVerify)?;
         check_signature_for_release(&self.public_key, message, signature)?;
-        self.check_key_material()?;
         trace.checks_ns = checks_ns + stopwatch.lap();
         Ok(*signature)
     }
 
     /// BLAKE2s-256 of the long-lived values that every signature depends on and that no
     /// signature recomputes: the mode, `SK.seed`, `SK.prf`, the public seed the hash functions
-    /// start from, and the public key. The digest starts from a fresh BLAKE2s state, not from
-    /// the prepared state of F.
+    /// start from, the hash states prepared from it, and the public key. The digest starts from
+    /// a fresh BLAKE2s state, not from the prepared state of F. It covers each prepared state
+    /// through the output of that state with nothing appended.
     ///
-    /// The digest leaves out the top tree and the hash states prepared from the public seed,
-    /// which both computations also share. A changed top-tree node either stays out of the
-    /// signature or makes it fail verification, because the verifier rebuilds the top root from
-    /// the sibling path. A changed hash state either goes unused or makes every signature fail
-    /// verification, because the verifier prepares its own.
+    /// The digest leaves out the top tree, which both computations also share. A changed node
+    /// on the signature's path makes the signature fail verification, because the verifier
+    /// rebuilds the top root from the sibling path. A changed node off the path stays out of the
+    /// signature. Covering the tree would hash 2.6 MB of a custody key's nodes at each check.
     fn material_digest(&self) -> [u8; 32] {
+        let (short, long) = self.hashes.prepared_outputs();
         Blake2s256::new()
             .chain_update([self.mode as u8])
             .chain_update(&self.sk_seed[..])
             .chain_update(&self.sk_prf[..])
             .chain_update(self.hashes.pk_seed)
+            .chain_update(short)
+            .chain_update(long)
             .chain_update(self.public_key)
             .finalize()
             .into()
@@ -656,7 +664,8 @@ impl SigningKey {
             .ok_or(exhausted)?;
         let search_ns = stopwatch.lap();
         out.extend(tap!(CounterOut(key.layer), counter));
-        let digits = wots::digits_from_words(&tap!(Digits(key.layer), words));
+        // The fault hook taps the digits, all of whose bits the signature uses.
+        let digits = tap!(Digits(key.layer), wots::digits_from_words(&words));
         for (chain, digit) in digits.into_iter().enumerate() {
             let value = self.secret_chain(key, chain, digit);
             out.extend_from_slice(&tap!(ChainOut(key.layer), *value));

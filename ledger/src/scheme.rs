@@ -8,11 +8,14 @@ use blake2::{
 use core::ops::Range;
 use hybrid_array::Array;
 use typenum::{U18, U20};
+use zeroize::{DefaultIsZeroes, Zeroize};
 #[cfg(feature = "bench")]
 pub mod bench;
 mod cache_tag;
 mod fast;
 mod lower_cache;
+#[cfg(test)]
+mod tests;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
 const HEIGHTS: [u8; 3] = [8, 8, 16];
@@ -38,8 +41,9 @@ const WOTS_STEPS: u32 = 7;
 const WOTS_DIGIT_SUM: u32 = 232;
 const WOTS_COUNTER_BYTES: usize = 4;
 const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
-/// Bytes of every message the fixture signs.
-const MESSAGE_BYTES: usize = 36;
+/// Bytes in the longest message the device signs. Zcash signs 52 bytes on Mainnet and Testnet
+/// and 55 on Regtest: the context's length, the context, then a 32-byte digest.
+pub const MAX_MESSAGE_BYTES: usize = 67;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
@@ -201,6 +205,7 @@ fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
 }
 
 /// The seed is never the final block because every call appends an address.
+#[derive(Clone)]
 struct TreeHash {
     short: fast::Short,
     long: Blake2bCore<U64>,
@@ -264,6 +269,14 @@ impl TreeHash {
     }
 }
 
+/// Overwrites `values` with zeros through volatile writes, which the compiler keeps. Every wipe
+/// of a value in the signer calls this one loop. A `Slot` in `sign.rs` also wipes the bytes
+/// around its value, through `zeroize`.
+#[inline(never)]
+pub fn wipe<Z: DefaultIsZeroes>(values: &mut [Z]) {
+    values.zeroize();
+}
+
 /// Search from zero for a position in the live subtrees.
 fn find_randomizer(
     sk_prf: &[u8; N],
@@ -304,14 +317,24 @@ fn find_randomizer(
     })
 }
 
-/// Signer state bound to a seed and its computed public root. Only
-/// [`KeySetup::finish`] makes one, so a key always has its root.
+/// Signer state bound to a seed and its computed public root. Only a complete [`KeySetup`]
+/// hands one out, so a key always has its root.
+///
+/// A key wipes SK.seed and SK.prf when it is dropped. Its other fields are public. It has no
+/// `Clone`, so that its secrets stay in the one place where its setup built them.
 pub struct Key {
     sk_seed: Node,
     sk_prf: Node,
     pk_seed: Node,
     root: Node,
     hash: TreeHash,
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        wipe(&mut self.sk_seed.0);
+        wipe(&mut self.sk_prf.0);
+    }
 }
 
 /// A signature in progress that must receive the selected top authentication path.
@@ -363,8 +386,12 @@ fn regular_seeds(first: &[u8; N], second: &[u8; N]) -> (Node, Node) {
 }
 
 impl KeySetup {
-    pub fn new(sk_seed: [u8; N], sk_prf: [u8; N], pk_seed: [u8; N]) -> Self {
-        let (sk_seed, sk_prf) = regular_seeds(&sk_seed, &sk_prf);
+    /// Starts setting up the key of two secret inputs and a public seed. It wipes its own copies
+    /// of the secret inputs; the caller wipes the ones it holds.
+    pub fn new(mut first: [u8; N], mut second: [u8; N], pk_seed: [u8; N]) -> Self {
+        let (sk_seed, sk_prf) = regular_seeds(&first, &second);
+        wipe(&mut first);
+        wipe(&mut second);
         Self {
             key: Key {
                 sk_seed,
@@ -431,9 +458,10 @@ impl KeySetup {
         self.next_leaf == TOP_LEAVES
     }
 
-    /// The key, once every leaf has been produced.
-    pub fn finish(self) -> Option<Key> {
-        self.is_complete().then_some(self.key)
+    /// The key, once every leaf has been produced. It stays in the setup, so that neither a
+    /// copy nor a move leaves its bytes behind.
+    pub fn key(&self) -> Option<&Key> {
+        self.is_complete().then_some(&self.key)
     }
 }
 
@@ -467,8 +495,12 @@ impl Key {
         output
     }
 
-    /// Searches randomizers from counter zero for a position in the live subtree.
-    pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
+    /// Searches randomizers from counter zero for a position in the live subtree. Returns `None`
+    /// for a message longer than [`MAX_MESSAGE_BYTES`].
+    pub fn start(&self, message: &[u8]) -> Option<Stream> {
+        if message.len() > MAX_MESSAGE_BYTES {
+            return None;
+        }
         let (randomizer, digest, _) =
             find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, message)?;
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
@@ -524,7 +556,7 @@ impl Key {
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
         let prefix = Blake2s256::new()
             .chain_update(WOTS_LABEL)
-            .chain_update(&self.pk_seed)
+            .chain_update(self.pk_seed)
             .chain_update(address.compressed())
             .chain_update(message);
         (0..=u32::MAX).find_map(|counter| {
@@ -717,7 +749,7 @@ impl Stream {
             self.message = key.wots_sign(&address, &self.message, &mut out[..WOTS_BYTES])?;
             return Some(WOTS_BYTES);
         }
-        let mut node = self.message.clone();
+        let mut node = self.message;
         if layer + 1 == HEIGHTS.len() {
             let bytes = height as usize * N;
             out[..bytes].copy_from_slice(&self.top_path[..bytes]);

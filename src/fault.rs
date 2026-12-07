@@ -9,8 +9,9 @@
 //! check. A test can also record how often one computation reaches each class, and narrow the
 //! range of counters a search tries.
 use crate::hash::{MessageDigest, Node};
-use crate::params::{FORS_HEIGHT, FORS_TREES};
+use crate::params::{FORS_HEIGHT, FORS_TREES, WOTS_CHAINS, WOTS_DIGIT_BITS};
 use crate::sign::SignError;
+use crate::wots::Digits;
 use core::cell::RefCell;
 use core::ops::RangeInclusive;
 use std::collections::BTreeMap;
@@ -37,7 +38,7 @@ pub(crate) enum Site {
     /// The counter search's decision in this layer on a counter that qualifies (`true`) or
     /// does not (`false`). A fault skips a qualifying counter or accepts another one.
     Search(usize, bool),
-    /// The digit words of the counter that the search in this layer accepted.
+    /// The digits of the counter that the search in this layer accepted.
     Digits(usize),
     /// The randomizer as the signer copies it into the signature.
     RandomizerOut,
@@ -76,9 +77,10 @@ impl<const LEN: usize> Flip for [Node; LEN] {
     }
 }
 
-impl Flip for [u32; 5] {
+impl Flip for Digits {
+    /// Flips one bit of one digit. The first 159 selectors each reach another bit.
     fn flip(&mut self, bit: u8) {
-        self[usize::from(bit / 32) % 5] ^= 1 << (bit % 32);
+        self[usize::from(bit) % WOTS_CHAINS] ^= 1 << (usize::from(bit) % WOTS_DIGIT_BITS);
     }
 }
 
