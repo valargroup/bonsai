@@ -1,0 +1,67 @@
+name: Crate on other architectures
+
+# The crate's signer and verifier on other architectures and CPU models (device-testing-22 to 27).
+# The jobs run on a schedule, on demand, and on pull requests that change them.
+on:
+  pull_request:
+    paths:
+      - "cross/**"
+      - ".github/workflows/crate-cross.yml"
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crate-cross-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: 1.97.0
+  CROSS: cross/Cargo.toml
+
+jobs:
+  lints:
+    name: Format and lints of the cross-architecture tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_VERSION"
+      - name: Format and lints
+        run: |
+          cargo fmt --check --manifest-path "$CROSS"
+          for features in "" sign std; do
+            cargo clippy --locked --manifest-path "$CROSS" --features "$features" --all-targets -- -D warnings
+          done
+          python3 -m py_compile cross/*.py
+
+  arm-signer:
+    name: Signer under QEMU armv7 (device-testing-22)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER: qemu-arm -cpu cortex-a15 -L /usr/arm-linux-gnueabihf
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust, QEMU and the ARM linker
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target armv7-unknown-linux-gnueabihf
+          rustup default "$RUST_VERSION"
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: The host signer reproduces the vectors (control)
+        run: cargo run --locked --release --manifest-path "$CROSS" --features sign --bin signer-vectors -- vectors
+      - name: The armv7 signer reproduces the vectors
+        run: |
+          cargo build --locked --release --manifest-path "$CROSS" --features sign --bin signer-vectors \
+            --target armv7-unknown-linux-gnueabihf
+          file cross/target/armv7-unknown-linux-gnueabihf/release/signer-vectors | tee /dev/stderr | grep -q "ARM"
+          cargo run --locked --release --manifest-path "$CROSS" --features sign --bin signer-vectors \
+            --target armv7-unknown-linux-gnueabihf -- vectors

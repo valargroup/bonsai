@@ -1,0 +1,25 @@
+[package]
+name = "zpq-cross-tests"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The crate on other architectures and CPU models: signer, verifier, key erasure and heap"
+autobins = false
+
+# Without features the crate is the verifier alone, as a device without an allocator builds it.
+[dependencies]
+zpq-blake2-160 = { path = "..", default-features = false }
+
+[features]
+# `sign` keeps the crate single-threaded; `std` adds its parallel key setup.
+sign = ["zpq-blake2-160/sign"]
+std = ["sign", "zpq-blake2-160/std"]
+
+# device-testing-22: the signer reproduces the numbered vectors (run under QEMU armv7).
+[[bin]]
+name = "signer-vectors"
+path = "src/bin/signer_vectors.rs"
+required-features = ["sign"]
+
+[workspace]
