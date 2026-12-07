@@ -127,3 +127,18 @@ jobs:
             echo "$corpus: $(tr -cd 1 < "$RUNNER_TEMP/corpus/$corpus.ppc" | wc -c) accepted, $(tr -cd 0 < "$RUNNER_TEMP/corpus/$corpus.ppc" | wc -c) rejected"
             cmp "$RUNNER_TEMP/corpus/$corpus.ppc" "$RUNNER_TEMP/corpus/$corpus.host"
           done
+
+  wasm-verifier:
+    name: Verifier under Wasmtime (device-testing-26)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust and Wasmtime
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+          python3 -m pip install --user wasmtime==51.0.0
+      - name: The WebAssembly verifier's decisions
+        working-directory: cross
+        run: python3 check_wasm_verify.py
