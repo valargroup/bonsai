@@ -87,3 +87,43 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: cross
         run: python3 check_key_drop.py
+
+  powerpc-verifier:
+    name: Verifier under QEMU PowerPC (device-testing-25)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_POWERPC_UNKNOWN_LINUX_GNU_LINKER: powerpc-linux-gnu-gcc
+      CARGO_TARGET_POWERPC_UNKNOWN_LINUX_GNU_RUNNER: qemu-ppc -L /usr/powerpc-linux-gnu
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust, QEMU and the PowerPC linker
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target powerpc-unknown-linux-gnu
+          rustup default "$RUST_VERSION"
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-powerpc-linux-gnu libc6-dev-powerpc-cross
+      - name: Sign the corpus on the host
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus"
+          cargo run --locked --release --manifest-path "$CROSS" --features std --bin corpus -- \
+            "$RUNNER_TEMP/corpus/samples.tsv" "$RUNNER_TEMP/corpus/padding.tsv"
+          python3 cross/pack_cases.py "$RUNNER_TEMP/corpus/cases" --kat vectors/kat.json "$RUNNER_TEMP/corpus/samples.tsv"
+          python3 cross/pack_cases.py "$RUNNER_TEMP/corpus/padding" "$RUNNER_TEMP/corpus/padding.tsv"
+      - name: The host decisions equal the labels (control)
+        run: |
+          for corpus in cases padding; do
+            cargo run --locked --release --manifest-path "$CROSS" --bin decide -- \
+              "$RUNNER_TEMP/corpus/$corpus.bin" > "$RUNNER_TEMP/corpus/$corpus.host"
+            cmp "$RUNNER_TEMP/corpus/$corpus.host" "$RUNNER_TEMP/corpus/$corpus.labels"
+          done
+      - name: The PowerPC decisions equal the host decisions
+        run: |
+          cargo build --locked --release --manifest-path "$CROSS" --bin decide --target powerpc-unknown-linux-gnu
+          file cross/target/powerpc-unknown-linux-gnu/release/decide | tee /dev/stderr | grep -q "32-bit MSB.*PowerPC"
+          for corpus in cases padding; do
+            cargo run --locked --release --manifest-path "$CROSS" --bin decide --target powerpc-unknown-linux-gnu -- \
+              "$RUNNER_TEMP/corpus/$corpus.bin" > "$RUNNER_TEMP/corpus/$corpus.ppc"
+            echo "$corpus: $(tr -cd 1 < "$RUNNER_TEMP/corpus/$corpus.ppc" | wc -c) accepted, $(tr -cd 0 < "$RUNNER_TEMP/corpus/$corpus.ppc" | wc -c) rejected"
+            cmp "$RUNNER_TEMP/corpus/$corpus.ppc" "$RUNNER_TEMP/corpus/$corpus.host"
+          done

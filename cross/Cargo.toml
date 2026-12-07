@@ -22,4 +22,16 @@ name = "signer-vectors"
 path = "src/bin/signer_vectors.rs"
 required-features = ["sign"]
 
+# device-testing-25: honest signatures and their host decisions for the verifier corpus.
+[[bin]]
+name = "corpus"
+path = "src/bin/corpus.rs"
+required-features = ["std"]
+
+# device-testing-25: the verifier's decision on every corpus case (run on the host and under
+# QEMU PowerPC).
+[[bin]]
+name = "decide"
+path = "src/bin/decide.rs"
+
 [workspace]
