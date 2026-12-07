@@ -25,8 +25,14 @@ blake2 = { version = "0.10.6", default-features = false }
 zeroize = { version = "1.8", default-features = false, optional = true }
 
 [dev-dependencies]
+# Reading vectors/kat.json, which host/generate_vectors.py writes.
+serde_json = "1.0.145"
 # Checksums of vector files only.
 sha2 = "0.10.9"
+
+# `RUSTFLAGS="--cfg bonsai_scheduled"` builds the slow tests that scheduled jobs run.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(bonsai_scheduled)"] }
 
 # Building a key and signing take a few hundred thousand hashes.
 [profile.test]
@@ -35,3 +41,12 @@ opt-level = 3
 [[example]]
 name = "custody_timing"
 required-features = ["std"]
+
+[[example]]
+name = "signing_samples"
+required-features = ["std"]
+
+[[bench]]
+name = "scheme"
+harness = false
+required-features = ["std", "trace"]

@@ -1,0 +1,117 @@
+name: Scheduled tests
+
+# Slow tests that never gate a merge: full regeneration of the vectors by the clean-room
+# reference, high-volume key builds, large sweeps, other targets and mutation testing.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    name: Slow Rust and Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Rust tests built with the scheduled configuration
+        env:
+          RUSTFLAGS: --cfg bonsai_scheduled
+        run: cargo test --locked --all-features -- scheduled_
+      - name: The benchmarks compile
+        run: cargo bench --locked --all-features --no-run
+      - name: The crate's verify binary and signing samples for the Python tests
+        run: cargo build --locked --release --bin verify --example signing_samples
+      - name: Python tests, the slow ones included
+        working-directory: host
+        env:
+          BONSAI_SCHEDULED: "1"
+        run: python3 -m unittest test_vectors test_reference test_corpus test_signers
+
+  qemu:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Verifier on 32-bit big-endian PowerPC under QEMU
+            target: powerpc-unknown-linux-gnu
+            packages: gcc-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user
+            prefix: powerpc-linux-gnu
+            qemu: qemu-ppc
+            tests: --no-default-features --test kat_cases
+          - name: Signer on 32-bit ARM under QEMU
+            target: armv7-unknown-linux-gnueabihf
+            packages: gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
+            prefix: arm-linux-gnueabihf
+            qemu: qemu-arm
+            tests: --test fixture_signer --test kat_cases
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the cross toolchain and QEMU
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          TARGET: ${{ matrix.target }}
+          PREFIX: ${{ matrix.prefix }}
+          QEMU: ${{ matrix.qemu }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $PACKAGES
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          upper=$(echo "$TARGET" | tr 'a-z-' 'A-Z_')
+          echo "CARGO_TARGET_${upper}_LINKER=${PREFIX}-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${upper}_RUNNER=${QEMU} -L /usr/${PREFIX}" >> "$GITHUB_ENV"
+      - name: Pack the three-verifier corpus
+        run: python3 host/pack_corpus.py "$RUNNER_TEMP/corpus.bin"
+      - name: Run the tests on the target
+        env:
+          TARGET: ${{ matrix.target }}
+          TESTS: ${{ matrix.tests }}
+        run: BONSAI_CORPUS="$RUNNER_TEMP/corpus.bin" cargo test --locked --target "$TARGET" $TESTS
+
+  wasm:
+    name: Verifier in WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust and wasmtime
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-wasip1
+          rustup default stable
+          cargo install --locked wasmtime-cli
+      - name: Pack the three-verifier corpus
+        run: python3 host/pack_corpus.py corpus.bin
+      - name: Run the verifier tests in wasmtime
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime run --dir=. --env BONSAI_CORPUS=corpus.bin
+        run: cargo test --locked --target wasm32-wasip1 --no-default-features --test kat_cases
+
+  mutants:
+    name: No mutant of the verifier survives the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust and cargo-mutants
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install --locked cargo-mutants
+      # The fast tests are the killing set. src/canonical.rs joins the list once it exists.
+      - name: Mutate the verifier, the digit code and the hashes, under a 12 GiB memory cap
+        run: |
+          sudo systemd-run --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 \
+            --uid="$(id -u)" --gid="$(id -g)" \
+            env PATH="$PATH" HOME="$HOME" \
+            cargo mutants --jobs 2 --file src/verify.rs --file src/wots.rs --file src/hash.rs

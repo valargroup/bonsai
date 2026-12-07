@@ -66,8 +66,16 @@ def wots_digits(pk_seed, layer, tree, leaf, node, counter):
 
 def verify(public_key, message, signature):
     """Recover the root using only the signed message and public data."""
-    if len(public_key) != 2 * NODE_BYTES or len(signature) != SIGNATURE_BYTES:
-        return False
+    return verify_detailed(public_key, message, signature)[0]
+
+
+def verify_detailed(public_key, message, signature):
+    """(accepted, reason): "ok", or the first check that fails: "pk-length", "sig-length",
+    "layer<L>-digit-hash-top-bit", "layer<L>-digit-hash-digit-sum" or "root-mismatch"."""
+    if len(public_key) != 2 * NODE_BYTES:
+        return False, "pk-length"
+    if len(signature) != SIGNATURE_BYTES:
+        return False, "sig-length"
     pk_seed, root = public_key[:NODE_BYTES], public_key[NODE_BYTES:]
     hash256, hash512 = tree_hashes(pk_seed)
     digest = message_digest(signature[:NODE_BYTES], public_key, message)
@@ -100,8 +108,10 @@ def verify(public_key, message, signature):
         counter = signature[at:at + WOTS_COUNTER_BYTES]
         at += WOTS_COUNTER_BYTES
         digits = wots_digits(pk_seed, layer, tree, leaf, value, counter)
-        if digits is None or sum(digits) != WOTS_DIGIT_SUM:
-            return False
+        if digits is None:
+            return False, f"layer{layer}-digit-hash-top-bit"
+        if sum(digits) != WOTS_DIGIT_SUM:
+            return False, f"layer{layer}-digit-hash-digit-sum"
         endpoints = []
         for chain_index, digit in enumerate(digits):
             element = signature[at:at + NODE_BYTES]
@@ -117,4 +127,5 @@ def verify(public_key, message, signature):
             leaf >>= 1
             value = hash256(address(layer, tree, 2, 0, height, leaf), pair)
         index = tree
-    return value == root and at == len(signature)
+    assert at == len(signature)
+    return (True, "ok") if value == root else (False, "root-mismatch")

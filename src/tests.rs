@@ -1,7 +1,7 @@
-//! Tests of the reference signer, and the generator of the files under `vectors/`.
+//! Tests of the reference signer.
 //!
-//! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
-//! test fails if they differ.
+//! `host/generate_vectors.py` writes the files under `vectors/` from a clean-room reference.
+//! The tests in `reference_vectors` check that the crate reproduces every one of them.
 use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
 use crate::params::{
     DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
@@ -16,12 +16,18 @@ use core::cell::Cell;
 use sha2::Sha256;
 use std::{
     collections::BTreeSet,
-    env, format, fs,
-    path::PathBuf,
+    format,
     string::{String, ToString},
     vec,
     vec::Vec,
 };
+
+mod digest_digits;
+mod hash_inputs;
+mod params;
+mod reference_vectors;
+mod signer_rules;
+mod verifier;
 
 #[derive(Clone, Copy)]
 struct KeyInputs {
@@ -60,6 +66,21 @@ fn counting_inputs() -> KeyInputs {
         secret: core::array::from_fn(|i| i as u8),
         pk_seed: core::array::from_fn(|i| (2 * N + i) as u8),
     }
+}
+
+/// The regular key of the counting inputs, built once for every test that needs it.
+fn counting_regular_key() -> &'static SigningKey {
+    static KEY: std::sync::OnceLock<SigningKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| key(counting_inputs()))
+}
+
+/// The high-volume key of the counting inputs, built once for every test that needs it.
+fn counting_custody_key() -> &'static SigningKey {
+    static KEY: std::sync::OnceLock<SigningKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let inputs = counting_inputs();
+        SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed)
+    })
 }
 
 fn key(inputs: KeyInputs) -> SigningKey {
@@ -425,7 +446,7 @@ fn randomizer_counter(case: &Case) -> u32 {
 /// number of workers and once on one thread, and both keys must sign identically.
 fn custody_case() -> Case {
     let inputs = counting_inputs();
-    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
+    let custody = counting_custody_key();
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
         .find_map(|i| {
@@ -450,72 +471,7 @@ fn custody_case() -> Case {
     }
 }
 
-fn json(cases: &[Case]) -> String {
-    let mut out = String::from("{\n  \"scheme\": \"ZPQ-B2SB-160\",\n");
-    out += &format!("  \"public_key_bytes\": {PUBLIC_KEY_BYTES},\n");
-    out += &format!("  \"signature_bytes\": {SIGNATURE_BYTES},\n");
-    out += &format!(
-        "  \"key_label\": \"{}\",\n",
-        core::str::from_utf8(KEY_LABEL).unwrap()
-    );
-    out += &format!("  \"parameter_block\": \"{}\",\n", hex(&PARAMETER_BLOCK));
-    out += &format!(
-        "  \"parameter_block_blake2b\": \"{}\",\n  \"cases\": [\n",
-        hex(&Blake2b512::digest(PARAMETER_BLOCK))
-    );
-    for (number, case) in cases.iter().enumerate() {
-        let mut fields = vec![
-            ("name", format!("\"{}\"", case.name)),
-            ("comment", format!("\"{}\"", case.comment)),
-            ("valid", case.valid.to_string()),
-            ("public_key", format!("\"{}\"", hex(&case.public_key))),
-            ("message", format!("\"{}\"", hex(&case.message))),
-            ("signature", format!("\"{}\"", hex(&case.signature))),
-        ];
-        if let Some(KeyInputs { secret, pk_seed }) = case.inputs {
-            let public_key = case.public_key.as_slice().try_into().unwrap();
-            let trace = trace(public_key, &case.message, &case.signature);
-            let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
-            let mode = mode_of(case);
-            let custody = mode == KeyMode::Custody;
-            fields.push((
-                "mode",
-                format!("\"{}\"", if custody { "custody" } else { "regular" }),
-            ));
-            if !custody {
-                fields.push((
-                    "omitted_siblings",
-                    format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
-                ));
-            }
-            let (derived_sk_seed, derived_sk_prf) = derive_secrets(secret, mode);
-            fields.extend([
-                ("secret", format!("\"{}\"", hex(&secret))),
-                ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
-                ("derived_sk_seed", format!("\"{}\"", hex(&derived_sk_seed))),
-                ("derived_sk_prf", format!("\"{}\"", hex(&derived_sk_prf))),
-                ("randomizer_counter", randomizer_counter(case).to_string()),
-                ("fors_leaves", format!("{:?}", trace.fors_leaves)),
-                ("hypertree_index", trace.hypertree_index.to_string()),
-                (
-                    "fors_public_key",
-                    format!("\"{}\"", hex(&trace.fors_public_key)),
-                ),
-                ("one_time_counters", format!("{:?}", trace.counters)),
-                ("layer_roots", format!("[\"{}\"]", roots.join("\", \""))),
-            ]);
-        }
-        let body: Vec<_> = fields
-            .iter()
-            .map(|(name, value)| format!("      \"{name}\": {value}"))
-            .collect();
-        let comma = if number + 1 == cases.len() { "" } else { "," };
-        out += &format!("    {{\n{}\n    }}{comma}\n", body.join(",\n"));
-    }
-    out + "  ]\n}\n"
-}
-
-/// Every generated file under `vectors/`, by name.
+/// Every file under `vectors/` apart from `kat.json`, as the crate's signer writes it.
 fn vector_files() -> Vec<(String, Vec<u8>)> {
     let signer = key(fixture_inputs(0));
     let mut files = vec![("pk.bin".to_string(), signer.public_key().to_vec())];
@@ -538,25 +494,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
     }
     files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
-    let mut cases = cases();
-    cases.push(custody_case());
-    files.push(("kat.json".to_string(), json(&cases).into_bytes()));
     files
-}
-
-#[test]
-fn vectors_on_disk_are_the_reference_signer_output() {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vectors");
-    for (name, contents) in vector_files() {
-        let path = directory.join(&name);
-        if env::var_os("ZPQ_BLESS").is_some() {
-            fs::write(&path, &contents).unwrap();
-        }
-        assert!(
-            fs::read(&path).ok().as_deref() == Some(contents.as_slice()),
-            "vectors/{name} is stale: run `ZPQ_BLESS=1 cargo test` and review the change"
-        );
-    }
 }
 
 #[test]

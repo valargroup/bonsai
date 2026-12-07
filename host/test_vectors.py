@@ -41,6 +41,49 @@ def derive_secret(secret, mode, role):
     return hashlib.blake2b(message, key=secret, digest_size=64).digest()[:NODE_BYTES]
 
 
+class ParameterBlock(unittest.TestCase):
+    """scheme-testing-6: P against the offset table of docs/spec.md section 4."""
+
+    def setUp(self):
+        self.block = bytes.fromhex(json.loads((VECTORS / "kat.json").read_text())["parameter_block"])
+
+    def test_parses_back_into_the_offset_table(self):
+        block = self.block
+        self.assertEqual(len(block), 182)
+        # Offsets 0 to 60: node size, FORS trees and height, grinding bits, layers, then the
+        # full and live height of each layer from the bottom, bits per digit, chains, digit
+        # sum, leading zero bits and counter bytes.
+        self.assertEqual(struct.unpack(">16I", block[:64]),
+                         (20, 18, 10, 0, 3, 8, 7, 8, 7, 16, 9, 3, 53, 232, 1, 4))
+        at = 64
+        for offset, label in ((64, b"ZPQ-B2SB-160/FORS/v1"), (88, b"ZPQ-B2SB-160/DGST/v1"),
+                              (112, b"ZPQ-B2SB-160/WOTS/v1"), (136, b"ZPQ-B2SB-160/pruned-node/v1"),
+                              (167, b"BLAKE2s-256")):
+            self.assertEqual(at, offset)
+            (length,) = struct.unpack(">I", block[at:at + 4])
+            self.assertEqual(block[at + 4:at + 4 + length], label)
+            at += 4 + length
+        self.assertEqual(at, len(block))
+        self.assertNotIn(KEY_LABEL, block)
+
+    def test_every_bit_changes_both_secrets_in_both_modes(self):
+        secret = bytes(range(40))
+
+        def secrets(block):
+            digest = hashlib.blake2b(block).digest()
+            return [hashlib.blake2b(KEY_LABEL + bytes([mode, role]) + digest, key=secret).digest()[:20]
+                    for mode in (0, 1) for role in (0, 1)]
+
+        base = secrets(self.block)
+        self.assertEqual(len(set(base)), 4)
+        for bit in range(8 * len(self.block)):
+            changed = bytearray(self.block)
+            changed[bit // 8] ^= 0x80 >> (bit % 8)
+            flipped = secrets(bytes(changed))
+            with self.subTest(bit=bit):
+                self.assertTrue(all(a != b for a, b in zip(base, flipped)))
+
+
 class Vectors(unittest.TestCase):
     def test_fixture_signatures(self):
         key = (VECTORS / "pk.bin").read_bytes()
