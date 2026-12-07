@@ -6,18 +6,18 @@ import random
 from transport import App, ApduError, SpeculosTransport
 
 COMPRESSION = 0x47
-INPUT_LENGTHS = (62, 82)  # seed, address, then one or two nodes
+INPUT_BYTES = 20 + 22 + 20  # public seed, compressed address, node
 
 
-def inputs(length):
+def inputs():
     """Exercise every input bit singly and in reproducible combinations."""
     for byte in (0x00, 0xff, 0x55, 0xaa):
-        yield f"repeated {byte:02x}", bytes([byte]) * length
-    for bit in range(length * 8):
-        yield f"single bit {bit}", (1 << bit).to_bytes(length, "little")
+        yield f"repeated {byte:02x}", bytes([byte]) * INPUT_BYTES
+    for bit in range(INPUT_BYTES * 8):
+        yield f"single bit {bit}", (1 << bit).to_bytes(INPUT_BYTES, "little")
     rng = random.Random(7693)
     for index in range(2048):
-        yield f"random input {index}", rng.randbytes(length)
+        yield f"random input {index}", rng.randbytes(INPUT_BYTES)
 
 
 def compare(label, data, reply):
@@ -37,18 +37,17 @@ def compare(label, data, reply):
 
 def check(port):
     app = App(SpeculosTransport("127.0.0.1", port, 30))
-    for length in (61, 63, 81, 83):
+    for length in (INPUT_BYTES - 1, INPUT_BYTES + 1):
         try:
             app.send(COMPRESSION, data=bytes(length))
         except ApduError as error:
             if error.status != 0x6e03:
                 raise
         else:
-            raise ValueError(f"accepted {length} bytes")
-    for length in INPUT_LENGTHS:
-        for count, (label, data) in enumerate(inputs(length), 1):
-            compare(f"{length} bytes, {label}", data, app.send(COMPRESSION, data=data))
-        print(f"All {count} inputs of length {length} matched before truncation.")
+            raise ValueError(f"accepted {length} bytes for a {INPUT_BYTES}-byte input")
+    for count, (label, data) in enumerate(inputs(), 1):
+        compare(label, data, app.send(COMPRESSION, data=data))
+    print(f"All {count} BLAKE2s inputs matched after both blocks, before truncation.")
 
 
 if __name__ == "__main__":

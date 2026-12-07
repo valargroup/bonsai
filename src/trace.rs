@@ -17,11 +17,10 @@ use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 pub struct Counts {
     /// Calls to F, one BLAKE2s-256 compression each: chain steps, FORS leaves and secret values.
     pub f: u32,
-    /// Calls to H, one BLAKE2s-256 compression per binary parent.
-    pub h: u32,
-    /// Calls to T for one-time and FORS public keys.
+    /// Calls to T, the BLAKE2b-512 hash of several nodes: tree parents, compressed one-time and
+    /// FORS public keys.
     pub t: u32,
-    /// BLAKE2b-512 compressions those T calls ran. A FORS public key takes three and a compressed
+    /// BLAKE2b-512 compressions those T calls ran. A tree parent takes one and a compressed
     /// one-time public key nine.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
@@ -36,8 +35,6 @@ pub struct Counts {
 #[cfg(feature = "trace")]
 static F: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "trace")]
-static H: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "trace")]
 static T: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "trace")]
 static T_BLOCKS: AtomicU32 = AtomicU32::new(0);
@@ -49,7 +46,7 @@ static MESSAGE_DIGESTS: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "trace")]
 /// Sets every counter to zero.
 pub fn reset() {
-    for counter in [&F, &H, &T, &T_BLOCKS, &DIGITS, &MESSAGE_DIGESTS] {
+    for counter in [&F, &T, &T_BLOCKS, &DIGITS, &MESSAGE_DIGESTS] {
         counter.store(0, Relaxed);
     }
 }
@@ -59,7 +56,6 @@ pub fn reset() {
 pub fn counts() -> Counts {
     Counts {
         f: F.load(Relaxed),
-        h: H.load(Relaxed),
         t: T.load(Relaxed),
         t_blocks: T_BLOCKS.load(Relaxed),
         digits: DIGITS.load(Relaxed),
@@ -70,11 +66,6 @@ pub fn counts() -> Counts {
 #[cfg(feature = "trace")]
 pub(crate) fn count_f() {
     F.fetch_add(1, Relaxed);
-}
-
-#[cfg(feature = "trace")]
-pub(crate) fn count_h() {
-    H.fetch_add(1, Relaxed);
 }
 
 #[cfg(feature = "trace")]
@@ -151,7 +142,7 @@ pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; crate::p
     (clock() - start, value)
 }
 
-/// Times `calls` calls to H or T over `nodes` nodes on a fixed public seed, chaining each output
+/// Times `calls` calls to T over `nodes` nodes on a fixed public seed, chaining each output
 /// into the next input. Two nodes is a tree parent (one compression); 53 is a compressed
 /// one-time public key (nine).
 #[cfg(all(feature = "trace", feature = "sign"))]
@@ -166,12 +157,7 @@ pub fn time_t(
     let mut input = alloc::vec![[0x3c; crate::params::N]; nodes];
     let start = clock();
     for index in 0..calls {
-        let address = position.tree_node(1, index);
-        input[0] = if nodes == 2 {
-            hashes.h(address, &input[0], &input[1])
-        } else {
-            hashes.t(address, &input)
-        };
+        input[0] = hashes.t(position.tree_node(1, index), &input);
     }
     (clock() - start, input[0])
 }

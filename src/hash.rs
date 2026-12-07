@@ -108,20 +108,7 @@ impl Hashes {
         )
     }
 
-    /// H hashes the address and both children in one final BLAKE2s block.
-    pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
-        #[cfg(feature = "trace")]
-        crate::trace::count_h();
-        truncate(
-            &Blake2s256::from_core(self.short.clone())
-                .chain_update(address)
-                .chain_update(left)
-                .chain_update(right)
-                .finalize(),
-        )
-    }
-
-    /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
+    /// T: several nodes to one node, with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
@@ -224,7 +211,7 @@ pub(crate) fn fold_path(
             [sibling, node]
         };
         index >>= 1;
-        node = hashes.h(address_at(height, index), &pair[0], &pair[1]);
+        node = hashes.t(address_at(height, index), &pair);
     }
     node
 }

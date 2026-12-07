@@ -1,17 +1,5 @@
 # Changelog
 
-## 0.4.0 (2026-12-06)
-
-### Breaking changes
-
-- FORS and XMSS parents use BLAKE2s-256. The scheme labels remain at v1. Key derivation now commits to the parent hash, changing public roots and signatures. Restore 0.3.0 keys with the original implementation and verify existing signatures with it. For new keys, generate a fresh public seed or derive it on a path unique to the revision, mode and key index. Key and signature sizes are unchanged.
-- Trace counts now report binary parents under `h`. Only FORS roots and WOTS chain ends contribute to `t` and `t_blocks`.
-- The separate Ledger benchmark app now returns 80 bytes instead of 76 for its information request. Update the benchmark host and app together. The streaming signature layout is unchanged.
-
-### Performance
-
-- Median signing time on a physical Ledger Nano S Plus fell from 11.253 s to 8.380 s across the same ten messages. Verification of a 32-byte message uses 654 BLAKE2s and 33 BLAKE2b compressions. See the [measurements](docs/measurements.md#blake2s-parents-in-fors-and-xmss).
-
 ## 0.3.0 (2026-12-06)
 
 This is the first release under the `zpq-blake2-160` name. The previous Bonsai

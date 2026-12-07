@@ -76,14 +76,8 @@ pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
-/// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
-    MESSAGE_LABEL,
-    DIGEST_LABEL,
-    WOTS_LABEL,
-    PRUNED_NODE_LABEL,
-    b"BLAKE2s-256",
-];
+/// The labels in [`PARAMETER_BLOCK`], in order.
+const PARAMETER_LABELS: [&[u8]; 4] = [MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL];
 /// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
 const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5;
 /// Bytes of [`PARAMETER_BLOCK`].
@@ -166,8 +160,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
-    \x00\x00\x00\x0bBLAKE2s-256";
+    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1";
 
 struct BlockWriter {
     bytes: [u8; PARAMETER_BLOCK_BYTES],
