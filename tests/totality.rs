@@ -1,5 +1,5 @@
 //! scheme-testing-24: `verify` returns false without panicking or allocating for every input
-//! shape. CI runs this file in the `--no-default-features` build, which has no signer.
+//! shape. CI runs this file in the `--no-default-features` builds, which have no signer.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use zpq_blake2_160::{verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};

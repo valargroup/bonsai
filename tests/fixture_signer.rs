@@ -1,5 +1,6 @@
 //! scheme-testing-58: the signer reproduces `pk.bin` and signatures 130 to 139 through the
 //! public API. The scheduled workflow also runs this file on 32-bit ARM under QEMU.
+#![cfg(feature = "sign")]
 use std::{fs, path::Path};
 use zpq_blake2_160::{KeyMode, SigningKey};
 

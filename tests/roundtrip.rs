@@ -1,4 +1,5 @@
 //! Determinism and message identity through the public API (scheme-testing-26, -32).
+#![cfg(feature = "sign")]
 use std::thread;
 use zpq_blake2_160::{verify, KeyMode, SigningKey};
 
