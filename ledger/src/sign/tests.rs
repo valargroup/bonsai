@@ -33,7 +33,8 @@ fn setup(signer: &mut Signer) -> [u8; 2 * N] {
     signer.public_key().unwrap()
 }
 
-/// Reads signature chunks until the signature reaches `end` bytes.
+/// Reads signature chunks until the signature reaches `end` bytes. Once the host has read the
+/// whole of a piece, the piece buffer keeps none of it.
 fn drain(signer: &mut Signer, signature: &mut Vec<u8>, end: usize) {
     let mut chunk = [0; CHUNK_BYTES];
     while signature.len() < end {
@@ -43,6 +44,25 @@ fn drain(signer: &mut Signer, signature: &mut Vec<u8>, end: usize) {
             "a chunk crossed a piece"
         );
         signature.extend_from_slice(&chunk[..len]);
+        if signer.sent == signer.piece_len {
+            assert!(
+                signer.piece.iter().all(|&byte| byte == 0),
+                "the piece that ends at byte {} stayed in the buffer",
+                signature.len()
+            );
+        }
+    }
+}
+
+/// Reads the end of a signature: every Next after the last piece gets an empty reply, and the
+/// piece buffer stays all zero.
+fn read_the_end(signer: &mut Signer) {
+    for _ in 0..3 {
+        assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), Some(0));
+        assert!(
+            signer.piece == [0; MAX_PIECE_BYTES],
+            "the buffer is not empty"
+        );
     }
 }
 
@@ -72,7 +92,7 @@ fn sign(
         signature.extend_from_slice(&entry.as_ref().unwrap()[..LOWER_PATH_BYTES]);
     }
     drain(signer, &mut signature, SIGNATURE_BYTES);
-    assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), Some(0));
+    read_the_end(signer);
     signature
 }
 
@@ -200,6 +220,28 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
         assert_eq!(signer.piece, [0; MAX_PIECE_BYTES]);
         assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), None);
     }
+}
+
+/// Once the host has read the whole of a piece, the piece buffer keeps none of it: at the end
+/// of each piece (see `drain`), and after the empty reply that ends the signature, however often
+/// the host asks again. The device computes the lower paths itself here, so every piece passes
+/// through the buffer.
+#[test]
+fn reading_a_whole_piece_wipes_it() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let message = vector("spend-main.msg");
+    let expected = reference.sign(&message).unwrap();
+    let top_path = &expected[SIGNATURE_BYTES - TOP_PATH_BYTES..];
+    let mut signer = Signer::new();
+    setup(&mut signer);
+    signer.start(&message).unwrap();
+    assert!(signer.top_path(&top_path[..240], true));
+    assert!(signer.top_path(&top_path[240..], false));
+    let mut signature = Vec::new();
+    drain(&mut signer, &mut signature, SIGNATURE_BYTES);
+    read_the_end(&mut signer);
+    assert!(signature == expected);
 }
 
 /// Memory for a signer in which every byte holds part of a copy of `secrets`, as a stack holds
