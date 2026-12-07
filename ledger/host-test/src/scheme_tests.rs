@@ -3,6 +3,13 @@
 use super::*;
 use crate::support::reference;
 
+impl Key {
+    /// SK.seed and SK.prf, for the tests that search memory for them.
+    pub(crate) fn secret_seeds(&self) -> [[u8; N]; 2] {
+        [self.sk_seed.0, self.sk_prf.0]
+    }
+}
+
 /// Fixture key 0, set up as the app sets it up.
 fn fixture_key() -> Key {
     let mut setup = KeySetup::new(crate::fixture::secret(0), crate::fixture::public_seed(0));

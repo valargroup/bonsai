@@ -129,3 +129,28 @@ fn device_testing_3_a_rejected_start_ends_the_signature_in_progress() {
         host.released.len() - released
     );
 }
+
+/// device-testing-6 (FF-LEDGER-PR28-02): an oversized `0x25 Start` after a partial stream leaves
+/// the piece buffer zeroed.
+///
+/// Expected to fail on main: the rejected `0x25` never reaches the signer, and nothing wipes the
+/// unsent rest of the layer-0 one-time signature.
+#[test]
+fn device_testing_6_an_oversized_start_wipes_the_unsent_piece() {
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    partial_signature(&mut host);
+    // Paired control: the buffer holds unsent one-time signature bytes before the command.
+    assert!(host.signer.piece_buffer().iter().any(|&byte| byte != 0));
+    host.send(0x25, 0, &OVERSIZED_START).unwrap_err();
+    let left = host
+        .signer
+        .piece_buffer()
+        .iter()
+        .filter(|&&byte| byte != 0)
+        .count();
+    assert_eq!(
+        left, 0,
+        "device-testing-6: {left} nonzero bytes stay in the piece buffer"
+    );
+}
