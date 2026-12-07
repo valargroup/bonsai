@@ -15,7 +15,7 @@ use ledger_device_sdk::io::{ApduHeader, Comm, Command, CommandResponse};
 
 /// The message the Keystone bench signs.
 const MESSAGE: [u8; 32] = *b"keystone pq signature benchmark ";
-/// Compressions in each stream row, and calls in the F and H rows.
+/// Compressions in each stream row, and calls in the F and two-node T rows.
 const HASH_CALLS: u32 = 10_000;
 /// Calls in the 53-node T row, nine compressions each.
 const T53_CALLS: u32 = 1_000;
@@ -40,11 +40,10 @@ fn tree_node(address: &WotsHash, height: u32, index: u32) -> HashTree {
 }
 
 /// Hash calls since the last reset, as the reference signer's `trace` feature counts them: F,
-/// T, the BLAKE2b-512 blocks of T, digit hashes, message digests and H.
+/// T, the BLAKE2b-512 blocks of T, digit hashes and message digests.
 #[derive(Default)]
-struct Counts([Cell<u32>; 6]);
+struct Counts([Cell<u32>; 5]);
 
-const H: usize = 5;
 const F: usize = 0;
 const T: usize = 1;
 const T_BLOCKS: usize = 2;
@@ -90,17 +89,14 @@ fn hash_row(row: u8, backend: u8, out: &mut [u8; 64]) -> usize {
         }
         return words(out, &value);
     }
-    if row == 3 {
-        let right = Array([0x3c; N]);
-        let mut value = right;
-        for index in 0..HASH_CALLS {
-            value = hash.h(&tree_node(&address, 1, index), &value, &right);
-        }
-        return words(out, &value);
-    }
+    let (nodes, calls) = if row == 3 {
+        (2, HASH_CALLS)
+    } else {
+        (WOTS_CHAINS, T53_CALLS)
+    };
     let mut input = [0x3c; WOTS_CHAINS * N];
-    for index in 0..T53_CALLS {
-        let value = hash.t(&tree_node(&address, 1, index), &input);
+    for index in 0..calls {
+        let value = hash.t(&tree_node(&address, 1, index), &input[..nodes * N]);
         input[..N].copy_from_slice(&value);
     }
     words(out, &input[..N])
@@ -443,7 +439,7 @@ impl Signer {
         left: &Node,
         right: &Node,
     ) -> Node {
-        self.counts.add(H, 1);
+        self.counts.t(2, 1);
         let (height, index) = (height as u32, index as u32);
         self.key.parent(address, height, index, left, right)
     }
@@ -474,7 +470,7 @@ impl Signer {
         let address = ForsTree::new(tree.into(), leaf);
         let (secret_out, path) = b.out.split_at_mut(N);
         self.counts.add(F, (2 << FORS_HEIGHT) + 1);
-        self.counts.add(H, (1 << FORS_HEIGHT) - 1);
+        self.counts.t(2, (1 << FORS_HEIGHT) - 1);
         b.roots[number] = {
             let hash = &self.key.hash;
             let secret = |i: u32| {
@@ -493,7 +489,7 @@ impl Signer {
                 |height, index, left, right| {
                     parents.tree_height.set(height);
                     parents.tree_index.set((first >> height) + index);
-                    hash.h(&parents, left, right)
+                    hash.t(&parents, [left.0, right.0].as_flattened())
                 },
                 |node| *node,
             );
@@ -555,9 +551,9 @@ enum Instruction {
     Step,
     /// Reads the next piece of what the last phase added to the signature. Empty at the end.
     Read,
-    /// Replies with 80 bytes containing the public key, six hash counters and four try counts.
+    /// Replies with the public key, then the five hash counters and the four try counts.
     Info,
-    /// Compare both full chaining values on caller-supplied public F and H inputs.
+    /// Compare both full chaining values on caller-supplied public F inputs.
     Compression,
 }
 
@@ -620,10 +616,8 @@ fn handle<'a>(
             u32::from_be_bytes(data.try_into().map_err(|_| AppSW::WrongApduLength)?)
         }
         Instruction::Compression => {
-            if !matches!(data.len(), 62 | 82) {
-                return Err(AppSW::WrongApduLength);
-            }
-            let states = super::fast::compression_states(data);
+            let input = data.try_into().map_err(|_| AppSW::WrongApduLength)?;
+            let states = super::fast::compression_states(input);
             let mut response = command.into_response();
             response.append(states.as_flattened())?;
             return Ok(response);

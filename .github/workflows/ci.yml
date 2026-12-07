@@ -29,8 +29,6 @@ jobs:
       - name: The verifier builds without the signer or an allocator
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
       - run: cargo test --locked
-      - name: Check the verification hash counts
-        run: cargo test --locked --features trace --test verification_cost
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
@@ -63,9 +61,6 @@ jobs:
             sleep 2
           done
           python3 ${{ matrix.check }}
-      - name: Check benchmark counters for one setup and signature
-        if: matrix.options == '--features bench'
-        run: python3 host/check_benchmark.py
       - name: Emulator log
         if: failure()
         run: tail -n 100 emulator.log

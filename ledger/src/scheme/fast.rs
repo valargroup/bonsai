@@ -1,5 +1,5 @@
 //! Ledger short hash for the public fixture. RFC 7693 sections 2.5 and 3.
-//! F and H use BLAKE2s-256 truncated after hashing, never BLAKE2s with digest length 20.
+//! F is BLAKE2s-256 truncated after hashing, never BLAKE2s with digest length 20.
 #[cfg(feature = "bench")]
 use blake2::{
     digest::{
@@ -47,9 +47,7 @@ impl Short {
         }
     }
 
-    pub(super) fn hash(&self, address: &[u8; 22], value: &[u8]) -> [u8; 20] {
-        debug_assert!(matches!(value.len(), 20 | 40));
-        let len = address.len() + value.len();
+    pub(super) fn hash(&self, address: &[u8; 22], value: &[u8; 20]) -> [u8; 20] {
         #[cfg(feature = "bench")]
         if let Self::Reference(core) = self {
             let digest = Blake2s256::from_core(core.clone())
@@ -60,14 +58,14 @@ impl Short {
         }
         let mut block = [0; 64];
         block[..22].copy_from_slice(address);
-        block[22..len].copy_from_slice(value);
+        block[22..42].copy_from_slice(value);
         let state = match self {
-            Self::Thumb(h) => compress(h, &block, len, thumb_rounds),
+            Self::Thumb(h) => compress(h, &block, true, thumb_rounds),
             #[cfg(feature = "bench")]
-            Self::Compact(h) => compress(h, &block, len, rounds),
+            Self::Compact(h) => compress(h, &block, true, rounds),
             #[cfg(feature = "bench")]
             Self::Fixed(core) => {
-                let mut tail = Buffer::<Blake2sCore<U32>>::new(&block[..len]);
+                let mut tail = Buffer::<Blake2sCore<U32>>::new(&block[..42]);
                 let mut out = Output::<Blake2sCore<U32>>::default();
                 core.clone().finalize_fixed_core(&mut tail, &mut out);
                 return out[..20].try_into().unwrap();
@@ -105,15 +103,15 @@ fn midstate(seed: &[u8; 20], mix: impl FnOnce(&mut [u32; 16], &[u32; 16])) -> [u
     h[0] ^= 0x01010020;
     let mut block = [0; 64];
     block[..20].copy_from_slice(seed);
-    compress(&h, &block, 0, mix)
+    compress(&h, &block, false, mix)
 }
 
 // The first block is a complete non-final seed block. The last block contains
-// 42 bytes for F or 62 for H. The counter excludes the zero fill.
+// only 42 message bytes, so its byte counter includes 64 + 42, not the padding.
 fn compress(
     h: &[u32; 8],
     block: &[u8; 64],
-    final_bytes: usize,
+    last: bool,
     mix: impl FnOnce(&mut [u32; 16], &[u32; 16]),
 ) -> [u32; 8] {
     let m: [u32; 16] =
@@ -121,8 +119,8 @@ fn compress(
     let mut v = [0u32; 16];
     v[..8].copy_from_slice(h);
     v[8..].copy_from_slice(&IV);
-    v[12] ^= 64 + final_bytes as u32;
-    if final_bytes != 0 {
+    v[12] ^= if last { 106 } else { 64 };
+    if last {
         v[14] = !v[14];
     }
     mix(&mut v, &m);
@@ -182,14 +180,13 @@ extern "C" {
     fn b2s_rounds(v: &mut [u32; 16], m: &[u32; 16], offsets: &[[u8; 16]; 10]);
 }
 
-/// Full chaining values after the seed and final blocks, before F or H drops the
+/// Full chaining values after the seed and final blocks, before F drops the
 /// last three words. Only the bench app accepts this public input.
 #[cfg(feature = "bench")]
-pub(super) fn compression_states(input: &[u8]) -> [[u8; 32]; 5] {
+pub(super) fn compression_states(input: &[u8; 62]) -> [[u8; 32]; 5] {
     let seed: &[u8; 20] = input[..20].try_into().unwrap();
     let mut block = [0; 64];
-    let len = input.len() - 20;
-    block[..len].copy_from_slice(&input[20..]);
+    block[..42].copy_from_slice(&input[20..]);
     let thumb = midstate(seed, thumb_rounds);
     let rust = midstate(seed, rounds);
     let bytes = |state: [u32; 8]| {
@@ -207,8 +204,8 @@ pub(super) fn compression_states(input: &[u8]) -> [[u8; 32]; 5] {
     [
         bytes(thumb),
         bytes(rust),
-        bytes(compress(&thumb, &block, len, thumb_rounds)),
-        bytes(compress(&rust, &block, len, rounds)),
+        bytes(compress(&thumb, &block, true, thumb_rounds)),
+        bytes(compress(&rust, &block, true, rounds)),
         reference.into(),
     ]
 }
