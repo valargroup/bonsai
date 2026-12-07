@@ -173,7 +173,8 @@ pub(crate) fn top_wots(public_key: &[u8; 2 * N], message: &[u8], signature: &[u8
         let tree = index >> height;
         let mut address = tree_address(layer as u32, tree);
         address.key_pair_adrs.set(leaf);
-        let (node, smallest) = wots_leaf(&hash, &pk_seed, &address, &signed, signature, &mut at);
+        let (node, smallest) =
+            wots_leaf(&hash, &pk_seed, &address, &signed, signature, &mut at);
         smallest_counters &= smallest;
         signed = fold(&hash, &address, node, leaf, height, signature, &mut at);
         index = tree;
@@ -373,7 +374,8 @@ pub(crate) fn top_wots_for_message(
     let message: Node = Array(message);
     let mut address = tree_address(2, 0);
     address.key_pair_adrs.set(leaf);
-    let counter: [u8; WOTS_COUNTER_BYTES] = signature[6428..6428 + WOTS_COUNTER_BYTES]
+    let counter: [u8; WOTS_COUNTER_BYTES] = signature
+        [6428..6428 + WOTS_COUNTER_BYTES]
         .try_into()
         .unwrap();
     let digit_hash = Blake2s256::new()
@@ -441,7 +443,8 @@ pub(crate) fn top_digits_for_counter(
         .chain_update(counter)
         .finalize();
     let digits = wots_digits(&digest);
-    (digest[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM).then_some(digits)
+    (digest[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
+        .then_some(digits)
 }
 
 /// Verifies only the top WOTS and its 16-node path against the public root.
@@ -482,7 +485,8 @@ pub(crate) fn top_only_valid(
         end.copy_from_slice(&hash.chain(&address, chain as u32, value, digit..WOTS_STEPS));
     }
     let node = hash.t(&address.pk_adrs(), &ends);
-    fold(&hash, &address, node, leaf, 16, signature, &mut at) == root && at == signature.len()
+    fold(&hash, &address, node, leaf, 16, signature, &mut at) == root
+        && at == signature.len()
 }
 
 pub(crate) fn advance_top_chain(

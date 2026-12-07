@@ -367,7 +367,11 @@ fn apdu_layer_prefix(
 }
 
 /// Runs the complete exact APDU flow without requesting any public leaf pages.
-fn apdu_signature_without_leaf_pages(host: &mut Host, iteration: u32, expected: &[u8]) -> Vec<u8> {
+fn apdu_signature_without_leaf_pages(
+    host: &mut Host,
+    iteration: u32,
+    expected: &[u8],
+) -> Vec<u8> {
     host.start(&iteration.to_be_bytes(), top_path(expected))
         .unwrap();
     let mut signature = Vec::new();
@@ -395,7 +399,13 @@ fn apdu_wots_prefix(
 ) -> Vec<u8> {
     assert!(completed_lower_layers <= 2);
     assert!((1..=WOTS_CHUNKS.len()).contains(&chunks));
-    let mut prefix = apdu_layer_prefix(host, iteration, expected, completed_lower_layers, false);
+    let mut prefix = apdu_layer_prefix(
+        host,
+        iteration,
+        expected,
+        completed_lower_layers,
+        false,
+    );
     for &expected_len in WOTS_CHUNKS.iter().take(chunks) {
         let chunk = host.send(0x21, 0, &[]).unwrap();
         assert_eq!(chunk.len(), expected_len);
@@ -430,7 +440,13 @@ fn ca_02_the_apdu_handler_releases_every_layer_boundary_splice() {
         let target_message = fixture::message(target_iteration);
         let base = reference.sign(&base_message);
         let target = reference.sign(&target_message);
-        let prefix = apdu_layer_prefix(&mut host, target_iteration, &target, layers, top_wots);
+        let prefix = apdu_layer_prefix(
+            &mut host,
+            target_iteration,
+            &target,
+            layers,
+            top_wots,
+        );
         assert_eq!(prefix.len(), cut);
         assert_eq!(prefix, target[..cut]);
         assert_eq!(base[cut..], target[cut..]);
@@ -465,7 +481,8 @@ fn ca_02_the_apdu_handler_releases_wots_chunk_splices() {
         let target = reference.sign(&target_message);
         let mut verified = 0;
         for chunks in 1..=WOTS_CHUNKS.len() {
-            let prefix = apdu_wots_prefix(&mut host, target_iteration, &target, layers, chunks);
+            let prefix =
+                apdu_wots_prefix(&mut host, target_iteration, &target, layers, chunks);
             let cut = prefix.len();
             assert_eq!(prefix, target[..cut]);
             if base[cut..] != target[cut..] {
@@ -491,7 +508,8 @@ fn update_top_pool(
     for chain in 0..53 {
         if digits[chain] < minimum[chain] {
             minimum[chain] = digits[chain];
-            values[chain].copy_from_slice(&signature[start + chain * N..start + (chain + 1) * N]);
+            values[chain]
+                .copy_from_slice(&signature[start + chain * N..start + (chain + 1) * N]);
         }
     }
 }
@@ -499,17 +517,18 @@ fn update_top_pool(
 #[cfg(feature = "scheduled")]
 fn smallest_covering_pool(pool: &[[u32; 53]], target: &[u32; 53]) -> Vec<usize> {
     let required = (1u64 << 53) - 1;
-    let covers: Vec<u64> =
-        pool.iter()
-            .map(|digits| {
-                digits.iter().zip(target).enumerate().fold(
-                    0u64,
-                    |mask, (chain, (&source, &target))| {
-                        mask | (u64::from(source <= target) << chain)
-                    },
-                )
-            })
-            .collect();
+    let covers: Vec<u64> = pool
+        .iter()
+        .map(|digits| {
+            digits
+                .iter()
+                .zip(target)
+                .enumerate()
+                .fold(0u64, |mask, (chain, (&source, &target))| {
+                    mask | (u64::from(source <= target) << chain)
+                })
+        })
+        .collect();
 
     fn search(
         covers: &[u64],
@@ -531,7 +550,14 @@ fn smallest_covering_pool(pool: &[[u32; 53]], target: &[u32; 53]) -> Vec<usize> 
                 continue;
             }
             selected.push(index);
-            if search(covers, required, index + 1, remaining - 1, next, selected) {
+            if search(
+                covers,
+                required,
+                index + 1,
+                remaining - 1,
+                next,
+                selected,
+            ) {
                 return true;
             }
             selected.pop();
@@ -598,7 +624,12 @@ fn ca_08_the_apdu_handler_completes_a_canonical_signature_from_a_fault_pool() {
     let mut pool_messages = vec![base_top.message];
     let mut pool_labels = vec![None];
     let mut pool_valid = vec![true];
-    update_top_pool(&base_device, &base_top.digits, &mut minimum, &mut values);
+    update_top_pool(
+        &base_device,
+        &base_top.digits,
+        &mut minimum,
+        &mut values,
+    );
     let mut pool_signatures = vec![base_device];
     let mut invalid_pool_transcripts = 0;
 
@@ -614,7 +645,8 @@ fn ca_08_the_apdu_handler_completes_a_canonical_signature_from_a_fault_pool() {
         (1, 120),
         (1, 159),
     ];
-    for ((kind, bit), &(iteration, position)) in faults.into_iter().zip(&same_top[1..=faults.len()])
+    for ((kind, bit), &(iteration, position)) in
+        faults.into_iter().zip(&same_top[1..=faults.len()])
     {
         let message = fixture::message(iteration);
         let honest = reference.sign(&message);
@@ -627,8 +659,12 @@ fn ca_08_the_apdu_handler_completes_a_canonical_signature_from_a_fault_pool() {
         assert_eq!(count, 128);
         assert_ne!(faulted, honest);
         let h_fault = (kind == 2).then_some((occurrence, bit));
-        let (replayed, replayed_leaf) =
-            middle_message_from_prefix(&public_key, &message, &faulted, h_fault);
+        let (replayed, replayed_leaf) = middle_message_from_prefix(
+            &public_key,
+            &message,
+            &faulted,
+            h_fault,
+        );
         assert_eq!(replayed_leaf, top_leaf);
         assert!(top_only_valid(&public_key, top_leaf, replayed, &faulted));
         let mut wrong_path = faulted.clone();
@@ -744,7 +780,9 @@ fn ca_08_the_apdu_handler_completes_a_canonical_signature_from_a_fault_pool() {
                         .iter()
                         .enumerate()
                         .filter(|(index, _)| *index != removed)
-                        .all(|(_, &transcript)| pool_digits[transcript][chain] > top.digits[chain])
+                        .all(|(_, &transcript)| {
+                            pool_digits[transcript][chain] > top.digits[chain]
+                        })
                 }));
             }
             assert_eq!(
@@ -989,7 +1027,8 @@ fn ca_08_the_apdu_handler_reproduces_the_two_source_complete_root_forgery() {
         127,
         TARGET_T_BIT,
     );
-    honest_target_prefix[MIDDLE_WOTS_END..MIDDLE_LAYER_END].copy_from_slice(&public_faulted_path);
+    honest_target_prefix[MIDDLE_WOTS_END..MIDDLE_LAYER_END]
+        .copy_from_slice(&public_faulted_path);
     assert_eq!(honest_target_prefix, target_prefix);
     let (public_target_root, public_target_leaf) =
         middle_message_from_prefix(&public_key, &target_message, &honest_target_prefix, None);
@@ -1020,7 +1059,11 @@ fn ca_08_the_apdu_handler_reproduces_the_two_source_complete_root_forgery() {
     assert_eq!(at, TOP_WOTS_END);
     public_path_forged[TOP_WOTS_END..].copy_from_slice(&target_top_path);
     assert_eq!(public_path_forged, forged);
-    assert!(verify(&public_key, &target_message, &public_path_forged));
+    assert!(verify(
+        &public_key,
+        &target_message,
+        &public_path_forged
+    ));
     println!(
         "CA_08_PUBLIC_TARGET_RESULT={{\"profile\":\"regular\",\"exact_apdu_handler\":true,\"source_device_faults\":2,\"source_complete_signatures\":2,\"source_signatures_verify\":true,\"target_device_faults\":0,\"target_stream_honest\":true,\"target_prefix_bytes\":{MIDDLE_LAYER_END},\"public_middle_leaf_bytes\":{},\"public_path_mutations\":1,\"public_mutation_matches_faulted_prefix\":true,\"target_root_distinct_from_sources\":true,\"minimum_source_transcripts\":2,\"target_counter_probes\":{target_counter_probes},\"attack_faulted_operations\":2,\"attack_signing_operations\":3,\"forgery_verified\":true,\"physical_fault_injection_exercised\":false}}",
         128 * N,
@@ -1091,7 +1134,8 @@ fn ca_08_the_apdu_handler_reproduces_the_honest_root_noncanonical_counter_forger
 
     let target_message = fixture::message(TARGET_ITERATION);
     let mut target_oracle = reference.sign(&target_message);
-    let target_top_path: [u8; TOP_PATH_BYTES] = target_oracle[TOP_WOTS_END..].try_into().unwrap();
+    let target_top_path: [u8; TOP_PATH_BYTES] =
+        target_oracle[TOP_WOTS_END..].try_into().unwrap();
     target_oracle.fill(0);
     assert!(target_oracle.iter().all(|&byte| byte == 0));
     let mut path_carrier = [0; SIGNATURE_BYTES];
