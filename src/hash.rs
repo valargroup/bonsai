@@ -285,10 +285,54 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_digest, message_digest, message_hash, MessageDigest};
-    use crate::params::{FORS_TREES, PUBLIC_KEY_BYTES};
+    use super::{
+        decode_digest, fold_path, message_digest, message_hash, Hashes, MessageDigest, Node,
+        Position,
+    };
+    use crate::params::{FORS_TREES, N, PUBLIC_KEY_BYTES};
     use blake2::{Blake2b512, Digest};
-    use std::vec::Vec;
+    use std::{vec, vec::Vec};
+
+    /// scheme-testing-23: `fold_path` rebuilds the root of a tree built level by level, from
+    /// every leaf of trees of height 7, 8 and 10 and from edge leaves of a height-16 tree.
+    #[test]
+    fn fold_path_rebuilds_the_root_of_a_naive_tree() {
+        let hashes = Hashes::new(&[0x2d; N]);
+        let key = Position::new(1, 0x0305);
+        for (height, leaves) in [
+            (7, (0..128).collect::<Vec<u32>>()),
+            (8, (0..256).collect()),
+            (10, (0..1024).collect()),
+            (16, vec![0, 1, 511, 512, 32_767, 32_768, 65_534, 65_535]),
+        ] {
+            let mut levels: Vec<Vec<Node>> = vec![(0..1u32 << height)
+                .map(|i| {
+                    let digest = Blake2b512::digest(i.to_be_bytes());
+                    digest[..N].try_into().unwrap()
+                })
+                .collect()];
+            for level in 1..=height {
+                let below = &levels[level as usize - 1];
+                let next = (0..below.len() / 2)
+                    .map(|i| {
+                        let address = key.tree_node(level, i as u32);
+                        hashes.h(address, &below[2 * i], &below[2 * i + 1])
+                    })
+                    .collect();
+                levels.push(next);
+            }
+            let root = levels[height as usize][0];
+            for leaf in leaves {
+                let path: Vec<u8> = (0..height as usize)
+                    .flat_map(|level| levels[level][((leaf >> level) ^ 1) as usize])
+                    .collect();
+                let rebuilt = fold_path(&hashes, levels[0][leaf as usize], leaf, &path, |h, i| {
+                    key.tree_node(h, i)
+                });
+                assert_eq!(rebuilt, root, "height {height}, leaf {leaf}");
+            }
+        }
+    }
 
     /// The decoding of a chosen D, with every field written out.
     fn expect(leaves: [u32; FORS_TREES], index: u32) -> MessageDigest {

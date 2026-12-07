@@ -26,6 +26,7 @@ mod digest_digits;
 mod hash_inputs;
 mod params;
 mod reference_vectors;
+mod verifier;
 
 #[derive(Clone, Copy)]
 struct KeyInputs {

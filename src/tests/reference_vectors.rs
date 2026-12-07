@@ -431,7 +431,7 @@ fn every_case_names_the_check_that_decides_it() {
 }
 
 /// Where the counter of `layer` starts in a signature.
-fn layer_offset(layer: usize) -> usize {
+pub(super) fn layer_offset(layer: usize) -> usize {
     N + FORS_TREES * FORS_PROOF_BYTES
         + (0..layer)
             .map(|below| WOTS_BYTES + N * HEIGHTS[below])

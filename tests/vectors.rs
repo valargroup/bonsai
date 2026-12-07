@@ -21,11 +21,37 @@ fn accepts_the_ten_fixture_signatures() {
     }
 }
 
+/// The high-volume triple of kat.json: a full top tree, position bit 31 set.
+fn custody_triple() -> [Vec<u8>; 3] {
+    let kat: serde_json::Value = serde_json::from_slice(&vector("kat.json")).unwrap();
+    let case = kat["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "custody-high-position")
+        .unwrap();
+    ["public_key", "message", "signature"].map(|field| {
+        let text = case[field].as_str().unwrap();
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    })
+}
+
 #[test]
 fn rejects_a_change_to_any_byte() {
-    let key = vector("pk.bin");
-    let message = vector("130.msg");
-    let signature = vector("130.sig");
+    for [key, message, signature] in [
+        [vector("pk.bin"), vector("130.msg"), vector("130.sig")],
+        custody_triple(),
+    ] {
+        rejects_a_change_to_any_byte_of(key, message, signature);
+    }
+}
+
+/// scheme-testing-17, fast part: one bit of every byte, in both profiles.
+fn rejects_a_change_to_any_byte_of(key: Vec<u8>, message: Vec<u8>, signature: Vec<u8>) {
+    assert!(verify(&key, &message, &signature));
     assert_eq!(key.len(), PUBLIC_KEY_BYTES);
     assert_eq!(signature.len(), SIGNATURE_BYTES);
     for position in 0..signature.len() {
