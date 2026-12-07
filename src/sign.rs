@@ -78,6 +78,8 @@ pub enum SignError {
     Mismatch,
     /// The signature does not verify under the key's own public key.
     DoesNotVerify,
+    /// A one-time signature used a qualifying counter larger than the smallest one.
+    NotCanonical,
     /// The randomizer search accepted a position outside a regular key's live subtrees. The
     /// honest search rejects every such position, so only a fault causes this.
     OutsideLiveSubtrees,
@@ -93,6 +95,7 @@ impl fmt::Display for SignError {
             }
             Self::Mismatch => f.write_str("two computations gave different bytes"),
             Self::DoesNotVerify => f.write_str("signature does not verify under its public key"),
+            Self::NotCanonical => f.write_str("signature skipped a qualifying counter"),
             Self::OutsideLiveSubtrees => {
                 f.write_str("selected position lies outside the key's live subtrees")
             }
@@ -101,6 +104,22 @@ impl fmt::Display for SignError {
 }
 
 impl core::error::Error for SignError {}
+
+/// Checks the agreed candidate with the public key before the signer releases its bytes.
+pub(crate) fn check_signature_for_release(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    signature: &[u8; SIGNATURE_BYTES],
+) -> Result<(), SignError> {
+    if !verify(public_key, message, signature) {
+        return Err(SignError::DoesNotVerify);
+    }
+    let canonical = crate::canonical::smallest_counters(public_key, message, signature);
+    if !tap!(CanonicalCounters, canonical) {
+        return Err(SignError::NotCanonical);
+    }
+    Ok(())
+}
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
 ///
@@ -285,7 +304,7 @@ impl SigningKey {
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
     /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
     ///
-    /// `sign` releases the signature only if it passes three checks:
+    /// `sign` checks the following before releasing a signature.
     ///
     /// 1. The key material still matches the digest recorded at key generation: the mode, both
     ///    secret seeds, the public seed and the public key. A changed value would make every
@@ -296,6 +315,7 @@ impl SigningKey {
     ///    serial counter search again.
     /// 3. The signature verifies under the key's public key, by code that shares no state with
     ///    the two computations.
+    /// 4. Every one-time signature uses the smallest qualifying counter for its layer.
     ///
     /// One wrong value in a FORS tree, a lower tree or a counter search gives a signature that
     /// verifies and whose one-time key has signed a second value, which brings a forgery within
@@ -313,12 +333,13 @@ impl SigningKey {
     /// computation and one that skips the comparison, can release a faulty signature.
     ///
     /// The key-material check runs before and after the two computations, so a change during
-    /// either also withholds the signature. Signing costs about twice one computation.
+    /// either also withholds the signature.
     ///
     /// # Errors
     ///
-    /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`] or
-    /// [`SignError::DoesNotVerify`] when a check fails, [`SignError::RandomizerExhausted`] or
+    /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`],
+    /// [`SignError::DoesNotVerify`] or [`SignError::NotCanonical`] when a check fails,
+    /// [`SignError::RandomizerExhausted`] or
     /// [`SignError::CounterExhausted`] when a counter search exhausts its range, which no key
     /// reaches in practice, and [`SignError::OutsideLiveSubtrees`] as above. No signature byte
     /// leaves on any error, and `sign` wipes both computations on every exit.
@@ -351,9 +372,7 @@ impl SigningKey {
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
     ) -> Result<[u8; SIGNATURE_BYTES], SignError> {
-        // No signature byte leaves unless the key material is intact, both computations agree
-        // and the signature verifies. A rejected computation can hold chain values below the
-        // ones an honest signature reveals, so both stay in buffers that wipe themselves.
+        // Keep both candidate signatures in wiping buffers until every release check passes.
         self.check_key_material()?;
         let checks_ns = stopwatch.lap();
         let first = self.sign_choosing(message, honest_counter, stopwatch, trace)?;
@@ -368,12 +387,14 @@ impl SigningKey {
         if first != second {
             return Err(SignError::Mismatch);
         }
-        if !verify(&self.public_key, message, &first) {
-            return Err(SignError::DoesNotVerify);
-        }
+        let signature: &[u8; SIGNATURE_BYTES] = first
+            .as_slice()
+            .try_into()
+            .map_err(|_| SignError::DoesNotVerify)?;
+        check_signature_for_release(&self.public_key, message, signature)?;
         self.check_key_material()?;
         trace.checks_ns = checks_ns + stopwatch.lap();
-        Ok(to_signature(&first))
+        Ok(*signature)
     }
 
     /// BLAKE2s-256 of the long-lived values that every signature depends on and that no
@@ -734,6 +755,7 @@ fn counters(exhausted: SignError) -> RangeInclusive<u32> {
 }
 
 /// Copies a finished signature out of the buffer that [`SigningKey::sign_choosing`] returns.
+#[cfg(test)]
 fn to_signature(out: &[u8]) -> [u8; SIGNATURE_BYTES] {
     out.try_into().expect("the fields add up to a signature")
 }

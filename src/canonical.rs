@@ -29,7 +29,7 @@ pub fn is_canonical(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool
 
 /// Walks a valid signature as [`verify`] does and checks that no counter below each layer's
 /// counter qualifies for the node that layer signs.
-fn smallest_counters(
+pub(crate) fn smallest_counters(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
     signature: &[u8; SIGNATURE_BYTES],

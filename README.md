@@ -34,7 +34,7 @@ fn main() -> Result<(), SignError> {
 
 `from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
-`SigningKey::from_seeds` builds the key twice and returns it only if both builds agree. `SigningKey::sign` computes a signature twice and returns it only after the two computations agree, the signature verifies and the key material matches a digest taken at key generation. Each costs about twice one computation. On any failed check, either returns a `SignError` and no key or signature byte. The crate has no public call that skips these checks. `zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
+`SigningKey::from_seeds` builds the key twice and returns it only if both builds agree. `SigningKey::sign` computes a signature twice and returns it only after the two computations agree, the signature verifies, every one-time signature uses the smallest qualifying counter, and the key material matches its digest from key generation. On any failed check, either returns a `SignError` and no key or signature byte. The crate has no public call that skips these checks. `zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
 
 The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
 

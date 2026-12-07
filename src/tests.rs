@@ -615,6 +615,14 @@ fn each_rule_case_breaks_only_its_rule() {
     let bent = find(SECOND_COUNTER_CASE);
     assert!(bent.valid);
     assert_eq!(
+        crate::sign::check_signature_for_release(
+            bent.public_key.as_slice().try_into().unwrap(),
+            &bent.message,
+            bent.signature.as_slice().try_into().unwrap(),
+        ),
+        Err(crate::SignError::NotCanonical),
+    );
+    assert_eq!(
         (&bent.public_key, &bent.message),
         (&honest.public_key, &honest.message)
     );
