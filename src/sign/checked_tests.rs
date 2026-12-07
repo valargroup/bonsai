@@ -49,21 +49,17 @@ fn a_fault_in_either_computation_withholds_the_signature() {
     for (&site, &count) in &sites {
         // The middle occurrence falls in the first computation and the last in the second.
         for occurrence in [count / 2, 2 * count - 1] {
-            let (result, fired) = fault::inject(site, occurrence, BIT, || {
-                panic::catch_unwind(panic::AssertUnwindSafe(|| key.sign_checked(MESSAGE)))
-            });
+            let (result, fired) =
+                fault::inject(site, occurrence, BIT, || key.sign_checked(MESSAGE));
             assert!(fired, "{site:?} at {occurrence}");
-            if site == Site::RandomizerSearch(false) {
-                // An accepted randomizer that a regular key must reject selects a leaf outside
-                // the live subtrees. The signer panics on that leaf before it returns.
-                assert!(result.is_err(), "{site:?} at {occurrence}");
+            // An accepted randomizer that a regular key must reject selects a leaf outside the
+            // live subtrees. That computation fails before it reads a sibling path there.
+            let expected = if site == Site::RandomizerSearch(false) {
+                SignError::OutsideLiveSubtrees
             } else {
-                assert_eq!(
-                    result.expect("no panic").err(),
-                    Some(SignError::Mismatch),
-                    "{site:?} at {occurrence}"
-                );
-            }
+                SignError::Mismatch
+            };
+            assert_eq!(result.err(), Some(expected), "{site:?} at {occurrence}");
         }
     }
 }
@@ -96,8 +92,9 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
     let honest = key.sign(MESSAGE);
     let mut released = Vec::new();
     for (&site, &count) in &signing_sites(&key) {
-        // A changed decision of the randomizer search changes the position or panics (see
-        // `a_skipped_randomizer_gives_a_valid_signature_at_another_position`).
+        // A changed decision of the randomizer search changes the position (see
+        // `a_skipped_randomizer_gives_a_valid_signature_at_another_position`) or selects one
+        // outside the live subtrees.
         if matches!(site, Site::RandomizerSearch(_)) {
             continue;
         }

@@ -73,6 +73,9 @@ pub enum SignError {
     Mismatch,
     /// The signature does not verify under the key's own public key.
     DoesNotVerify,
+    /// The randomizer search accepted a position outside a regular key's live subtrees. The
+    /// honest search rejects every such position, so only a fault causes this.
+    OutsideLiveSubtrees,
 }
 
 impl fmt::Display for SignError {
@@ -85,6 +88,9 @@ impl fmt::Display for SignError {
             }
             Self::Mismatch => f.write_str("two computations gave different bytes"),
             Self::DoesNotVerify => f.write_str("signature does not verify under its public key"),
+            Self::OutsideLiveSubtrees => {
+                f.write_str("selected position lies outside the key's live subtrees")
+            }
         }
     }
 }
@@ -279,9 +285,10 @@ impl SigningKey {
     /// does not share, such as a corrupted top-tree node or prepared hash state.
     ///
     /// A skipped randomizer counter gives a valid signature at another position, and the
-    /// comparison withholds it too. A fault can also make a computation panic, for example when
-    /// the randomizer search accepts a position outside a regular key's live subtrees. A panic
-    /// releases nothing.
+    /// comparison withholds it too. A randomizer counter that a fault accepts although the search
+    /// rejects it selects a position outside a regular key's live subtrees, and that computation
+    /// returns [`SignError::OutsideLiveSubtrees`]. If a fault makes a computation panic instead,
+    /// the panic releases nothing.
     ///
     /// The checks assume one fault per call. Two faults, such as one that corrupts a
     /// computation and one that skips the comparison, can release a faulty signature.
@@ -293,9 +300,9 @@ impl SigningKey {
     /// # Errors
     ///
     /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`] or
-    /// [`SignError::DoesNotVerify`] when a check fails, and [`SignError::RandomizerExhausted`]
-    /// or [`SignError::CounterExhausted`] when a counter search exhausts its range. No
-    /// signature byte leaves on any error.
+    /// [`SignError::DoesNotVerify`] when a check fails, [`SignError::RandomizerExhausted`] or
+    /// [`SignError::CounterExhausted`] when a counter search exhausts its range, and
+    /// [`SignError::OutsideLiveSubtrees`] as above. No signature byte leaves on any error.
     pub fn sign_checked(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
         // No signature byte leaves unless the key material is intact, both computations agree
         // and the signature verifies.
@@ -391,7 +398,8 @@ impl SigningKey {
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
     /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
     /// one copy of it on the stack, which small devices need. Fails if a counter search
-    /// exhausts its range, before any part of the signature leaves.
+    /// exhausts its range or the position lies outside the live subtrees, before any part of
+    /// the signature leaves.
     fn sign_choosing(
         &self,
         message: &[u8],
@@ -429,7 +437,7 @@ impl SigningKey {
                 rebuilt = levels;
                 &rebuilt
             };
-            for node in sibling_path(levels, key.leaf) {
+            for node in sibling_path(levels, key.leaf)? {
                 out.extend(tap!(PathOut(layer), *node));
             }
             signed = *root(levels);
@@ -682,11 +690,18 @@ fn merkle_levels(
 }
 
 /// The sibling of `leaf` and of each of its ancestors below the root, lowest first.
-fn sibling_path(levels: &Levels, leaf: u32) -> impl Iterator<Item = &Node> {
-    levels[..levels.len() - 1]
+///
+/// Fails if `leaf` lies outside the tree's live leaves, which only a fault in the randomizer
+/// search causes. Every index the path reads is then in range: below the live height the levels
+/// halve, and above it each level holds the live root and its derived sibling.
+fn sibling_path(levels: &Levels, leaf: u32) -> Result<impl Iterator<Item = &Node>, SignError> {
+    if leaf as usize >= levels[0].len() {
+        return Err(SignError::OutsideLiveSubtrees);
+    }
+    Ok(levels[..levels.len() - 1]
         .iter()
         .enumerate()
-        .map(move |(height, nodes)| &nodes[((leaf >> height) ^ 1) as usize])
+        .map(move |(height, nodes)| &nodes[((leaf >> height) ^ 1) as usize]))
 }
 
 fn root(levels: &Levels) -> &Node {
@@ -721,7 +736,7 @@ mod streamed_fors_tests {
                 let (tree_root, path) = key.fors_tree(position, first, chosen);
                 assert_eq!(tree_root, *root(&levels), "leaf {chosen}");
                 assert!(
-                    path.iter().eq(sibling_path(&levels, chosen)),
+                    path.iter().eq(sibling_path(&levels, chosen).unwrap()),
                     "leaf {chosen}"
                 );
             }
