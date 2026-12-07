@@ -199,3 +199,111 @@ pub(crate) fn public_key_from_signature(
     (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
         .then(|| public_key_from_digits(hashes, key, &digits, signature))
 }
+
+#[cfg(all(test, feature = "sign"))]
+mod tests {
+    use super::{chain, digit_sum, digits, digits_from_words, sum_of_digits, DigitSearch, Digits};
+    use crate::hash::{Hashes, Position};
+    use crate::params::WOTS_CHAINS;
+
+    /// The five big-endian words of a 160-bit digit-hash value: a leading bit, then 53 digits
+    /// of three bits, most significant first.
+    fn words(top: bool, digits: &Digits) -> [u32; 5] {
+        let mut value = [0u8; 20];
+        let mut set = |bit: usize| value[bit / 8] |= 0x80 >> (bit % 8);
+        if top {
+            set(0);
+        }
+        for (chain, digit) in digits.iter().enumerate() {
+            for weight in 0..3 {
+                if digit >> (2 - weight) & 1 == 1 {
+                    set(1 + 3 * chain + weight);
+                }
+            }
+        }
+        core::array::from_fn(|i| u32::from_be_bytes(value[4 * i..4 * i + 4].try_into().unwrap()))
+    }
+
+    /// Digits with the given sum, filled with 7s from the first chain.
+    fn summing_to(total: u32) -> Digits {
+        let mut remaining = total;
+        core::array::from_fn(|_| {
+            let digit = remaining.min(7);
+            remaining -= digit;
+            digit
+        })
+    }
+
+    /// scheme-testing-15: hand-built values decode to their digits and digit sums. The
+    /// signer's acceptance rule is tested in `sign::tests`.
+    #[test]
+    fn hand_built_values_decode_to_their_digits() {
+        for total in [0, 224, 231, 232, 233, 240, 371] {
+            let expected = summing_to(total);
+            assert_eq!(digit_sum(&expected), total);
+            for top in [false, true] {
+                let words = words(top, &expected);
+                assert_eq!(digits_from_words(&words), expected, "sum {total}");
+                assert_eq!(sum_of_digits(&words), total, "sum {total}");
+            }
+        }
+        for (digit, total) in [(0, 0), (7, 371)] {
+            let words = words(false, &[digit; WOTS_CHAINS]);
+            assert_eq!(digits_from_words(&words), [digit; WOTS_CHAINS]);
+            assert_eq!(sum_of_digits(&words), total);
+        }
+        for chain in 0..WOTS_CHAINS {
+            for digit in 0..8 {
+                let mut expected = [0; WOTS_CHAINS];
+                expected[chain] = digit;
+                let words = words(false, &expected);
+                assert_eq!(
+                    digits_from_words(&words),
+                    expected,
+                    "chain {chain}, digit {digit}"
+                );
+                assert_eq!(sum_of_digits(&words), digit);
+            }
+        }
+    }
+
+    /// The verifier decodes the digest bytes with `bits`, the signer the words with
+    /// `digits_from_words`; both give the same digits and leading bit for 2,000 counters.
+    #[test]
+    fn verifier_and_signer_decode_the_same_digits() {
+        let hashes = Hashes::new(&[0x3e; 20]);
+        let node = [0x91; 20];
+        for (layer, index) in [(0, 0x1234_5678), (1, 0x00ab_cdef), (2, 0x1ff)] {
+            let key = Position::new(layer, index);
+            let search = DigitSearch::new(&hashes.pk_seed, key, &node);
+            for counter in 0..2000u32 {
+                let counter = counter.to_be_bytes();
+                let (clear, sum, words) = search.try_counter(&counter);
+                let (verifier_clear, verifier_digits) = digits(&hashes, key, &node, &counter);
+                assert_eq!(
+                    (clear, sum, digits_from_words(&words)),
+                    (verifier_clear, digit_sum(&verifier_digits), verifier_digits)
+                );
+            }
+        }
+    }
+
+    /// scheme-testing-15: chain(chain(x, 0, m), m, 7) = chain(x, 0, 7) for every m.
+    #[test]
+    fn chains_compose_at_every_step() {
+        let hashes = Hashes::new(&[0x77; 20]);
+        for (layer, index, chain_number) in [(0, 0x80u32, 0usize), (1, 0x1_0203, 26), (2, 5, 52)] {
+            let key = Position::new(layer, index);
+            let start = [index as u8 ^ 0x5c; 20];
+            let end = chain(&hashes, key, chain_number, start, 0, 7);
+            for m in 0..=7 {
+                let middle = chain(&hashes, key, chain_number, start, 0, m);
+                assert_eq!(
+                    chain(&hashes, key, chain_number, middle, m, 7),
+                    end,
+                    "m {m}"
+                );
+            }
+        }
+    }
+}

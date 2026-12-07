@@ -503,3 +503,26 @@ mod streamed_fors_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod counter_rule_tests {
+    use super::honest_counter;
+    use crate::params::HEIGHTS;
+
+    /// scheme-testing-15: in every layer the honest signer accepts a counter only when the
+    /// leading bit is clear and the digits sum to 232.
+    #[test]
+    fn only_a_clear_leading_bit_and_sum_232_qualify() {
+        for layer in 0..HEIGHTS.len() {
+            for sum in [0, 224, 231, 232, 233, 240, 371] {
+                for clear in [false, true] {
+                    assert_eq!(
+                        honest_counter(layer, clear, sum),
+                        clear && sum == 232,
+                        "layer {layer}, sum {sum}, clear {clear}"
+                    );
+                }
+            }
+        }
+    }
+}

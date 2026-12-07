@@ -89,20 +89,51 @@ def bent_rules(options):
     return rules
 
 
+def built(key):
+    """A built SigningKey, or its inputs (table, mode, secret, pk_seed) to build here."""
+    if isinstance(key, ref.SigningKey):
+        return key
+    table, mode, secret, pk_seed = key
+    return ref.SigningKey(ref.TABLES[table], mode, secret, pk_seed)
+
+
 def signing_job(job):
-    """Signs each request with one key. The key is a built SigningKey, or its inputs (table,
-    mode, secret, pk_seed) to build here. A request is (message, options); options name a
-    rule bend for a vector generator. Returns the public key and, per request, the signature
-    and the trace."""
+    """Signs each request with one key, given as built() takes it. A request is (message,
+    options); options name a rule bend for a vector generator. Returns the public key and, per
+    request, the signature and the trace."""
     key, requests = job
-    if not isinstance(key, ref.SigningKey):
-        table, mode, secret, pk_seed = key
-        key = ref.SigningKey(ref.TABLES[table], mode, secret, pk_seed)
+    key = built(key)
     out = []
     for message, options in requests:
         trace = {}
         signature = key.sign(message, trace, counter_rules=bent_rules(options))
         out.append((signature, trace))
+    return key.public_key, out
+
+
+# scheme-testing-14: the first and last leaf of the first and last FORS tree.
+FORS_EDGES = tuple((tree, leaf) for tree in (0, ref.FORS_TREES - 1)
+                   for leaf in (0, (1 << ref.FORS_HEIGHT) - 1))
+
+
+def fors_edge_job(key):
+    """For each FORS edge, the first message whose honest digest under `key` selects that leaf
+    in that tree, signed. Returns the public key and, per edge, the message, signature and
+    trace."""
+    key = built(key)
+    found, number = {}, 0
+    while len(found) < len(FORS_EDGES):
+        message = b"ZPQ-B2SB-160 FORS edge message " + number.to_bytes(4, "big")
+        indices, _ = ref.split_digest(key.first_randomizer(message)[2])
+        for tree, leaf in FORS_EDGES:
+            if indices[tree] == leaf:
+                found.setdefault((tree, leaf), message)
+        number += 1
+    out = []
+    for edge in FORS_EDGES:
+        trace = {}
+        signature = key.sign(found[edge], trace)
+        out.append((found[edge], signature, trace))
     return key.public_key, out
 
 
@@ -273,7 +304,11 @@ def generate(table, version, workers):
             key = (built[name] if profile == "custody"
                    else (table, ref.REGULAR, *regular[name]))
             futures[(profile, name)] = pool.submit(signing_job, (key, wanted))
+        edges = {profile: pool.submit(fors_edge_job, built_key)
+                 for profile, built_key in (("regular", (table, ref.REGULAR, *COUNTING_INPUTS)),
+                                            ("custody", built["counting"]))}
         results = {name: future.result() for name, future in futures.items()}
+        edge_results = {profile: future.result() for profile, future in edges.items()}
 
     files = {}
     fixture_key, fixture_sigs = results[("regular", "fixtures")]
@@ -381,7 +416,7 @@ def generate(table, version, workers):
     # Honest signatures the crate must reproduce byte for byte, recorded by their SHA-256.
     signatures = []
 
-    def record(name, profile, inputs, message, result):
+    def record(name, profile, inputs, message, result, **extra):
         public_key, signature, trace = result
         signatures.append({
             "name": name, "mode": profile, "secret": inputs[0].hex(), "pk_seed": inputs[1].hex(),
@@ -389,6 +424,7 @@ def generate(table, version, workers):
             "signature_sha256": hashlib.sha256(signature).hexdigest(),
             "randomizer_counter": trace["randomizer_counter"],
             "one_time_counters": [layer["counter"] for layer in trace["layers"]],
+            **extra,
         })
 
     for profile, (key, sigs) in (("regular", (counting_key, counting[10:])),
@@ -405,6 +441,11 @@ def generate(table, version, workers):
         profile = "custody" if mode else "regular"
         public_key, [(signature, trace)] = results[(profile, f"random-{number}")]
         record(f"random-{number}", profile, inputs, message, (public_key, signature, trace))
+
+    for profile, (public_key, edges) in edge_results.items():
+        for (tree, leaf), (message, signature, trace) in zip(FORS_EDGES, edges):
+            record(f"{profile}-fors-tree-{tree}-leaf-{leaf}", profile, COUNTING_INPUTS, message,
+                   (public_key, signature, trace), fors_edge={"tree": tree, "leaf": leaf})
 
     files["kat.json"] = kat_json(table, version, cases, signatures).encode()
     return files

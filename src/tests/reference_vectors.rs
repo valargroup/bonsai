@@ -45,9 +45,9 @@ fn mode_named(name: &Value) -> KeyMode {
 }
 
 /// The key inputs of a case or signature entry: mode, 40-byte secret and public seed.
-type Inputs = (u8, [u8; 2 * N], [u8; N]);
+pub(super) type Inputs = (u8, [u8; 2 * N], [u8; N]);
 
-fn inputs(entry: &Value) -> Inputs {
+pub(super) fn inputs(entry: &Value) -> Inputs {
     (
         mode_named(&entry["mode"]) as u8,
         unhex(&entry["secret"]).try_into().unwrap(),
@@ -55,7 +55,7 @@ fn inputs(entry: &Value) -> Inputs {
     )
 }
 
-fn build((mode, secret, pk_seed): Inputs) -> SigningKey {
+pub(super) fn build((mode, secret, pk_seed): Inputs) -> SigningKey {
     let mode = [KeyMode::Regular, KeyMode::Custody][usize::from(mode)];
     SigningKey::from_seed(mode, secret, pk_seed)
 }
@@ -198,11 +198,20 @@ fn replay(wanted: impl Fn(&Inputs) -> bool) -> usize {
     std::thread::scope(|scope| {
         for (key_inputs, entries) in &by_key {
             scope.spawn(move || {
-                let key = build(*key_inputs);
+                let counting = super::counting_inputs();
+                let owned;
+                let key =
+                    if *key_inputs == (KeyMode::Custody as u8, counting.secret, counting.pk_seed) {
+                        super::counting_custody_key()
+                    } else {
+                        owned = build(*key_inputs);
+                        &owned
+                    };
                 for entry in entries {
                     let name = entry["name"].as_str().unwrap();
                     let message = unhex(&entry["message"]);
                     let signature = key.sign(&message);
+                    assert!(verify(&key.public_key(), &message, &signature), "{name}");
                     assert_eq!(hex(&key.public_key()), entry["public_key"], "{name}");
                     assert_eq!(
                         hex(&Sha256::digest(signature)),

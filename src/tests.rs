@@ -22,6 +22,7 @@ use std::{
     vec::Vec,
 };
 
+mod digest_digits;
 mod hash_inputs;
 mod params;
 mod reference_vectors;
@@ -63,6 +64,15 @@ fn counting_inputs() -> KeyInputs {
         secret: core::array::from_fn(|i| i as u8),
         pk_seed: core::array::from_fn(|i| (2 * N + i) as u8),
     }
+}
+
+/// The high-volume key of the counting inputs, built once for every test that needs it.
+fn counting_custody_key() -> &'static SigningKey {
+    static KEY: std::sync::OnceLock<SigningKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let inputs = counting_inputs();
+        SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed)
+    })
 }
 
 fn key(inputs: KeyInputs) -> SigningKey {
@@ -428,7 +438,7 @@ fn randomizer_counter(case: &Case) -> u32 {
 /// number of workers and once on one thread, and both keys must sign identically.
 fn custody_case() -> Case {
     let inputs = counting_inputs();
-    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
+    let custody = counting_custody_key();
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
         .find_map(|i| {
