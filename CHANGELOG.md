@@ -1,20 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.4.0-rc.1 (2026-12-07)
+
+The BLAKE2s parent hash and revised parameter block still require security review.
 
 ### Breaking changes
 
 - Replace `SigningKey::from_seeds` and `from_seeds_traced` with `from_seed` and
-  `from_seed_traced`. Concatenate the two 0.4.0 20-byte secrets in argument order
-  to form the 40-byte secret. Keep the same mode and public seed to recover
-  the same key and deterministic signatures.
+  `from_seed_traced`. For new keys, pass one 40-byte secret. If migrating from
+  the unreleased BLAKE2s parent implementation, concatenate the two 20-byte
+  secrets in argument order and keep the same mode and public seed. This
+  preserves keys and signatures only within that implementation.
 - In `vectors/kat.json`, `secret` replaces `sk_seed` and `sk_prf` with their
   concatenated hex strings in that order.
-
-## 0.4.0 (2026-12-06)
-
-### Breaking changes
-
 - FORS and XMSS parents use BLAKE2s-256. The scheme labels remain at v1. Key derivation now commits to the parent hash, changing public roots and signatures. Restore 0.3.0 keys with the original implementation and verify existing signatures with it. For new keys, generate a fresh public seed or derive it on a path unique to the revision, mode and key index. Key and signature sizes are unchanged.
 - Trace counts now report binary parents under `h`. Only FORS roots and WOTS chain ends contribute to `t` and `t_blocks`.
 - The separate Ledger benchmark app now returns 80 bytes instead of 76 for its information request. Update the benchmark host and app together. The streaming signature layout is unchanged.
