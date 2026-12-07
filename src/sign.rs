@@ -820,6 +820,8 @@ fn root(levels: &Levels) -> &Node {
 
 #[cfg(test)]
 mod checked_tests;
+#[cfg(test)]
+mod release_tests;
 
 #[cfg(test)]
 mod streamed_fors_tests {

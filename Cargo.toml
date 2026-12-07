@@ -7,7 +7,7 @@ license = "Apache-2.0"
 repository = "https://github.com/valargroup/bonsai"
 readme = "README.md"
 # This test imports firmware from the separate, unpublished Ledger package.
-exclude = ["/tests/cache_tag.rs"]
+exclude = ["/tests/cache_tag.rs", "/test-support"]
 keywords = ["zcash", "post-quantum", "signature", "hash-based"]
 categories = ["cryptography", "no-std"]
 description = "Bonsai (ZPQ-B2SB-160), a hash-based signature scheme for Zcash transparent outputs"
@@ -25,6 +25,8 @@ blake2 = { version = "0.10.6", default-features = false }
 zeroize = { version = "1.8", default-features = false, optional = true }
 
 [dev-dependencies]
+# The unit tests' allocator, which inspects freed blocks for secrets and signature bytes.
+heap-watch = { path = "test-support/heap-watch" }
 # Checksums of vector files only.
 sha2 = "0.10.9"
 

@@ -14,6 +14,7 @@ use crate::sign::SignError;
 use core::cell::RefCell;
 use core::ops::RangeInclusive;
 use std::collections::BTreeMap;
+use std::vec::Vec;
 
 /// A class of fault site. Layers count from the bottom of the hypertree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,6 +105,18 @@ struct State {
     counts: Option<BTreeMap<Site, u64>>,
     /// A narrowed counter range for the search that fails with this error.
     bound: Option<(SignError, RangeInclusive<u32>)>,
+    /// Several armed faults at once (see [`inject_all`]).
+    plan: Option<Plan>,
+}
+
+/// Faults at several occurrences, such as the same fault in both computations of one signature.
+struct Plan {
+    /// Each site class and occurrence to fault, counting each class's occurrences from zero.
+    faults: Vec<(Site, u64)>,
+    /// How often each site class was reached so far.
+    seen: BTreeMap<Site, u64>,
+    bit: u8,
+    fired: usize,
 }
 
 std::thread_local! {
@@ -116,6 +129,16 @@ pub(crate) fn tap<T: Flip>(site: Site, mut value: T) -> T {
         let state = state.as_mut()?;
         if let Some(counts) = &mut state.counts {
             *counts.entry(site).or_default() += 1;
+        }
+        if let Some(plan) = &mut state.plan {
+            let seen = plan.seen.entry(site).or_default();
+            let occurrence = *seen;
+            *seen += 1;
+            if !plan.faults.contains(&(site, occurrence)) {
+                return None;
+            }
+            plan.fired += 1;
+            return Some(plan.bit);
         }
         let (armed, skip, bit) = state.armed.as_mut()?;
         if *armed != site {
@@ -175,6 +198,26 @@ pub(crate) fn inject<R>(
     };
     let (result, state) = with(state, run);
     (result, state.fired)
+}
+
+/// Runs `run` with a fault at each of `faults`, a site class and an occurrence of that class.
+/// Also returns how many of the faults fired.
+pub(crate) fn inject_all<R>(
+    faults: &[(Site, u64)],
+    bit: u8,
+    run: impl FnOnce() -> R,
+) -> (R, usize) {
+    let state = State {
+        plan: Some(Plan {
+            faults: faults.to_vec(),
+            seen: BTreeMap::new(),
+            bit,
+            fired: 0,
+        }),
+        ..State::default()
+    };
+    let (result, state) = with(state, run);
+    (result, state.plan.expect("planned").fired)
 }
 
 /// Runs `run` with the search that fails with `exhausted` trying only `range`.
