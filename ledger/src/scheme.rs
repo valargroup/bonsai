@@ -270,7 +270,8 @@ impl TreeHash {
 }
 
 /// Overwrites `values` with zeros through volatile writes, which the compiler keeps. Every wipe
-/// in the signer calls this one loop.
+/// of a value in the signer calls this one loop. A `Slot` in `sign.rs` also wipes the bytes
+/// around its value, through `zeroize`.
 #[inline(never)]
 pub fn wipe<Z: DefaultIsZeroes>(values: &mut [Z]) {
     values.zeroize();
@@ -316,11 +317,11 @@ fn find_randomizer(
     })
 }
 
-/// Signer state bound to a seed and its computed public root. Only
-/// [`KeySetup::finish`] makes one, so a key always has its root.
+/// Signer state bound to a seed and its computed public root. Only a complete [`KeySetup`]
+/// hands one out, so a key always has its root.
 ///
-/// A key wipes SK.seed and SK.prf when it is dropped. Its other fields are public.
-#[derive(Clone)]
+/// A key wipes SK.seed and SK.prf when it is dropped. Its other fields are public. It has no
+/// `Clone`, so that its secrets stay in the one place where its setup built them.
 pub struct Key {
     sk_seed: Node,
     sk_prf: Node,
@@ -447,10 +448,10 @@ impl KeySetup {
         self.next_leaf == TOP_LEAVES
     }
 
-    /// A copy of the key, once every leaf has been produced. The setup keeps its own copy, which
-    /// dropping the setup wipes in place. Moving the key out instead would leave its bytes behind.
-    pub fn finish(&self) -> Option<Key> {
-        self.is_complete().then(|| self.key.clone())
+    /// The key, once every leaf has been produced. It stays in the setup, so that neither a
+    /// copy nor a move leaves its bytes behind.
+    pub fn key(&self) -> Option<&Key> {
+        self.is_complete().then_some(&self.key)
     }
 }
 

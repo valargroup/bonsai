@@ -2,6 +2,10 @@
 //! builds them.
 use super::*;
 use crate::scheme::MAX_MESSAGE_BYTES;
+use core::{
+    cell::Cell,
+    mem::{size_of, MaybeUninit},
+};
 use std::{fs, path::Path};
 use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
@@ -126,22 +130,127 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
     }
 }
 
-/// Completing a setup hands the key to the session and empties the setup slot. The slot must
-/// not keep SK.seed or SK.prf, as it did when the key moved out and `zeroize` emptied the slot.
-#[test]
-fn completing_a_setup_leaves_no_secret_in_the_setup_slot() {
-    let mut signer = Signer::new();
-    setup(&mut signer);
-    assert!(signer.setup.is_none());
-    let secrets = signer.session.as_ref().unwrap().0.secret_seeds();
-    // SAFETY: the slot is a live field of `size_of_val` bytes, and the setup wrote each of them.
-    let slot = unsafe {
-        core::slice::from_raw_parts(
-            core::ptr::addr_of!(signer.setup).cast::<u8>(),
-            core::mem::size_of_val(&signer.setup),
-        )
-    };
-    for secret in secrets {
-        assert!(!slot.windows(N).any(|window| window == secret));
+/// Memory for a signer in which every byte holds part of a copy of `secrets`, as a stack holds
+/// what earlier calls left there. A byte that the signer neither writes nor wipes keeps it.
+fn memory_holding(secrets: &[[u8; N]]) -> Box<MaybeUninit<Signer>> {
+    let mut memory = Box::<Signer>::new_uninit();
+    let start = memory.as_mut_ptr().cast::<u8>();
+    for (offset, &byte) in (0..size_of::<Signer>()).zip(secrets.as_flattened().iter().cycle()) {
+        // SAFETY: the offset lies inside the allocation.
+        unsafe { start.add(offset).write(byte) };
     }
+    memory
+}
+
+/// How many copies of each secret the signer's memory at `signer` holds. Volatile reads keep
+/// the compiler from assuming what bytes that no live value covers hold.
+fn copies(signer: *const Signer, secrets: &[[u8; N]; 2]) -> [usize; 2] {
+    let start = signer.cast::<u8>();
+    // SAFETY: every byte of the memory was written, by `memory_holding` if not by the signer.
+    let bytes: Vec<u8> = (0..size_of::<Signer>())
+        .map(|offset| unsafe { start.add(offset).read_volatile() })
+        .collect();
+    secrets.map(|secret| bytes.windows(N).filter(|window| *window == secret).count())
+}
+
+/// The signer keeps one copy of each secret of its key, and dropping the key wipes it, whether
+/// a new key setup or the signer's own drop drops it, in each state the signer can be in: part
+/// way through the setup, set up, part way through a piece of a signature, and after a whole
+/// signature. The signer starts in memory that holds copies of both secrets, which stand in for
+/// the stack bytes that a build can copy into parts of the signer that no live value covers.
+#[test]
+fn dropping_a_key_leaves_no_copy_of_its_secrets() {
+    let secret = fixture::secret(0);
+    let pk_seed = fixture::public_seed(0);
+    let secrets = KeySetup::new(secret, pk_seed).secret_seeds();
+    let reference = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
+    let message = vector("spend-main.msg");
+    let top_path = reference.sign(&message)[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
+    type State = (&'static str, fn(&mut Signer, &[u8], &[u8]));
+    let states: [State; 4] = [
+        ("part way through the setup", |signer, _, _| {
+            signer.begin_setup(0);
+            signer.top_leaf_page(&mut [0; LEAF_PAGE_BYTES]).unwrap();
+        }),
+        ("set up", |signer, _, _| {
+            setup(signer);
+        }),
+        ("part way through a piece", |signer, message, top_path| {
+            setup(signer);
+            signer.start(message).unwrap();
+            assert!(signer.top_path(&top_path[..240], true));
+            assert!(signer.top_path(&top_path[240..], false));
+            drain(signer, &mut Vec::new(), FORS_END + CHUNK_BYTES);
+        }),
+        ("after a whole signature", |signer, message, top_path| {
+            setup(signer);
+            sign(signer, message, top_path, &mut [None, None]);
+        }),
+    ];
+    type KeyDrop = (&'static str, fn(*mut Signer));
+    let drops: [KeyDrop; 2] = [
+        // SAFETY: the signer is initialized and used no more.
+        ("a new setup", |signer| unsafe { (*signer).begin_setup(1) }),
+        // SAFETY: as above, and the memory does not drop it again.
+        ("the signer's drop", |signer| unsafe {
+            signer.drop_in_place()
+        }),
+    ];
+    for (state, reach) in states {
+        for (cause, drop_key) in drops {
+            let mut memory = memory_holding(&secrets);
+            let signer = memory.write(Signer::new());
+            reach(signer, &message, &top_path);
+            let signer: *mut Signer = signer;
+            assert_eq!(copies(signer, &secrets), [1, 1], "{state}");
+            drop_key(signer);
+            assert_eq!(copies(signer, &secrets), [0, 0], "{state}, after {cause}");
+        }
+    }
+}
+
+/// A value that counts how often it drops.
+struct Counted<'a> {
+    drops: &'a Cell<u32>,
+    _bytes: [u8; 40],
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+    }
+}
+
+/// A slot drops each value it holds exactly once: when a new value replaces it, when the slot
+/// is cleared, or when the slot drops. Clearing an empty slot drops nothing. A cleared slot
+/// holds no value, and every byte of its place is zero.
+#[test]
+fn a_slot_drops_each_value_once_and_wipes_its_place() {
+    let [first, second] = [Cell::new(0), Cell::new(0)];
+    let counted = |drops| Counted {
+        drops,
+        _bytes: [0xa5; 40],
+    };
+    let mut slot = Slot::empty();
+    slot.clear();
+    assert!(slot.get().is_none());
+    slot.set(counted(&first));
+    assert!(slot
+        .get()
+        .is_some_and(|value| core::ptr::eq(value.drops, &first)));
+    slot.set(counted(&second));
+    assert_eq!([first.get(), second.get()], [1, 0], "after a new value");
+    slot.clear();
+    slot.clear();
+    assert_eq!([first.get(), second.get()], [1, 1], "after two clears");
+    assert!(slot.get().is_none() && slot.get_mut().is_none());
+    let start = slot.value.as_ptr().cast::<u8>();
+    // SAFETY: the place spans `size_of::<Counted>()` bytes, and the clear wrote each of them.
+    let place: Vec<u8> = (0..size_of::<Counted>())
+        .map(|offset| unsafe { start.add(offset).read_volatile() })
+        .collect();
+    assert!(place.iter().all(|&byte| byte == 0), "{place:?}");
+    slot.set(counted(&second));
+    drop(slot);
+    assert_eq!([first.get(), second.get()], [1, 2], "after the slot's drop");
 }
