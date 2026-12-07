@@ -51,7 +51,7 @@ fn public_sign_withholds_the_signature_if_the_counter_check_fails() {
     assert_eq!(result.err(), Some(SignError::NotCanonical));
 }
 
-/// Each class of fault site that one signature reaches: every kind of F and T output that
+/// Each class of fault site that one signature reaches: every kind of F, H and T output that
 /// signing computes in each layer, both derived siblings, both decisions of the randomizer
 /// search and the digest it accepts, both decisions and the accepted digits of each counter
 /// search, and every copy into the signature. One fault in either computation withholds the
@@ -101,7 +101,7 @@ fn a_skipped_randomizer_gives_a_valid_signature_at_another_position() {
 /// layer.
 #[test]
 fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
-    use Site::{Derived, Search, F, T};
+    use Site::{Derived, Search, F, H, T};
     let key = regular_key();
     let public_key = key.public_key();
     let honest = key.sign_once(MESSAGE).unwrap();
@@ -124,9 +124,9 @@ fn verification_alone_releases_signatures_that_reuse_a_one_time_key() {
             released.push(site);
         }
     }
-    let fors = [F(0, 3), F(0, 6), T(0, 3)];
+    let fors = [F(0, 3), F(0, 6), H(0, 3)];
     let lower_trees = (0..TOP_LAYER as u8)
-        .flat_map(|layer| [F(layer, 0), F(layer, 5), T(layer, 1), T(layer, 2)])
+        .flat_map(|layer| [F(layer, 0), F(layer, 5), H(layer, 2), T(layer, 1)])
         .chain((0..TOP_LAYER).map(Derived));
     let skipped_counters = (0..HEIGHTS.len()).map(|layer| Search(layer, true));
     let mut expected: Vec<Site> = fors
@@ -208,9 +208,9 @@ fn a_changed_top_tree_gives_a_signature_that_does_not_verify() {
 }
 
 /// Both computations also read the hash states that key generation prepared from the public
-/// seed, and the key-material digest does not cover them. A changed state of F or of T changes
-/// nodes that the signature links to the public key, and the verifier prepares its own states,
-/// so the signature does not verify. Only the verification step withholds it.
+/// seed, and the key-material digest does not cover them. A changed state of F and H, or of T,
+/// changes nodes that the signature links to the public key, and the verifier prepares its own
+/// states, so the signature does not verify. Only the verification step withholds it.
 #[test]
 fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
     let other = Hashes::new(&[0x44; N]);
@@ -220,14 +220,14 @@ fn a_changed_hash_state_gives_a_signature_that_does_not_verify() {
         assert_eq!(
             key.sign(MESSAGE).err(),
             Some(SignError::DoesNotVerify),
-            "F state changed: {short}, T state changed: {long}"
+            "F and H state changed: {short}, T state changed: {long}"
         );
         let faulty = key.sign_once(MESSAGE).unwrap();
         assert!(!verify(&key.public_key(), MESSAGE, &faulty));
     }
 }
 
-/// Each class of fault site that key generation reaches: the derived secret seeds, and the F
+/// Each class of fault site that key generation reaches: the derived secret seeds, and the F, H
 /// and T outputs and the derived siblings of the top tree.
 #[test]
 fn a_fault_in_key_generation_withholds_the_key() {
@@ -240,8 +240,8 @@ fn a_fault_in_key_generation_withholds_the_key() {
             Site::Secret,
             Site::F(2, 0),
             Site::F(2, 5),
+            Site::H(2, 2),
             Site::T(2, 1),
-            Site::T(2, 2),
             Site::Derived(2)
         ]
     );
