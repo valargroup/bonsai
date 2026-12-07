@@ -1,6 +1,7 @@
 //! scheme-testing-38: dropping a key frees every allocation it made, and each signature and
 //! verification returns the live heap to its starting size. One test, so no other test's
 //! allocations land in the count.
+#![cfg(feature = "sign")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering::SeqCst};
 use zpq_blake2_160::{verify, KeyMode, SigningKey};

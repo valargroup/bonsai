@@ -1,7 +1,9 @@
 //! Checks of the public verifier and signer against the files under `vectors/`.
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, path::Path};
-use zpq_blake2_160::{verify, KeyMode, SigningKey, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+use zpq_blake2_160::{verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+#[cfg(feature = "sign")]
+use zpq_blake2_160::{KeyMode, SigningKey};
 
 fn vector(name: &str) -> Vec<u8> {
     fs::read(
@@ -196,17 +198,37 @@ fn header_problems(data: &[u8]) -> Vec<String> {
     problems
 }
 
+/// A case's key mode. The reader keeps its own copy of `KeyMode`, which only builds with the
+/// signer, so that the verifier-only builds still check every file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Regular,
+    Custody,
+}
+
+#[cfg(feature = "sign")]
+fn key_mode(mode: Mode) -> KeyMode {
+    match mode {
+        Mode::Regular => KeyMode::Regular,
+        Mode::Custody => KeyMode::Custody,
+    }
+}
+
 /// The key inputs of a case: mode, the 40-byte secret K and the public seed S.
-type KeyInputs = (KeyMode, [u8; 40], [u8; 20]);
+type KeyInputs = (Mode, [u8; 40], [u8; 20]);
 
 /// One case of a vector file, in the same form whatever the file's layout.
 struct Case {
     name: String,
     valid: bool,
+    // Only the signer tests read this field.
+    #[cfg_attr(not(feature = "sign"), allow(dead_code))]
     honest: bool,
     public_key: Vec<u8>,
     message: Vec<u8>,
     signature: Vec<u8>,
+    // Only the signer tests read this field.
+    #[cfg_attr(not(feature = "sign"), allow(dead_code))]
     key: Option<KeyInputs>,
 }
 
@@ -263,8 +285,8 @@ fn read(data: &[u8]) -> Result<(u64, Vec<Case>), String> {
         let key = match (secret, case.get("mode").and_then(|mode| mode.as_str())) {
             (Some(secret), Some(mode)) => {
                 let mode = match mode {
-                    "regular" => KeyMode::Regular,
-                    "custody" => KeyMode::Custody,
+                    "regular" => Mode::Regular,
+                    "custody" => Mode::Custody,
                     other => return Err(format!("{name}: unknown mode {other}")),
                 };
                 let secret = secret
@@ -338,6 +360,7 @@ fn verdict_problems(files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
 
 /// vector-testing-7: the honest positives the crate's signer does not reproduce byte for byte
 /// from K, S and mode.
+#[cfg(feature = "sign")]
 fn replay_problems(files: &BTreeMap<String, Vec<u8>>) -> (usize, Vec<String>) {
     let cases = match files.get("positive.json").map(|data| read(data)) {
         Some(Ok((_, cases))) => cases,
@@ -358,7 +381,10 @@ fn replay_problems(files: &BTreeMap<String, Vec<u8>>) -> (usize, Vec<String>) {
         let at = match keys.iter().position(|(known, _)| *known == inputs) {
             Some(at) => at,
             None => {
-                keys.push((inputs, SigningKey::from_seed(inputs.0, inputs.1, inputs.2)));
+                keys.push((
+                    inputs,
+                    SigningKey::from_seed(key_mode(inputs.0), inputs.1, inputs.2),
+                ));
                 keys.len() - 1
             }
         };
@@ -419,6 +445,7 @@ fn every_vector_case_gets_its_recorded_verdict() {
 }
 
 /// vector-testing-7: the crate's signer reproduces every honest positive.
+#[cfg(feature = "sign")]
 #[test]
 fn the_signer_reproduces_every_honest_positive() {
     let (replayed, problems) = replay_problems(&files());
@@ -489,6 +516,7 @@ fn the_reader_fails_on_each_missing_header_field() {
 
 /// vector-testing-10: case fixture-key-message-130 of `kat.json` at bonsai 6e6450d, before
 /// bonsai#49, cut to its key fields. bonsai#49 renamed `sk_seed` and `sk_prf` to `secret`.
+#[cfg(feature = "sign")]
 const BEFORE_49: &str = r#"{"cases": [{"name": "fixture-key-message-130", "valid": true,
   "public_key": "c7dafd90b356690c2fc2e5f89bbe5174172acde0e6e5efb8f0ca93e7dad0e95e0b9cc46e37faacfd",
   "message": "", "signature": "", "mode": "regular",
@@ -498,6 +526,7 @@ const BEFORE_49: &str = r#"{"cases": [{"name": "fixture-key-message-130", "valid
 
 /// vector-testing-10: the layouts before and after bonsai#49 give the same K, and that K
 /// rebuilds `pk.bin`.
+#[cfg(feature = "sign")]
 #[test]
 fn the_reader_maps_both_kat_json_layouts_to_one_secret() {
     let after = BEFORE_49.replace(
@@ -516,7 +545,7 @@ fn the_reader_maps_both_kat_json_layouts_to_one_secret() {
     assert_eq!(before[0].key, after[0].key);
     assert_eq!(before[0].key, current.key);
     let (mode, secret, pk_seed) = current.key.unwrap();
-    let key = SigningKey::from_seed(mode, secret, pk_seed);
+    let key = SigningKey::from_seed(key_mode(mode), secret, pk_seed);
     assert_eq!(key.public_key()[..], files()["pk.bin"][..]);
     assert_eq!(key.public_key()[..], before[0].public_key[..]);
 
@@ -563,5 +592,6 @@ fn every_checker_fails_on_a_changed_signature() {
     assert!(read(&positive["positive.json"]).is_ok());
     assert!(!verdict_problems(&positive).is_empty());
     assert!(!sums_problems(&positive).is_empty());
+    #[cfg(feature = "sign")]
     assert!(!replay_problems(&positive).1.is_empty());
 }
