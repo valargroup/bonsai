@@ -22,7 +22,8 @@ fn fixture_keys() -> (KeySetup, SigningKey) {
     let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
     let mut setup = KeySetup::new(first, second, pk_seed);
     while setup.next_leaves(&mut [0; 12 * N]) != 0 {}
-    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
+    let reference =
+        SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     (setup, reference)
 }
 
