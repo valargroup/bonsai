@@ -2,6 +2,25 @@
 
 ## Nano S Plus streaming firmware
 
+### Message label length
+
+On December 6, 2026, one physical Nano S Plus ran the [baseline](https://github.com/valargroup/bonsai/tree/55798ebb147b4293c4d7708e15b458645a407941) and then the [short label](https://github.com/valargroup/bonsai/tree/d91044f6f4605373d7da0bab60e3e307d029b42a) over USB HID. We applied the same [fixture changes](https://github.com/valargroup/bonsai/commit/d91044f6f4605373d7da0bab60e3e307d029b42a) to both revisions and kept BLAKE2s parents throughout. Only the message label and its entry in the parameter block differed between the firmware builds. Each set up public fixture key zero once, then signed messages 130–139 padded with zeros to 52 bytes and again to 55 bytes. The host cache started empty for each length.
+
+The host independently verified all 40 signatures in Python and compared their SHA-256 digests with signatures from the corresponding Rust signer.
+
+| Message | Label | Mean randomizer attempts | Mean digit attempts | Mean start | Start per attempt (fit) | Median signing | Mean signing |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 52 B | 20 B | 430.9 | 8,577.7 | 333.3 ms | 763.7 µs | 8.173 s | 8.216 s |
+| 52 B | 12 B | 410.2 | 13,581.8 | 248.0 ms | 593.9 µs | 8.512 s | 8.483 s |
+| 55 B | 20 B | 552.6 | 11,315.2 | 426.0 ms | 763.9 µs | 8.457 s | 8.492 s |
+| 55 B | 12 B | 554.0 | 15,432.6 | 333.5 ms | 594.2 µs | 8.532 s | 8.691 s |
+
+For 52 and 55 bytes, shortening the label moves the first digest input from 132 and 135 bytes to 124 and 127 bytes. That saves one BLAKE2b compression on every attempt. To separate this saving from the number of attempts, we fitted start-command time against randomizer attempts with a separate intercept and slope for each row. The intercept includes USB overhead. At the expected 512 attempts, the fitted slopes imply a saving of about 87 ms at either length (22.2% less time per attempt). This is an estimate for the search alone.
+
+The label also changes the derived secrets and public root. The same numbered messages therefore require different numbers of randomizer and digit attempts. In these ten-message samples the short label required 58% more digit attempts on average at 52 bytes and 36% more at 55 bytes. Median and mean signing times rose at both lengths. These samples show a faster randomizer search but do not establish an end-to-end speedup.
+
+[Raw device timings and attempt counts](ledger-message-lengths.csv) include the start command within the full signing time. The signing timer ends at the last device reply, before final verification. Counts include successful attempts. The table sums digit attempts across the three one-time signatures per message. See [how to repeat the measurement](ledger.md#timing-the-message-search).
+
 ### BLAKE2s parents in FORS and XMSS
 
 On December 6, 2026, one physical Ledger Nano S Plus ran the streaming signer with BLAKE2b parents and then with BLAKE2s parents over USB HID. For each revision the host set up public regular fixture key zero, requested messages 130–139 in order, then repeated setup twice. The host checked every public key and signature against the corresponding Rust vectors and independently verified the signatures in Python.
