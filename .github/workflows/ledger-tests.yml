@@ -1,0 +1,138 @@
+name: Ledger tests
+
+# The host build of the app runs on every pull request. The emulator checks of the message,
+# stream and cache-key rules run on both device models when the app or its host scripts change.
+# The recovery checks take longer and run on a schedule.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-build:
+    name: App built for the host
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Format
+        working-directory: ledger/host-test
+        run: cargo fmt --check
+      - name: Lints
+        working-directory: ledger/host-test
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features bench -- -D warnings
+          cargo clippy --locked --all-targets --features scheduled -- -D warnings
+      # Every step runs, so one failing row does not hide the others.
+      - name: Scheme, signer and APDU handler tests (device-testing-2 to 8, 11, 12, 18)
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path ledger/host-test/Cargo.toml
+      - name: Bench counter test (device-testing-19)
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path ledger/host-test/Cargo.toml --features bench
+      - name: The host releases a signature only after it verifies (device-testing-10)
+        if: ${{ !cancelled() }}
+        working-directory: host
+        run: python3 -m unittest test_sign_fixture
+
+  stack-scan:
+    name: No secret stays on the stack (device-testing-9)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [test, test-unoptimized]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: >
+          cargo test --locked --manifest-path ledger/host-test/Cargo.toml --features scheduled
+          --profile ${{ matrix.profile }}
+
+  emulator:
+    name: ${{ matrix.device }} emulator, ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # device-testing-17: every check runs on both models.
+        device: [nanosplus, flex]
+        suite: [rules, recovery]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Decide whether this suite runs
+        id: run
+        env:
+          EVENT: ${{ github.event_name }}
+          SUITE: ${{ matrix.suite }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ $EVENT == schedule || $EVENT == workflow_dispatch ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [[ $SUITE == rules && $EVENT == push ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [[ $SUITE == rules ]]; then
+            git fetch --depth=1 origin "$BASE"
+            if git diff --name-only "$BASE" HEAD | grep -qE '^(ledger/|host/)'; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Build the app in the pinned image
+        if: steps.run.outputs.run == 'true'
+        run: ./ledger/build.sh ${{ matrix.device }}
+      - name: Install Rust for the reference signatures
+        if: steps.run.outputs.run == 'true' && matrix.suite == 'rules'
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Start the emulator
+        if: steps.run.outputs.run == 'true'
+        run: |
+          ./ledger/speculos.sh ${{ matrix.device }} > emulator.log 2>&1 &
+          for _ in $(seq 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/9999) 2>/dev/null; then break; fi
+            sleep 2
+          done
+      - name: Signatures match the reference signer
+        if: steps.run.outputs.run == 'true' && matrix.suite == 'rules'
+        run: python3 host/check_emulator.py
+      # device-testing-1, 3 and 13.
+      - name: Spend messages, a rejected start and a zero-key cache tag
+        if: ${{ !cancelled() && steps.run.outputs.run == 'true' && matrix.suite == 'rules' }}
+        run: python3 host/check_emulator_rules.py
+      # device-testing-14.
+      - name: Interrupted signatures and key switches
+        if: steps.run.outputs.run == 'true' && matrix.suite == 'recovery'
+        run: python3 host/check_recovery.py
+      # device-testing-16.
+      - name: Key replacement during a signature
+        if: ${{ !cancelled() && steps.run.outputs.run == 'true' && matrix.suite == 'recovery' }}
+        run: python3 host/check_replace_session.py
+      # device-testing-15. Each restart starts a new Speculos process in the pinned image.
+      - name: Process restarts after each response
+        if: ${{ !cancelled() && steps.run.outputs.run == 'true' && matrix.suite == 'recovery' }}
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          image=$(sed -n 's/^image=//p' ledger/speculos.sh)
+          docker run --rm --network none -v "$PWD:/review:ro" -w /review "$image" \
+            python3 host/check_restart.py "${DEVICE/nanosplus/nanosp}" "ledger/target/$DEVICE/release/zpq-fixture"
+      - name: Emulator log
+        if: failure()
+        run: tail -n 100 emulator.log || true
