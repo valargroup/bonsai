@@ -53,3 +53,79 @@ fn device_testing_4_the_host_build_reproduces_vector_130() {
         assert!(signature == expected, "{pass} the cache");
     }
 }
+
+/// device-testing-1 (zips#45 device-1): the app signs the 52-byte Mainnet and Testnet and the
+/// 55-byte Regtest spend messages that the host sends in `0x25 Start`. Each signature equals
+/// the reference signer's, verifies, and fails verification after a one-bit flip of the message.
+///
+/// Expected to fail on main: `0x25` takes a four-byte fixture number, and the app signs only
+/// 36-byte fixture messages (`MESSAGE_BYTES = 36`), so it refuses every spend message.
+#[test]
+fn device_testing_1_signs_the_spend_messages_like_the_reference() {
+    use zpq_blake2_160::verify;
+    let reference = reference(0);
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    let public_key = host.setup(0).unwrap();
+    let mut failures = Vec::new();
+    for network in ["main", "test", "regtest"] {
+        let message = spend_message(network);
+        let expected = reference.sign(&message);
+        assert!(verify(&public_key, &message, &expected));
+        match host.sign(&message, top_path(&expected), &mut [None, None]) {
+            Err(refused) => failures.push(format!(
+                "{network}: INS {:#04x} refused the {}-byte message with {:#06x}",
+                refused.ins,
+                message.len(),
+                refused.status
+            )),
+            Ok(signature) => {
+                if signature != expected {
+                    failures.push(format!("{network}: signature differs from the reference"));
+                }
+                let mut flipped = message.clone();
+                flipped[message.len() - 1] ^= 1;
+                assert!(verify(&public_key, &message, &signature));
+                assert!(!verify(&public_key, &flipped, &signature));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "device-testing-1: {failures:#?}");
+}
+
+/// Starts fixture signature 130 and reads the randomizer, the FORS proofs and one chunk of the
+/// layer-0 one-time signature, so that the piece buffer holds unsent one-time signature bytes.
+fn partial_signature(host: &mut Host) -> Vec<u8> {
+    let expected = reference(0).sign(&fixture::message(130));
+    host.setup(0).unwrap();
+    host.start(&130u32.to_be_bytes(), top_path(&expected))
+        .unwrap();
+    let mut signature = Vec::new();
+    host.drain(&mut signature, FORS_END + 255).unwrap();
+    signature
+}
+
+/// A `0x25` that no build accepts: 255 bytes, the largest short APDU.
+const OVERSIZED_START: [u8; 255] = [0x55; 255];
+
+/// device-testing-3: a `0x25 Start` that the app rejects for its length ends the signature in
+/// progress. The next `0x21 Next` returns 0x6985 and no piece bytes.
+///
+/// Expected to fail on main: `handle_apdu` returns `WrongApduLength` from `iteration()` before
+/// it reaches `Signer::start`, so the earlier stream stays live.
+#[test]
+fn device_testing_3_a_rejected_start_ends_the_signature_in_progress() {
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    partial_signature(&mut host);
+    let refused = host.send(0x25, 0, &OVERSIZED_START).unwrap_err();
+    assert_ne!(refused.status, OK);
+    let released = host.released.len();
+    let next = host.send(0x21, 0, &[]);
+    assert!(
+        matches!(&next, Err(refused) if refused.status == NOT_READY),
+        "device-testing-3: after a rejected 0x25, 0x21 returned {:?} and released {} more bytes",
+        next.map(|reply| reply.len()),
+        host.released.len() - released
+    );
+}
