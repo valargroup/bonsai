@@ -67,6 +67,8 @@ impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
     /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
+    /// Use separate paths across modes and scheme revisions. Key derivation uses
+    /// `pk_seed` unchanged, even when the signing secrets change.
     ///
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
@@ -324,9 +326,10 @@ impl SigningKey {
                 }
                 index >>= 1;
                 height += 1;
-                node = self.hashes.t(
+                node = self.hashes.h(
                     key.fors_node(height as u32, (first >> height) + index),
-                    &[waiting[height - 1], node],
+                    &waiting[height - 1],
+                    &node,
                 );
             }
         }
@@ -400,7 +403,9 @@ impl SigningKey {
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             pair.push(mac.finalize()[..N].try_into().unwrap());
-            let parent = self.hashes.t(key.tree_node(h as u32 + 1, 0), pair);
+            let parent = self
+                .hashes
+                .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
             levels.push(vec![parent]);
         }
         let trace = TreeTrace {
@@ -464,7 +469,7 @@ fn merkle_levels(
         let parents = below
             .chunks_exact(2)
             .zip(0..)
-            .map(|(pair, index)| hashes.t(address_at(height, index), pair))
+            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
             .collect();
         levels.push(parents);
     }

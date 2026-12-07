@@ -6,7 +6,7 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 A public key is **40 bytes** and a signature is **7,812 bytes**. A hardware wallet prepares 512 one-time keys. A custody signer prepares 65,536 to support a longer signing lifetime. Both produce signatures for the same verifier.
 
-**Security status.** Internal audit passed. External audit in progress.
+**Security status.** The change to BLAKE2s parents and the revised parameter block require review.
 
 ## Use
 
@@ -31,7 +31,13 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 `from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
-The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for the short hash F. Disable default features to build just the verifier. Seed derivation, randomizers and pruned siblings use native keyed BLAKE2b-512 truncated to 20 bytes. The labels remain at v1. Switching from HMAC to native keyed mode changes restored keys and deterministic signatures. The verification algorithm is unchanged from the HMAC draft, so its signatures still verify under their original public keys. Earlier SHA-2 keys and signatures are incompatible even though the byte lengths are unchanged.
+The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
+
+## Upgrading from 0.3.0
+
+Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. All five scheme labels remain at v1. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
+
+For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
 
 ## Parameters
 
@@ -46,9 +52,9 @@ The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer
 
 ## Ledger Nano S Plus
 
-The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.60 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **11.27 s** and p90 was **12.12 s**, including USB transfers and host cache work.
+The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.56 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **8.38 s** and p90 was **9.46 s**, including USB transfers and host cache work.
 
-[Raw setup times](docs/ledger-thumb2-blake2-v1-setups.csv) · [Raw signing times and checksums](docs/ledger-thumb2-blake2-v1-streaming.csv)
+[Raw setup times](docs/ledger-parents-blake2s-setups.csv) · [Raw signing times and checksums](docs/ledger-parents-blake2s-stream.csv)
 
 ## Tests
 
