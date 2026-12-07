@@ -7,7 +7,7 @@ in that order and before any list of cases or entries. A case gives K as `secret
 case without `message` stores a long message as `message_length` and `message_sha256`: byte i
 of the message is i mod 251.
 
-kat.json has no format_version, and the reader calls its layout version 0. Before bonsai#49 its
+Historical kat.json files have no format_version, and the reader calls its layout version 0. Before bonsai#49 its
 cases gave K as two 20-byte fields, `sk_seed` for the first half and `sk_prf` for the second;
 from bonsai#49 on they give `secret`. The reader maps every layout to the same K (decision D-13:
 version the field names and test the reader migration).

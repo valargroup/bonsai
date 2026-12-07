@@ -1,13 +1,15 @@
 {
   "scheme": "ZPQ-B2SB-160",
+  "format_version": 1,
   "public_key_bytes": 40,
   "signature_bytes": 7812,
   "key_label": "ZPQ-B2SB-160/key/v1",
   "parameter_block": "00000014000000120000000a00000000000000030000000800000007000000080000000700000010000000090000000300000035000000e80000000100000004000000145a50512d423253422d3136302f464f52532f7631000000145a50512d423253422d3136302f444753542f7631000000145a50512d423253422d3136302f574f54532f76310000001b5a50512d423253422d3136302f7072756e65642d6e6f64652f76310000000b424c414b4532732d323536",
   "parameter_block_blake2b": "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf",
   "crate_version": "0.4.0-rc.1",
+  "source": "docs/spec.md; valargroup/zips#46; zpq-blake2-160 0.4.0-rc.1",
   "hash_table": {"name": "parents-blake2s", "source": "docs/spec.md; valargroup/zips#46; zpq-blake2-160 0.4.0-rc.1", "f": "BLAKE2s-256", "parent": "BLAKE2s-256", "fors_roots": "BLAKE2b-512", "chain_ends": "BLAKE2b-512", "digit": "BLAKE2s-256", "message": "BLAKE2b-512", "parameters": "BLAKE2b-512", "keyed": "BLAKE2b-512", "parameters_name_parent": true},
-  "generator": {"host/generate_vectors.py": "85fcdbbd43ba3a7b31223633b7d18fc3a819272a", "host/reference.py": "a637199c09272f6db1a9f103a8de033f254f78b0"},
+  "generator": {"host/generate_vectors.py": "8d6cf8cf6c8014156b4d6032a7a6ffc9c4670dc0", "host/reference.py": "a637199c09272f6db1a9f103a8de033f254f78b0"},
   "cases": [
     {
       "name": "fixture-key-message-130",

@@ -7,7 +7,7 @@
   "crate_version": "0.4.0-rc.1",
   "source": "valargroup/zips ccab55b98425eb34f8cbd4b19be266400642209d with the tree-node hash H of valargroup/zips#46, as docs/spec.md gives it",
   "hash_table": {"name": "parents-blake2s", "source": "docs/spec.md; valargroup/zips#46; zpq-blake2-160 0.4.0-rc.1", "f": "BLAKE2s-256", "parent": "BLAKE2s-256", "fors_roots": "BLAKE2b-512", "chain_ends": "BLAKE2b-512", "digit": "BLAKE2s-256", "message": "BLAKE2b-512", "parameters": "BLAKE2b-512", "keyed": "BLAKE2b-512", "parameters_name_parent": true},
-  "generator": {"host/generate_zip_vectors.py": "a5ebfd6d51aca79846c6ec34b34240d0985c381e", "host/generate_vectors.py": "85fcdbbd43ba3a7b31223633b7d18fc3a819272a", "host/reference.py": "a637199c09272f6db1a9f103a8de033f254f78b0"},
+  "generator": {"host/generate_zip_vectors.py": "a5ebfd6d51aca79846c6ec34b34240d0985c381e", "host/generate_vectors.py": "8d6cf8cf6c8014156b4d6032a7a6ffc9c4670dc0", "host/reference.py": "a637199c09272f6db1a9f103a8de033f254f78b0"},
   "notes": "One entry per call of the ZIP's hash table, at each block edge the call reaches. input is the parts concatenated; output is the whole digest of function over input, under key when the entry has one (RFC 7693 keyed mode); first20 is the value the scheme uses.",
   "entries": [
     {

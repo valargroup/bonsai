@@ -13,7 +13,7 @@ too. Added files, cases, entries and fields change no value. SHA256SUMS only lis
 files, so the guard compares those files instead.
 
 A file with format_version may rename or remove a field only with a larger format_version,
-and its format_version never falls. kat.json has no format_version. vector_files.py maps its
+and its format_version never falls. Historical kat.json files have no format_version. vector_files.py maps its
 layouts before and after bonsai#49 to the same values, so renaming its fields changes no value.
 
 --replay checks each first-parent commit after FROM that touches vectors/ against its parent.
