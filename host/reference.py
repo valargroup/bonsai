@@ -425,8 +425,8 @@ class SigningKey:
 
     def sign(self, message, trace=None, randomizer_skip=0, counter_rules=None):
         """ZIP "Signing". `trace` receives every intermediate. `randomizer_skip` and
-        `counter_rules` ({layer: accept(G)}) bend the rules for vector generators; an honest
-        signer passes neither."""
+        `counter_rules` ({layer: accept(G) or the counter to search from}) bend the rules for
+        vector generators; an honest signer passes neither."""
         trace = trace if trace is not None else {}
         counter, value, digest = self.first_randomizer(message, randomizer_skip)
         return self._sign_digest(message, counter, value, digest, trace, counter_rules or {})
@@ -448,8 +448,11 @@ class SigningKey:
         proofs, signed = self.fors_sign(position, indices, trace)
         out += proofs
         for layer, (tree, leaf) in enumerate(positions(position)):
+            # A rule is an accept(G) function, or an integer: the honest rule searched from it.
+            rule = counter_rules.get(layer)
+            start, accept = (rule, None) if isinstance(rule, int) else (0, rule)
             counter, digit_hash = smallest_counter(self.hashes, layer, tree, leaf, signed,
-                                                   counter_rules.get(layer))
+                                                   accept, start)
             digits = digits_of(digit_hash)
             out.append(be32(counter))
             for index, digit in enumerate(digits):

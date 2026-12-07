@@ -16,6 +16,7 @@ from pathlib import Path
 
 import generate_vectors
 import reference as ref
+import verify as host_verify
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "vectors"
@@ -94,6 +95,60 @@ class ReferenceVerifier(unittest.TestCase):
                         seeds = ref.derive_secrets(other, bytes.fromhex(case["secret"]), mode)
                         self.assertNotIn(seeds[0].hex(), (case["derived_sk_seed"],
                                                           case["derived_sk_prf"]))
+
+
+class Reasons(unittest.TestCase):
+    """scheme-testing-53: every case names the check that decides it, and the reference and
+    host/verify.py report that check."""
+
+    def test_every_case_names_its_check(self):
+        data = kat()
+        table = table_of(data)
+        for case in data["cases"]:
+            with self.subTest(case=case["name"]):
+                triple = fields(case)
+                self.assertEqual(ref.verify_reason(table, *triple)[1], case["reason"])
+                self.assertEqual(host_verify.verify_detailed(*triple)[1], case["reason"])
+                self.assertEqual(case["valid"], case["reason"] == "ok")
+
+    def test_the_set_covers_every_check(self):
+        reasons = {case["reason"] for case in kat()["cases"]}
+        expected = {"ok", "pk-length", "sig-length", "root-mismatch"}
+        for layer in range(ref.LAYERS):
+            expected |= {f"layer{layer}-digit-hash-top-bit", f"layer{layer}-digit-hash-digit-sum"}
+        self.assertEqual(reasons, expected)
+        names = {case["name"]: case for case in kat()["cases"]}
+        self.assertEqual(len(names["public-key-one-byte-long"]["public_key"]), 2 * 41)
+        reground = [case for name, case in names.items() if name.startswith("reground-")]
+        self.assertGreaterEqual(len(reground), 12)
+        self.assertTrue(all(case["reason"] == "root-mismatch" for case in reground))
+
+
+class HighCounters(unittest.TestCase):
+    """scheme-testing-54: key-holder signatures with high counters verify, and reversing the
+    counter bytes breaks them."""
+
+    def test_high_counters_verify_and_reversed_bytes_reject(self):
+        data = kat()
+        table = table_of(data)
+        cases = [case for case in data["cases"] if case["name"].startswith("counter-at-least-")]
+        self.assertEqual(len(cases), len(generate_vectors.HIGH_COUNTERS))
+        for case, (layer, start) in zip(cases, generate_vectors.HIGH_COUNTERS):
+            with self.subTest(case=case["name"]):
+                key, message, signature = fields(case)
+                trace = {}
+                self.assertTrue(ref.verify_reason(table, key, message, signature, trace)[0])
+                at = ref.layer_offset(layer)
+                counter = int.from_bytes(signature[at:at + 4], "big")
+                tree, leaf = ref.positions(trace["position"])[layer]
+                value = bytes.fromhex(trace["layers"][layer - 1]["root"] if layer
+                                      else trace["fors_public_key"])
+                hashes = ref.Hashes(table, key[:ref.N])
+                self.assertEqual(ref.smallest_counter(hashes, layer, tree, leaf, value,
+                                                      start=start)[0], counter)
+                reversed_ = signature[:at] + signature[at:at + 4][::-1] + signature[at + 4:]
+                self.assertFalse(ref.verify(table, key, message, reversed_))
+                self.assertFalse(host_verify.verify(key, message, reversed_))
 
 
 class Documents(unittest.TestCase):

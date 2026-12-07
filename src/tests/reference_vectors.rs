@@ -3,9 +3,11 @@
 //! here is an expected value from outside the code under test. The crate never writes them.
 use super::{cases, custody_case, hex, mode_of, randomizer_counter, trace, vector_files, Case};
 use crate::backend::KeyedBlake2b;
-use crate::hash::{inner_hash, message_hash, Hashes, Kind, Position};
+use crate::hash::{inner_hash, message_digest, message_hash, Hashes, Kind, Position};
 use crate::params::{
-    MESSAGE_LABEL, N, PARAMETER_BLOCK, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_LABEL,
+    FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK, PRUNED_NODE_LABEL,
+    PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES, WOTS_DIGIT_SUM,
+    WOTS_LABEL,
 };
 use crate::sign::derive_secrets;
 use crate::{verify, wots, KeyMode, SigningKey};
@@ -385,4 +387,212 @@ fn kat_json_records_the_crate_and_the_hash_table_it_follows() {
         table["parameters_name_parent"]
     );
     assert_eq!(SIGNATURE_BYTES, kat["signature_bytes"]);
+}
+
+/// The check that decides a triple, by the names kat.json uses. The crate's verifier returns
+/// only a verdict; this helper walks the same steps with the crate's internal functions.
+fn rejection(public_key: &[u8], message: &[u8], signature: &[u8]) -> String {
+    let Ok(public_key) = <[u8; PUBLIC_KEY_BYTES]>::try_from(public_key) else {
+        return "pk-length".into();
+    };
+    if signature.len() != SIGNATURE_BYTES {
+        return "sig-length".into();
+    }
+    let traced = trace(&public_key, message, signature);
+    for layer in 0..3 {
+        if !traced.leading_zero[layer] {
+            return std::format!("layer{layer}-digit-hash-top-bit");
+        }
+        if traced.digit_sums[layer] != WOTS_DIGIT_SUM {
+            return std::format!("layer{layer}-digit-hash-digit-sum");
+        }
+    }
+    if traced.layer_roots[2][..] == public_key[N..] {
+        "ok".into()
+    } else {
+        "root-mismatch".into()
+    }
+}
+
+/// scheme-testing-53: every case names the check that decides it, and the crate's steps
+/// reach that check.
+#[test]
+fn every_case_names_the_check_that_decides_it() {
+    for case in kat()["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let [public_key, message, signature] =
+            ["public_key", "message", "signature"].map(|field| unhex(&case[field]));
+        assert_eq!(
+            rejection(&public_key, &message, &signature),
+            case["reason"],
+            "{name}"
+        );
+    }
+}
+
+/// Where the counter of `layer` starts in a signature.
+fn layer_offset(layer: usize) -> usize {
+    N + FORS_TREES * FORS_PROOF_BYTES
+        + (0..layer)
+            .map(|below| WOTS_BYTES + N * HEIGHTS[below])
+            .sum::<usize>()
+}
+
+/// scheme-testing-54: signatures whose counter uses the high bytes verify, and with that
+/// counter's bytes reversed they reject. `is_canonical` waits for bonsai#23.
+#[test]
+fn high_counter_signatures_verify_and_reversed_counters_reject() {
+    let mut seen = 0;
+    for case in kat()["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let Some(rest) = name.strip_prefix("counter-at-least-") else {
+            continue;
+        };
+        let layer: usize = rest.rsplit('-').next().unwrap().parse().unwrap();
+        let [public_key, message, mut signature] =
+            ["public_key", "message", "signature"].map(|field| unhex(&case[field]));
+        assert!(verify(&public_key, &message, &signature), "{name}");
+        let at = layer_offset(layer);
+        let counter = u32::from_be_bytes(signature[at..at + 4].try_into().unwrap());
+        assert!(counter >= 1 << 8, "{name}");
+        signature[at..at + 4].reverse();
+        assert!(!verify(&public_key, &message, &signature), "{name}");
+        seen += 1;
+    }
+    assert_eq!(seen, 5);
+}
+
+fn node(value: &Value) -> [u8; N] {
+    unhex(value).try_into().unwrap()
+}
+
+fn number(value: &Value) -> u32 {
+    value.as_u64().unwrap().try_into().unwrap()
+}
+
+/// scheme-testing-55: the crate's internal functions reproduce one known answer per hash call
+/// of the ZIP's hash table.
+#[test]
+fn the_crate_reproduces_every_function_answer() {
+    let mut functions = BTreeMap::new();
+    for entry in kat()["functions"].as_array().unwrap() {
+        let function = entry["function"].as_str().unwrap();
+        *functions.entry(function).or_insert(0) += 1;
+        let output = entry.get("output").map(unhex).unwrap_or_default();
+        let seeded = || Hashes::new(&node(&entry["pk_seed"]));
+        let address = || -> [u8; 22] { unhex(&entry["address"]).try_into().unwrap() };
+        let computed: Vec<u8> = match function {
+            "F" => seeded().f(address(), &node(&entry["value"])).to_vec(),
+            "parent" => seeded()
+                .h(address(), &node(&entry["left"]), &node(&entry["right"]))
+                .to_vec(),
+            "T18" | "T53" => {
+                let nodes: Vec<[u8; N]> = unhex(&entry["nodes"])
+                    .chunks_exact(N)
+                    .map(|chunk| chunk.try_into().unwrap())
+                    .collect();
+                seeded().t(address(), &nodes).to_vec()
+            }
+            "digit" => {
+                let layer = number(&entry["layer"]) as usize;
+                let index = (number(&entry["tree"]) << HEIGHTS[layer]) | number(&entry["leaf"]);
+                let key = Position::new(layer, index);
+                let search =
+                    wots::DigitSearch::new(&node(&entry["pk_seed"]), key, &node(&entry["value"]));
+                let (_, _, words) = search.try_counter(&number(&entry["counter"]).to_be_bytes());
+                words.iter().flat_map(|word| word.to_be_bytes()).collect()
+            }
+            "I" | "D" => {
+                let randomizer = node(&entry["randomizer"]);
+                let public_key = unhex(&entry["public_key"]).try_into().unwrap();
+                let message = unhex(&entry["message"]);
+                if function == "I" {
+                    inner_hash(&randomizer, &public_key, &message).to_vec()
+                } else {
+                    message_hash(&randomizer, &public_key, &message).to_vec()
+                }
+            }
+            "P" => {
+                assert_eq!(unhex(&entry["input"]), PARAMETER_BLOCK);
+                Blake2b512::digest(PARAMETER_BLOCK).to_vec()
+            }
+            "derivation" => {
+                let mode = [KeyMode::Regular, KeyMode::Custody][number(&entry["mode"]) as usize];
+                let (seed, prf) = derive_secrets(unhex(&entry["secret"]).try_into().unwrap(), mode);
+                assert_eq!(hex(&seed), entry["sk_seed"]);
+                assert_eq!(hex(&prf), entry["sk_prf"]);
+                continue;
+            }
+            "randomizer" | "sibling" => {
+                let mut mac =
+                    KeyedBlake2b::new(&unhex(&entry["sk_prf"]), &unhex(&entry["pk_seed"]));
+                if function == "randomizer" {
+                    mac.update(MESSAGE_LABEL);
+                    mac.update(&unhex(&entry["message"]));
+                    mac.update(&number(&entry["counter"]).to_be_bytes());
+                } else {
+                    mac.update(PRUNED_NODE_LABEL);
+                    mac.update(&address());
+                }
+                mac.finalize()[..N].to_vec()
+            }
+            other => panic!("unknown function {other}"),
+        };
+        assert_eq!(hex(&computed), hex(&output), "{function}");
+    }
+    let expected = [
+        ("D", 1),
+        ("F", 1),
+        ("I", 6),
+        ("P", 1),
+        ("T18", 1),
+        ("T53", 1),
+        ("derivation", 2),
+        ("digit", 2),
+        ("parent", 1),
+        ("randomizer", 6),
+        ("sibling", 1),
+    ];
+    assert_eq!(functions, expected.into_iter().collect());
+}
+
+/// scheme-testing-56: the generator-chosen edge signatures have the property their names
+/// claim, read from the crate's own signatures.
+#[test]
+fn edge_signatures_have_their_named_property() {
+    let custody = super::counting_custody_key();
+    let regular = build((
+        KeyMode::Regular as u8,
+        super::counting_inputs().secret,
+        super::counting_inputs().pk_seed,
+    ));
+    let mut seen = 0;
+    for entry in kat()["signatures"].as_array().unwrap() {
+        let name = entry["name"].as_str().unwrap();
+        let message = unhex(&entry["message"]);
+        let position = |key: &SigningKey| {
+            let signature = key.sign(&message);
+            let randomizer = signature[..N].try_into().unwrap();
+            message_digest(&randomizer, &key.public_key(), &message).index
+        };
+        let holds = match name {
+            "custody-all-pruned-bits-set" => {
+                position(custody) & PRUNED_POSITION_BITS == PRUNED_POSITION_BITS
+            }
+            "custody-inside-the-live-range" => position(custody) & PRUNED_POSITION_BITS == 0,
+            "custody-top-leaf-above-65000" => position(custody) >> 16 > 65_000,
+            "regular-randomizer-first-try" => entry["randomizer_counter"] == 0,
+            "regular-slowest-randomizer-of-4000" => {
+                entry["randomizer_counter"].as_u64() > Some(2000)
+            }
+            "regular-swapped-secret-halves" => {
+                let swapped = build(inputs(entry));
+                swapped.public_key() != regular.public_key()
+            }
+            _ => continue,
+        };
+        assert!(holds, "{name}");
+        seen += 1;
+    }
+    assert_eq!(seen, 6);
 }
