@@ -379,7 +379,8 @@ impl SigningKey {
 
     /// Fails unless the key material still matches the digest recorded at key generation.
     fn check_key_material(&self) -> Result<(), SignError> {
-        if self.material_digest() == self.key_digest {
+        let intact = self.material_digest() == self.key_digest;
+        if tap!(KeyMaterialCheck, intact) {
             Ok(())
         } else {
             Err(SignError::KeyMaterialChanged)

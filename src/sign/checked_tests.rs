@@ -165,6 +165,20 @@ fn a_changed_key_material_withholds_every_signature() {
     assert!(signature != regular_key().sign_once(MESSAGE).unwrap());
 }
 
+/// The key material can change during a call, after the first key-material check has passed. A
+/// fault that passes that check on a changed key stands for this. With a flipped bit of SK.prf
+/// both computations agree on a signature that verifies (see
+/// `a_changed_key_material_withholds_every_signature`), so only the second check withholds it.
+#[test]
+fn the_second_key_material_check_withholds_a_change_the_first_missed() {
+    let mut key = regular_key();
+    key.sk_prf[3] ^= 0x10;
+    // Occurrence 0 is the check before the two computations.
+    let (result, fired) = fault::inject(Site::KeyMaterialCheck, 0, BIT, || key.sign(MESSAGE));
+    assert!(fired);
+    assert_eq!(result.err(), Some(SignError::KeyMaterialChanged));
+}
+
 /// Both computations read the top tree from key generation, and the key-material digest does
 /// not cover it. A changed top-tree node changes only the top sibling path, so no one-time key
 /// signs a second value, and the verifier rebuilds another root from that path. Only the
