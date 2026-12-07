@@ -505,10 +505,10 @@ fn the_reader_maps_both_kat_json_layouts_to_one_secret() {
         "\"secret\": \"c5d8ff92b1546b0e2dc0e7fa99bc53761528cfe2",
     );
     assert_ne!(after, BEFORE_49);
-    let (_, before) = read(BEFORE_49.as_bytes()).unwrap();
-    let (_, after) = read(after.as_bytes()).unwrap();
+    let (before_version, before) = read(BEFORE_49.as_bytes()).unwrap();
+    let (after_version, after) = read(after.as_bytes()).unwrap();
     let (current_version, current) = read(&files()["kat.json"]).unwrap();
-    assert_eq!(current_version, 0);
+    assert_eq!((before_version, after_version, current_version), (0, 0, 1));
     let current = current
         .into_iter()
         .find(|case| case.name == "fixture-key-message-130")
