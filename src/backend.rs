@@ -22,10 +22,11 @@ impl KeyedBlake2b {
         assert!(matches!(key.len(), 20 | 40));
         assert!(!prefix.is_empty());
         let mut core = Blake2bVarCore::new_with_params(&[], &[], key.len(), 64);
-        let mut block = Zeroizing::new([0u8; 128]);
-        block[..key.len()].copy_from_slice(key);
-        core.update_blocks(core::slice::from_ref((&*block).into()));
-        drop(block);
+        {
+            let mut block = Zeroizing::new([0u8; 128]);
+            block[..key.len()].copy_from_slice(key);
+            core.update_blocks(core::slice::from_ref((&*block).into()));
+        }
         let mut mac = Self {
             core,
             buffer: Buffer::<Blake2bVarCore>::default(),
@@ -39,12 +40,10 @@ impl KeyedBlake2b {
             .digest_blocks(input, |blocks| self.core.update_blocks(blocks));
     }
 
-    /// The tag. A caller that derives a secret from it wipes it.
-    pub(crate) fn finalize(mut self) -> [u8; 64] {
-        let mut tag = [0; 64];
+    /// Writes the final tag into the caller’s buffer. A caller that derives a secret wipes it.
+    pub(crate) fn finalize_into(&mut self, tag: &mut [u8; 64]) {
         self.core
-            .finalize_variable_core(&mut self.buffer, (&mut tag).into());
-        tag
+            .finalize_variable_core(&mut self.buffer, tag.into());
     }
 
     /// Replaces the keyed chaining state with an unkeyed one. `Blake2bVarCore` has no wipe of its
@@ -74,9 +73,11 @@ mod tests {
     fn a_wiped_state_forgets_the_key() {
         for (len, message) in [(20, &[0x42; 20][..]), (40, &[0x42; 127][..])] {
             let mut mac = KeyedBlake2b::new(&[0xa7; 40][..len], message);
-            let keyed = mac.clone().finalize();
+            let mut keyed = [0; 64];
+            mac.clone().finalize_into(&mut keyed);
             mac.wipe();
-            let wiped = mac.finalize();
+            let mut wiped = [0; 64];
+            mac.finalize_into(&mut wiped);
             assert_ne!(wiped, keyed);
             assert_eq!(wiped[..], Blake2b512::digest(message)[..]);
         }

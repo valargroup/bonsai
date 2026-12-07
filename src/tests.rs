@@ -1015,10 +1015,9 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
                 let mut reference = Blake2bMac512::new_from_slice(key).unwrap();
                 reference.update(&message);
                 reference.update(&counter.to_be_bytes());
-                assert_eq!(
-                    attempt.finalize()[..],
-                    reference.finalize().into_bytes()[..]
-                );
+                let mut tag = [0; 64];
+                attempt.finalize_into(&mut tag);
+                assert_eq!(tag[..], reference.finalize().into_bytes()[..]);
             }
         }
     }
@@ -1031,8 +1030,10 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     let mut key = [0; 40];
     key[..20].fill(0xa7);
     let message = b"Bonsai";
-    let short = KeyedBlake2b::new(&key[..20], message).finalize();
-    let long = KeyedBlake2b::new(&key, message).finalize();
+    let mut short = [0; 64];
+    KeyedBlake2b::new(&key[..20], message).finalize_into(&mut short);
+    let mut long = [0; 64];
+    KeyedBlake2b::new(&key, message).finalize_into(&mut long);
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);

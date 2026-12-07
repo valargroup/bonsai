@@ -21,6 +21,21 @@ const MESSAGE: &[u8] = b"Bonsai checked signing";
 /// The bit selector of every fault (see `fault::Flip`).
 const BIT: u8 = 5;
 
+#[test]
+fn signature_fields_must_fit_in_the_remaining_space() {
+    let mut candidate = [0; 4];
+    let mut remaining = candidate.as_mut_slice();
+    append(&mut remaining, &[1, 2]).unwrap();
+    assert_eq!(
+        append(&mut remaining, &[3, 4, 5]),
+        Err(SignError::SignatureLength)
+    );
+    assert_eq!(remaining, &[0, 0]);
+    append(&mut remaining, &[3, 4]).unwrap();
+    assert!(remaining.is_empty());
+    assert_eq!(candidate, [1, 2, 3, 4]);
+}
+
 fn regular_key() -> SigningKey {
     SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap()
 }

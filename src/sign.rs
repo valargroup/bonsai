@@ -47,7 +47,8 @@ pub(crate) fn derive_secrets(
         let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
         mac.update(&[mode as u8, role]);
         mac.update(&parameters);
-        let tag = Zeroizing::new(mac.finalize());
+        let mut tag = Zeroizing::new([0; 64]);
+        mac.finalize_into(&mut tag);
         let mut secret = Zeroizing::new([0; N]);
         secret.copy_from_slice(&tap!(Secret, *tag)[..N]);
         secret
@@ -68,6 +69,8 @@ pub enum SignError {
     /// No one-time counter in the 32-bit range qualifies in this hypertree layer (0 is the
     /// bottom layer).
     CounterExhausted { layer: usize },
+    /// The signer produced a candidate with the wrong byte length.
+    SignatureLength,
     /// Two computations that must agree gave different bytes.
     Mismatch,
     /// The signature does not verify under the key's own public key.
@@ -87,6 +90,7 @@ impl fmt::Display for SignError {
             Self::CounterExhausted { layer } => {
                 write!(f, "one-time counter exhausted in layer {layer}")
             }
+            Self::SignatureLength => f.write_str("signature candidate has the wrong length"),
             Self::Mismatch => f.write_str("two computations gave different bytes"),
             Self::DoesNotVerify => f.write_str("signature does not verify under its public key"),
             Self::NotCanonical => f.write_str("signature skipped a qualifying counter"),
@@ -98,6 +102,15 @@ impl fmt::Display for SignError {
 }
 
 impl core::error::Error for SignError {}
+
+/// Writes the next signature field and advances the remaining slice.
+fn append(out: &mut &mut [u8], field: &[u8]) -> Result<(), SignError> {
+    let dest = out
+        .split_off_mut(..field.len())
+        .ok_or(SignError::SignatureLength)?;
+    dest.copy_from_slice(field);
+    Ok(())
+}
 
 /// Checks the agreed candidate with the public key before the signer releases its bytes.
 pub(crate) fn check_signature_for_release(
@@ -321,7 +334,8 @@ impl SigningKey {
     /// # Errors
     ///
     /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`],
-    /// [`SignError::DoesNotVerify`] or [`SignError::NotCanonical`] when a check fails,
+    /// [`SignError::SignatureLength`], [`SignError::DoesNotVerify`] or
+    /// [`SignError::NotCanonical`] when a check fails,
     /// [`SignError::RandomizerExhausted`] or
     /// [`SignError::CounterExhausted`] when a counter search exhausts its range, which no key
     /// reaches in practice, and [`SignError::OutsideLiveSubtrees`] as above. No signature byte
@@ -461,10 +475,11 @@ impl SigningKey {
         let (randomizer, digest, tries) = self.randomizer(message)?;
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
-        let mut out = Zeroizing::new(Vec::with_capacity(SIGNATURE_BYTES));
-        out.extend(tap!(RandomizerOut, randomizer));
+        let mut candidate = Zeroizing::new(vec![0; SIGNATURE_BYTES]);
+        let mut out = candidate.as_mut_slice();
+        append(&mut out, &tap!(RandomizerOut, randomizer))?;
 
-        let mut signed = self.fors_sign(&digest, &mut out);
+        let mut signed = self.fors_sign(&digest, &mut out)?;
         trace.fors_ns = stopwatch.lap();
         let mut index = digest.index;
         for layer in 0..HEIGHTS.len() {
@@ -489,13 +504,16 @@ impl SigningKey {
                 &rebuilt
             };
             for node in sibling_path(levels, key.leaf)? {
-                out.extend(tap!(PathOut(layer), *node));
+                append(&mut out, tap!(PathOut(layer), *node).as_slice())?;
             }
             signed = *root(levels);
             index = key.tree;
             trace.paths_ns += stopwatch.lap();
         }
-        Ok(out)
+        if !out.is_empty() {
+            return Err(SignError::SignatureLength);
+        }
+        Ok(candidate)
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
@@ -511,7 +529,8 @@ impl SigningKey {
         for counter in counters(exhausted) {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
-            let tag = attempt.finalize();
+            let mut tag = [0; 64];
+            attempt.finalize_into(&mut tag);
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
@@ -525,7 +544,7 @@ impl SigningKey {
     }
 
     /// Appends eighteen FORS proofs and returns the FORS public key.
-    fn fors_sign(&self, digest: &MessageDigest, out: &mut Vec<u8>) -> Node {
+    fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Result<Node, SignError> {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
         for (tree, root_slot) in roots.iter_mut().enumerate() {
@@ -533,11 +552,14 @@ impl SigningKey {
             let chosen = digest.fors_leaves[tree];
             let (tree_root, path) = self.fors_tree(key, first, chosen);
             // Copied from the wiped value without a stack copy, as are the chain values below.
-            out.extend_from_slice(&tap!(ForsSecretOut, *self.fors_secret(key, first, chosen)));
-            out.extend(tap!(ForsPathOut, path).iter().flatten());
+            append(
+                out,
+                &tap!(ForsSecretOut, *self.fors_secret(key, first, chosen)),
+            )?;
+            append(out, tap!(ForsPathOut, path).as_flattened())?;
             *root_slot = tree_root;
         }
-        fors::compress_roots(&self.hashes, key, &roots)
+        Ok(fors::compress_roots(&self.hashes, key, &roots))
     }
 
     /// The secret value of leaf `leaf` of the FORS tree whose first leaf is `first`, wiped when
@@ -620,7 +642,7 @@ impl SigningKey {
         key: Position,
         message: &Node,
         sum_ok: impl Fn(bool, u32) -> bool,
-        out: &mut Vec<u8>,
+        out: &mut &mut [u8],
         stopwatch: &mut Stopwatch,
     ) -> Result<(u64, u32), SignError> {
         let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
@@ -634,11 +656,11 @@ impl SigningKey {
             })
             .ok_or(exhausted)?;
         let search_ns = stopwatch.lap();
-        out.extend(tap!(CounterOut(key.layer), counter));
+        append(out, &tap!(CounterOut(key.layer), counter))?;
         let digits = wots::digits_from_words(&tap!(Digits(key.layer), words));
         for (chain, digit) in digits.into_iter().enumerate() {
             let value = self.secret_chain(key, chain, digit);
-            out.extend_from_slice(&tap!(ChainOut(key.layer), *value));
+            append(out, &tap!(ChainOut(key.layer), *value))?;
         }
         Ok((search_ns, u32::from_be_bytes(counter).saturating_add(1)))
     }
@@ -664,11 +686,10 @@ impl SigningKey {
             let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
             mac.update(PRUNED_NODE_LABEL);
             mac.update(&key.tree_node(h as u32, 1));
+            let mut tag = [0; 64];
+            mac.finalize_into(&mut tag);
             let pair = levels.last_mut().unwrap();
-            pair.push(tap!(
-                Derived(key.layer),
-                mac.finalize()[..N].try_into().unwrap()
-            ));
+            pair.push(tap!(Derived(key.layer), tag[..N].try_into().unwrap()));
             let parent = self
                 .hashes
                 .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
