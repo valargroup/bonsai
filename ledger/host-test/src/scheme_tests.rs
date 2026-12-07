@@ -566,27 +566,13 @@ fn device_testing_2_the_randomizer_search_matches_the_reference_for_every_length
 
 /// device-testing-2, the device's entry point: `Key::start`, which the `0x25` handler calls,
 /// takes every message length that a Zcash spend signs, up to 55 bytes.
-///
-/// Expected to fail on main: `Key::start` takes `&[u8; MESSAGE_BYTES]` with `MESSAGE_BYTES =
-/// 36`, so no other length reaches the search. bonsai#28 changes the type to a slice.
 #[test]
 fn device_testing_2_the_device_starts_a_signature_of_every_spend_length() {
     let key = fixture_key();
-    let refused: Vec<usize> = (0..=LONGEST_SPEND)
-        .filter(|&length| {
-            let message = vec![0x3c; length];
-            // The handler can only pass a message of the type `Key::start` takes.
-            match <&[u8; MESSAGE_BYTES]>::try_from(message.as_slice()) {
-                Ok(message) => key.start(message).is_none(),
-                Err(_) => true,
-            }
-        })
-        .collect();
-    assert!(
-        refused.is_empty(),
-        "device-testing-2: Key::start cannot sign messages of {refused:?} bytes \
-         (MESSAGE_BYTES = {MESSAGE_BYTES})"
-    );
+    let message = [0x3c; LONGEST_SPEND];
+    for length in 0..=message.len() {
+        assert!(key.start(&message[..length]).is_some(), "{length} bytes");
+    }
 }
 
 // device-testing-18: the reference signer's parameter module, included the way

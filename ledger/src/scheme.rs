@@ -14,7 +14,7 @@ pub mod bench;
 mod cache_tag;
 mod fast;
 mod lower_cache;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "bench")))]
 mod tests;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;

@@ -3,7 +3,7 @@ use crate::{
     fixture,
     scheme::{wipe, Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
-#[cfg(test)]
+#[cfg(all(test, not(feature = "bench")))]
 mod tests;
 
 pub const CHUNK_BYTES: usize = 255;

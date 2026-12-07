@@ -45,6 +45,8 @@ fn main() {
         "fixture.rs",
         "scheme/cache_tag.rs",
         "scheme/lower_cache.rs",
+        "scheme/tests.rs",
+        "sign/tests.rs",
     ] {
         write(name, &read(name));
     }
