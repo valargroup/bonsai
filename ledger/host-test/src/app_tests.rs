@@ -227,6 +227,126 @@ fn device_testing_11_no_piece_leaves_before_the_last_search() {
     assert!(failures.is_empty(), "device-testing-11: {failures:#?}");
 }
 
+/// Negative control: a one-shot failure of the top-layer counter search returns an error after
+/// the earlier signature pieces have left. The failed search does not end the stream. A second
+/// `0x21 Next` retries the same piece and resumes the exact reference signature.
+#[test]
+fn negative_control_a_counter_search_error_then_next_resumes_the_candidate() {
+    use crate::hooks;
+    use zpq_blake2_160::SIGNATURE_BYTES;
+
+    hooks::reset();
+    let expected = reference(0).sign(&fixture::message(130));
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    host.setup(0).unwrap();
+    hooks::fail_counter_search_after(2);
+    host.start(&130u32.to_be_bytes(), top_path(&expected))
+        .unwrap();
+
+    let mut signature = Vec::new();
+    host.drain(&mut signature, FORS_END).unwrap();
+    for layer in 0..2 {
+        let wots_end = signature.len() + WOTS_BYTES;
+        host.drain(&mut signature, wots_end).unwrap();
+        let entry = host.send(0x29, layer, &[]).unwrap();
+        signature.extend_from_slice(&entry[..LOWER_PATH_BYTES]);
+    }
+    assert_eq!(signature, expected[..MIDDLE_LAYER_END]);
+    assert!(!host.released.is_empty());
+
+    let refused = host.send(0x21, 0, &[]).unwrap_err();
+    assert_eq!(refused.status, NOT_READY);
+    assert_eq!(hooks::searches(), 3);
+    assert_eq!(refused.released, host.released);
+
+    let resumed = host.send(0x21, 0, &[]).unwrap();
+    assert_eq!(resumed.len(), WOTS_CHUNKS[0]);
+    assert_eq!(
+        resumed,
+        expected[MIDDLE_LAYER_END..MIDDLE_LAYER_END + WOTS_CHUNKS[0]]
+    );
+    assert_eq!(hooks::searches(), 4);
+    signature.extend_from_slice(&resumed);
+    host.drain(&mut signature, SIGNATURE_BYTES).unwrap();
+    assert_eq!(signature, expected);
+    assert_eq!(host.send(0x21, 0, &[]).unwrap(), b"");
+    hooks::reset();
+}
+
+/// Negative control: once streaming starts, a rejected top-path command leaves the accepted path
+/// and stream live. The next `0x21 Next` returns the next exact piece of the same signature.
+#[test]
+fn negative_control_a_rejected_streaming_command_leaves_the_candidate_resumable() {
+    let expected = reference(0).sign(&fixture::message(130));
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    host.setup(0).unwrap();
+    host.start(&130u32.to_be_bytes(), top_path(&expected))
+        .unwrap();
+
+    let randomizer = host.send(0x21, 0, &[]).unwrap();
+    assert_eq!(randomizer, expected[..N]);
+    let released = host.released.clone();
+
+    let refused = host.send(0x26, 0, &[0x55]).unwrap_err();
+    assert_eq!(refused.status, BAD_DATA);
+    assert_eq!(refused.released, released);
+
+    let resumed = host.send(0x21, 0, &[]).unwrap();
+    assert_eq!(resumed, expected[N..N + 11 * N]);
+    assert_eq!(&host.released[..N], &expected[..N]);
+    assert_eq!(&host.released[N..], &expected[N..N + 11 * N]);
+}
+
+/// Negative control: command decoding, length, state, path, and cache errors all preserve a
+/// streaming candidate. After each rejected command, `0x21 Next` returns the exact next FORS
+/// piece from the candidate that released the randomizer before the error. A `0x25 Start`
+/// rejected for its length is not in the matrix: device-testing-3 requires it to end the stream.
+#[test]
+fn negative_control_rejected_command_matrix_leaves_the_candidate_resumable() {
+    let expected = reference(0).sign(&fixture::message(130));
+    let cases: &[(&str, u8, u8, &[u8], u16)] = &[
+        ("unsupported instruction", 0xff, 0, &[], BAD_INS),
+        ("wrong Next parameter", 0x21, 1, &[], BAD_P1_P2),
+        ("Next with data", 0x21, 0, &[0x01], BAD_LENGTH),
+        ("malformed Setup", 0x24, 0, &[0x01], BAD_LENGTH),
+        ("repeated top path", 0x26, 0, &[0x55], BAD_DATA),
+        ("bad cached path", 0x2a, 0, &[0x55], BAD_DATA),
+        ("Fill in the wrong state", 0x29, 0, &[], BAD_DATA),
+        ("leaf page in the wrong state", 0x2b, 0, &[], BAD_DATA),
+        ("public key with data", 0x28, 0, &[0x01], BAD_LENGTH),
+        ("upper siblings with data", 0x2c, 0, &[0x01], BAD_LENGTH),
+    ];
+
+    for &(name, ins, p1, data, status) in cases {
+        let mut signer = Signer::new();
+        let mut host = Host::new(&mut signer);
+        host.setup(0).unwrap();
+        host.start(&130u32.to_be_bytes(), top_path(&expected))
+            .unwrap();
+
+        let randomizer = host.send(0x21, 0, &[]).unwrap();
+        assert_eq!(randomizer, expected[..N], "{name}");
+        let released = host.released.clone();
+
+        let refused = host.send(ins, p1, data).unwrap_err();
+        assert_eq!(refused.status, status, "{name}");
+        assert_eq!(refused.released, released, "{name}");
+
+        let resumed = host.send(0x21, 0, &[]).unwrap();
+        assert_eq!(resumed, expected[N..N + 11 * N], "{name}");
+        assert_eq!(&host.released[..N], &expected[..N], "{name}");
+        assert_eq!(&host.released[N..], &expected[N..N + 11 * N], "{name}");
+    }
+}
+
+const BOTTOM_WOTS_END: usize = FORS_END + WOTS_BYTES;
+const BOTTOM_LAYER_END: usize = BOTTOM_WOTS_END + LOWER_PATH_BYTES;
+const MIDDLE_WOTS_END: usize = BOTTOM_LAYER_END + WOTS_BYTES;
+const MIDDLE_LAYER_END: usize = MIDDLE_WOTS_END + LOWER_PATH_BYTES;
+const WOTS_CHUNKS: [usize; 5] = [255, 255, 255, 255, 44];
+
 /// The states of the command table, in the order the protocol reaches them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
