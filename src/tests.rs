@@ -23,14 +23,29 @@ use std::{
     vec::Vec,
 };
 
-type Seeds = [[u8; N]; 3];
+#[derive(Clone, Copy)]
+struct KeyInputs {
+    secret: [u8; 2 * N],
+    pk_seed: [u8; N],
+}
 
-/// The public seeds of the Ledger research firmware (`ledger/src/fixture.rs`).
-fn fixture_seeds(key_number: u32) -> Seeds {
-    let counter = key_number.to_le_bytes();
-    [5, 6, 7].map(|role: u8| {
-        core::array::from_fn(|i| (role ^ 0xc0) ^ counter[i % 4] ^ (i as u8).wrapping_mul(29))
-    })
+const ZERO_INPUTS: KeyInputs = KeyInputs {
+    secret: [0; 2 * N],
+    pk_seed: [0; N],
+};
+
+/// The Ledger fixtures restart the byte counter for each 20-byte block.
+fn ledger_inputs(number: u32, roles: [u8; 3]) -> KeyInputs {
+    let counter = number.to_le_bytes();
+    let byte = |role: u8, i: usize| role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29);
+    KeyInputs {
+        secret: core::array::from_fn(|i| byte(roles[i / N], i % N)),
+        pk_seed: core::array::from_fn(|i| byte(roles[2], i)),
+    }
+}
+
+fn fixture_inputs(key_number: u32) -> KeyInputs {
+    ledger_inputs(key_number, [5, 6, 7].map(|role| role ^ 0xc0))
 }
 
 /// The numbered message the firmware signs.
@@ -40,12 +55,15 @@ fn fixture_message(number: u32) -> Vec<u8> {
     message
 }
 
-fn counting_seeds() -> Seeds {
-    [0, 1, 2].map(|seed| core::array::from_fn(|i| (seed * N + i) as u8))
+fn counting_inputs() -> KeyInputs {
+    KeyInputs {
+        secret: core::array::from_fn(|i| i as u8),
+        pk_seed: core::array::from_fn(|i| (2 * N + i) as u8),
+    }
 }
 
-fn key(seeds: Seeds) -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, seeds[0], seeds[1], seeds[2]).unwrap()
+fn key(inputs: KeyInputs) -> SigningKey {
+    SigningKey::from_seed(KeyMode::Regular, inputs.secret, inputs.pk_seed).unwrap()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -60,7 +78,7 @@ struct Case {
     message: Vec<u8>,
     signature: Vec<u8>,
     /// Present when the signature is the reference signer's honest output.
-    seeds: Option<Seeds>,
+    inputs: Option<KeyInputs>,
 }
 
 /// The values a verifier computes on the way to the root, for debugging an implementation.
@@ -127,8 +145,8 @@ const DIGIT_SUM_CASES: [&str; HEIGHTS.len()] = [
 
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
-    let mut honest = |name, comment, seeds: Seeds, message: Vec<u8>| {
-        let key = key(seeds);
+    let mut honest = |name, comment, inputs: KeyInputs, message: Vec<u8>| {
+        let key = key(inputs);
         let signature = key.sign(&message).unwrap().to_vec();
         cases.push(Case {
             name,
@@ -137,36 +155,36 @@ fn cases() -> Vec<Case> {
             public_key: key.public_key().to_vec(),
             message,
             signature,
-            seeds: Some(seeds),
+            inputs: Some(inputs),
         });
     };
     honest(
         "fixture-key-message-130",
         "The first message of the Ledger research firmware, also stored as 130.sig.",
-        fixture_seeds(0),
+        fixture_inputs(0),
         fixture_message(130),
     );
     honest(
         "empty-message",
         "A message of no bytes.",
-        counting_seeds(),
+        counting_inputs(),
         Vec::new(),
     );
     honest(
         "32-byte-message",
         "A message the size of a transaction digest.",
-        counting_seeds(),
+        counting_inputs(),
         (0..32).collect(),
     );
     honest(
         "long-message",
         "A 300-byte message under all-zero seeds.",
-        [[0; N]; 3],
+        ZERO_INPUTS,
         (0..300).map(|i| (i * 7 % 256) as u8).collect(),
     );
 
-    let seeds = counting_seeds();
-    let signer = key(seeds);
+    let inputs = counting_inputs();
+    let signer = key(inputs);
     let public_key = signer.public_key().to_vec();
     let message: Vec<u8> = (0..32).collect();
     let signature = signer.sign(&message).unwrap().to_vec();
@@ -178,7 +196,7 @@ fn cases() -> Vec<Case> {
             public_key: public_key.to_vec(),
             message: message.to_vec(),
             signature: signature.to_vec(),
-            seeds: None,
+            inputs: None,
         });
     };
 
@@ -314,7 +332,7 @@ fn cases() -> Vec<Case> {
     invalid(
         "another-key",
         "A valid signature checked against the public key of the all-zero seeds.",
-        &key([[0; N]; 3]).public_key(),
+        &key(ZERO_INPUTS).public_key(),
         &message,
         &signature,
     );
@@ -335,7 +353,7 @@ fn cases() -> Vec<Case> {
         public_key,
         message,
         signature: second_counter.to_vec(),
-        seeds: None,
+        inputs: None,
     });
     cases
 }
@@ -394,8 +412,8 @@ fn mode_of(case: &Case) -> KeyMode {
 /// The counter that produced an honest signature's randomizer, found by trying counters upward
 /// from zero with the key's SK.prf.
 fn randomizer_counter(case: &Case) -> u32 {
-    let [first, second, _] = case.seeds.expect("an honest case");
-    let (_, sk_prf) = derive_secrets(&first, &second, mode_of(case));
+    let secret = case.inputs.expect("an honest case").secret;
+    let (_, sk_prf) = derive_secrets(&secret, mode_of(case));
     (0..1 << 20)
         .find(|&counter| {
             randomizer_for(&sk_prf, &case.public_key, &case.message, counter) == case.signature[..N]
@@ -406,8 +424,8 @@ fn randomizer_counter(case: &Case) -> u32 {
 /// A custody key's signature at a position with bit 31 set. Setup runs once with the default
 /// number of workers and once on one thread, and both keys must sign identically.
 fn custody_case() -> Case {
-    let seeds = counting_seeds();
-    let custody = SigningKey::from_seeds(KeyMode::Custody, seeds[0], seeds[1], seeds[2]).unwrap();
+    let inputs = counting_inputs();
+    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed).unwrap();
     assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let (message, signature) = (0u32..)
@@ -419,7 +437,7 @@ fn custody_case() -> Case {
         })
         .unwrap();
     assert!(verify(&public_key, &message, &signature));
-    let serial = SigningKey::build(KeyMode::Custody, &seeds[0], &seeds[1], seeds[2], 1);
+    let serial = SigningKey::build(KeyMode::Custody, &inputs.secret, inputs.pk_seed, 1);
     assert_eq!(serial.public_key(), public_key);
     assert_eq!(serial.sign(&message), Ok(signature));
     Case {
@@ -429,7 +447,7 @@ fn custody_case() -> Case {
         public_key: public_key.to_vec(),
         message,
         signature: signature.to_vec(),
-        seeds: Some(seeds),
+        inputs: Some(inputs),
     }
 }
 
@@ -455,7 +473,7 @@ fn json(cases: &[Case]) -> String {
             ("message", format!("\"{}\"", hex(&case.message))),
             ("signature", format!("\"{}\"", hex(&case.signature))),
         ];
-        if let Some([sk_seed, sk_prf, pk_seed]) = case.seeds {
+        if let Some(KeyInputs { secret, pk_seed }) = case.inputs {
             let public_key = case.public_key.as_slice().try_into().unwrap();
             let trace = trace(public_key, &case.message, &case.signature);
             let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
@@ -471,10 +489,9 @@ fn json(cases: &[Case]) -> String {
                     format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
                 ));
             }
-            let (derived_sk_seed, derived_sk_prf) = derive_secrets(&sk_seed, &sk_prf, mode);
+            let (derived_sk_seed, derived_sk_prf) = derive_secrets(&secret, mode);
             fields.extend([
-                ("sk_seed", format!("\"{}\"", hex(&sk_seed))),
-                ("sk_prf", format!("\"{}\"", hex(&sk_prf))),
+                ("secret", format!("\"{}\"", hex(&secret))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
                 (
                     "derived_sk_seed",
@@ -507,7 +524,7 @@ fn json(cases: &[Case]) -> String {
 
 /// Every generated file under `vectors/`, by name.
 fn vector_files() -> Vec<(String, Vec<u8>)> {
-    let signer = key(fixture_seeds(0));
+    let signer = key(fixture_inputs(0));
     let mut files = vec![("pk.bin".to_string(), signer.public_key().to_vec())];
     let mut sums = String::new();
     for number in 130..140 {
@@ -521,11 +538,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     // The Ledger phase benchmark uses different public fixtures from the streaming app.
     let mut bench = String::new();
     for iteration in 0u32..10 {
-        let counter = iteration.to_le_bytes();
-        let seeds = [9, 10, 11].map(|role: u8| {
-            core::array::from_fn(|i| role ^ counter[i % 4] ^ (i as u8).wrapping_mul(29))
-        });
-        let signer = key(seeds);
+        let signer = key(ledger_inputs(iteration, [9, 10, 11]));
         let mut message = b"keystone pq signature benchmark "[..28].to_vec();
         message.extend(iteration.to_be_bytes());
         let fingerprint = Sha256::digest(signer.sign(&message).unwrap());
@@ -654,7 +667,7 @@ fn each_rule_case_breaks_only_its_rule() {
 fn honest_signers_use_the_smallest_counter_in_every_layer() {
     let mut honest: Vec<Case> = cases()
         .into_iter()
-        .filter(|case| case.seeds.is_some())
+        .filter(|case| case.inputs.is_some())
         .collect();
     honest.push(custody_case());
     assert!(honest.len() >= 5);
@@ -687,7 +700,7 @@ fn is_canonical_accepts_only_valid_signatures_with_the_smallest_counters() {
             case.name
         );
     }
-    let signer = key(counting_seeds());
+    let signer = key(counting_inputs());
     let public_key = signer.public_key();
     let message = b"second counter";
     assert!(is_canonical(
@@ -719,7 +732,7 @@ fn is_canonical_accepts_only_valid_signatures_with_the_smallest_counters() {
 
 #[test]
 fn signs_and_verifies_messages_of_many_lengths() {
-    let signer = key(counting_seeds());
+    let signer = key(counting_inputs());
     assert_eq!(signer.mode(), KeyMode::Regular);
     let public_key = signer.public_key();
     // Exercise BLAKE2b-512 final block boundaries in both message-dependent inputs.
@@ -759,14 +772,14 @@ fn tracing_changes_nothing_and_counts_every_hash() {
         ticks += 1;
         ticks
     };
-    let seeds = counting_seeds();
+    let inputs = counting_inputs();
     crate::trace::reset();
     let (traced, keygen) =
-        SigningKey::from_seeds_traced(KeyMode::Regular, seeds[0], seeds[1], seeds[2], &mut clock)
+        SigningKey::from_seed_traced(KeyMode::Regular, inputs.secret, inputs.pk_seed, &mut clock)
             .unwrap();
     let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
     assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
-    assert_eq!(traced.public_key(), key(seeds).public_key());
+    assert_eq!(traced.public_key(), key(inputs).public_key());
     assert_eq!(
         (
             keygen.secrets_ns,
@@ -834,13 +847,12 @@ fn key_derivation_binds_the_published_parameter_block() {
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
         "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf"
     );
-    let (first, second) = ([9; N], [10; N]);
+    let key = counting_inputs().secret;
     let mut secrets = Vec::new();
     for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let derived = derive_secrets(&first, &second, mode);
+        let derived = derive_secrets(&key, mode);
         for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
-            let key = [first, second].concat();
             let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
@@ -868,42 +880,35 @@ fn key_derivation_binds_the_published_parameter_block() {
 
 /// In a regular key every one-time secret comes from SK.seed, but the derived siblings, and so
 /// the roots that the upper one-time keys sign, come from SK.prf. If each secret came from only
-/// one input, reusing a first input with another second input would make the same one-time keys
-/// sign different roots. Both inputs enter both secrets, so changing either one changes them all.
+/// one half of the secret, changing the second half alone would make the same one-time keys
+/// sign different roots. Both derived seeds depend on the entire secret.
 #[test]
-fn changing_either_secret_input_changes_every_one_time_key() {
-    let [first, second, public] = counting_seeds();
-    let other = [0x55; N];
-    let regular =
-        |first, second| SigningKey::from_seeds(KeyMode::Regular, first, second, public).unwrap();
-    let base = regular(first, second);
+fn changing_either_secret_half_changes_every_one_time_key() {
+    let inputs = counting_inputs();
+    let base = key(inputs);
+    let (sk_seed, sk_prf) = derive_secrets(&inputs.secret, KeyMode::Regular);
     let base_leaves: BTreeSet<_> = base.top_levels()[0].iter().collect();
     assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);
 
-    // Same first input and public seed, another second input.
-    let (sk_seed, _) = derive_secrets(&first, &second, KeyMode::Regular);
-    let (other_sk_seed, _) = derive_secrets(&first, &other, KeyMode::Regular);
-    assert_ne!(*sk_seed, *other_sk_seed);
-    let new_second = regular(first, other);
-    assert!(new_second.top_levels()[0]
-        .iter()
-        .all(|leaf| !base_leaves.contains(leaf)));
+    for offset in [0, N] {
+        let mut changed = inputs;
+        changed.secret[offset..offset + N].fill(0x55);
+        let (new_seed, new_prf) = derive_secrets(&changed.secret, KeyMode::Regular);
+        assert_ne!(sk_seed, new_seed);
+        assert_ne!(sk_prf, new_prf);
 
-    // Same second input and public seed, another first input.
-    let (_, sk_prf) = derive_secrets(&first, &second, KeyMode::Regular);
-    let (_, other_sk_prf) = derive_secrets(&other, &second, KeyMode::Regular);
-    assert_ne!(*sk_prf, *other_sk_prf);
-    let new_first = regular(other, second);
-    for height in LIVE_HEIGHTS[HEIGHTS.len() - 1]..HEIGHTS[HEIGHTS.len() - 1] {
-        assert_ne!(
-            new_first.top_levels()[height][1],
-            base.top_levels()[height][1],
-            "derived sibling at height {height}"
-        );
+        let other = key(changed);
+        assert!(other.top_levels()[0]
+            .iter()
+            .all(|leaf| !base_leaves.contains(leaf)));
+        for height in LIVE_HEIGHTS[HEIGHTS.len() - 1]..HEIGHTS[HEIGHTS.len() - 1] {
+            assert_ne!(
+                other.top_levels()[height][1],
+                base.top_levels()[height][1],
+                "derived sibling at height {height}"
+            );
+        }
     }
-    assert!(new_first.top_levels()[0]
-        .iter()
-        .all(|leaf| !base_leaves.contains(leaf)));
 }
 
 /// Every honest signature takes the first randomizer counter whose position the key can sign:
@@ -912,12 +917,12 @@ fn changing_either_secret_input_changes_every_one_time_key() {
 fn honest_signers_take_the_first_qualifying_randomizer() {
     let mut honest: Vec<Case> = cases()
         .into_iter()
-        .filter(|case| case.seeds.is_some())
+        .filter(|case| case.inputs.is_some())
         .collect();
     honest.push(custody_case());
     for case in honest {
-        let [first, second, _] = case.seeds.unwrap();
-        let (_, sk_prf) = derive_secrets(&first, &second, mode_of(&case));
+        let secret = case.inputs.unwrap().secret;
+        let (_, sk_prf) = derive_secrets(&secret, mode_of(&case));
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {
@@ -1030,7 +1035,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     let long = KeyedBlake2b::new(&key, message).finalize();
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
-    let (seed, _) = derive_secrets(&[0xa7; N], &[0; N], KeyMode::Regular);
+    let (seed, _) = derive_secrets(&key, KeyMode::Regular);
     assert_eq!(hex(&seed[..]), "4ea9596e1d573a00e7004ef2706460adcf70447c");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(

@@ -9,8 +9,9 @@ use std::cell::Cell;
 use std::hint::black_box;
 use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
-/// The inputs and derived seeds of the regular `vectors/kat.json` case whose secret inputs count
-/// up from zero.
+/// The secret, its two halves and the derived seeds of the regular `vectors/kat.json` case whose
+/// secret counts up from zero.
+const SECRET: [u8; 40] = counting(0x00);
 const K1: [u8; 20] = counting(0x00);
 const K2: [u8; 20] = counting(0x14);
 const PK_SEED: [u8; 20] = counting(0x28);
@@ -20,10 +21,10 @@ const SK_PRF: [u8; 20] =
     *b"\x25\x65\x6a\xb1\xa8\xcb\x73\x1e\x6f\x89\x3e\x59\xff\xea\xba\x9c\xa7\xb4\x8a\x97";
 const SECRETS: [[u8; 20]; 4] = [K1, K2, SK_SEED, SK_PRF];
 
-const fn counting(start: u8) -> [u8; 20] {
-    let mut bytes = [0; 20];
+const fn counting<const L: usize>(start: u8) -> [u8; L] {
+    let mut bytes = [0; L];
     let mut i = 0;
-    while i < 20 {
+    while i < L {
         bytes[i] = start + i as u8;
         i += 1;
     }
@@ -114,12 +115,12 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+        let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap();
         key.sign(b"use the key once").unwrap();
         drop(key);
     });
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
-    // A key keeps each seed in a heap box of its own. `from_seeds` builds the key twice and drops
+    // A key keeps each seed in a heap box of its own. `from_seed` builds the key twice and drops
     // the second build, and the test drops the first. Without the boxes the seeds would sit where
     // this test cannot see them, and it would pass for nothing.
     assert_eq!(
@@ -137,7 +138,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 #[cfg(feature = "trace")]
 #[test]
 fn unwinding_wipes_partial_and_completed_signatures() {
-    let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+    let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap();
     let message = b"interrupt signing";
     let mut reads = 0;
     key.sign_traced(message, &mut || {

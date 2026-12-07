@@ -3,7 +3,7 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop, and wipes every other secret value it computes when that value goes out of scope, but is
-//! not hardened against side channels. [`SigningKey::from_seeds`] and [`SigningKey::sign`]
+//! not hardened against side channels. [`SigningKey::from_seed`] and [`SigningKey::sign`]
 //! withhold their output unless two computations agree, which guards against a single computation
 //! fault. No public function returns a key or a signature from one unchecked computation.
 use crate::backend::KeyedBlake2b;
@@ -25,7 +25,7 @@ type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
-/// Selects the top tree built from the input seeds. Both modes share a verifier.
+/// Selects the top tree built during key generation. Both modes share a verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum KeyMode {
@@ -33,21 +33,15 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The BLAKE2b key is the
-/// first input followed by the second, so changing either input changes both secrets. The BLAKE2b
-/// message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of the parameter
-/// block, so a change to any parameter or label also gives unrelated secrets.
+/// Derives SK.seed (role 0) and SK.prf (role 1) from the entire 40-byte secret. Mode, role and
+/// the parameter hash separate their outputs.
 ///
-/// The concatenated key, the keyed BLAKE2b states and tags, and both returned secrets are wiped
-/// when they go out of scope.
+/// The keyed BLAKE2b states and tags and both returned secrets are wiped when they go out of
+/// scope.
 pub(crate) fn derive_secrets(
-    first: &Node,
-    second: &Node,
+    key: &[u8; 2 * N],
     mode: KeyMode,
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
-    let mut key = Zeroizing::new([0; 2 * N]);
-    key[..N].copy_from_slice(first);
-    key[N..].copy_from_slice(second);
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
@@ -61,7 +55,7 @@ pub(crate) fn derive_secrets(
     (derive(0), derive(1))
 }
 
-/// Why [`SigningKey::sign`] released no signature, or why [`SigningKey::from_seeds`] returned no
+/// Why [`SigningKey::sign`] released no signature, or why [`SigningKey::from_seed`] returned no
 /// key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -136,32 +130,30 @@ pub struct SigningKey {
     key_digest: [u8; 32],
 }
 
-/// Borrow the original arguments so unwinding wipes them in place, even if the
+/// Borrow the original argument so unwinding wipes it in place, even if the
 /// first clock read panics before key generation starts.
-struct SecretInputs<'a> {
-    first: &'a mut Node,
-    second: &'a mut Node,
-}
+struct SecretInput<'a>(&'a mut [u8; 2 * N]);
 
-impl Drop for SecretInputs<'_> {
+impl Drop for SecretInput<'_> {
     fn drop(&mut self) {
-        self.first.zeroize();
-        self.second.zeroize();
+        self.0.zeroize();
     }
 }
 
 impl SigningKey {
-    /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
-    /// and the selected mode, and builds the key twice. Returns the key only if both builds agree
-    /// on the public key, the digest of the key material and every node of the top tree. Choose
-    /// a fresh uniform public seed `pk_seed` for each key, or derive it with a keyed pseudorandom
-    /// function on a path unique to that key. Use separate paths across modes and scheme
-    /// revisions. Key derivation uses `pk_seed` unchanged, even when the signing secrets change.
+    /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode,
+    /// and builds the key twice. Returns the key only if both builds agree on the public key, the
+    /// digest of the key material and every node of the top tree. Generate the secret uniformly
+    /// at random or derive it with a keyed pseudorandom function. Retain the mode for recovery.
+    /// Choose a fresh uniform public seed `pk_seed` for each key, or derive it with a keyed
+    /// pseudorandom function on a path unique to that key. Use separate paths across modes and
+    /// scheme revisions. Key derivation uses `pk_seed` unchanged, even when the signing secrets
+    /// change.
     ///
     /// One wrong value during key generation gives a public key that the honest key cannot sign
     /// for: after a restart the signer derives the honest key again, and funds sent to the
-    /// faulty public key are lost. Each build derives `SK.seed` and `SK.prf` from the two secret
-    /// inputs, prepares its own hash states and builds its own top tree, so the two share no
+    /// faulty public key are lost. Each build derives `SK.seed` and `SK.prf` from the secret,
+    /// prepares its own hash states and builds its own top tree, so the two share no
     /// intermediate value.
     ///
     /// Each regular build computes 512 leaves. Each custody build computes all 65,536 and
@@ -169,65 +161,53 @@ impl SigningKey {
     /// support. The builds run one after the other, so key generation costs about twice one
     /// build.
     ///
-    /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
-    /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
-    /// `Copy`: the caller wipes the ones it holds. The input copies in this function are
-    /// wiped on success, on error and when a panic unwinds through the function.
+    /// The function wipes its own copy of `secret` and every value it derives from it, except
+    /// the secret seeds the key keeps and wipes on drop. The array is `Copy`: the caller wipes
+    /// the one it holds. The copy in this function is wiped on success, on error and when a
+    /// panic unwinds through the function.
     ///
     /// # Errors
     ///
     /// [`SignError::Mismatch`] if the two builds differ.
-    pub fn from_seeds(
+    pub fn from_seed(
         mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
+        mut secret: [u8; 2 * N],
         pk_seed: Node,
     ) -> Result<Self, SignError> {
-        Self::build_checked(
-            mode,
-            &mut first_secret,
-            &mut second_secret,
-            pk_seed,
-            Stopwatch::off,
-        )
-        .map(|(key, _)| key)
+        Self::build_checked(mode, &mut secret, pk_seed, Stopwatch::off).map(|(key, _)| key)
     }
 
-    /// [`Self::from_seeds`], also timing each phase of the first build and then the second
+    /// [`Self::from_seed`], also timing each phase of the first build and then the second
     /// build and comparison with `clock`, which returns nanoseconds. Gives the same key.
     ///
     /// # Errors
     ///
     /// [`SignError::Mismatch`] if the two builds differ.
     #[cfg(feature = "trace")]
-    pub fn from_seeds_traced(
+    pub fn from_seed_traced(
         mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
+        mut secret: [u8; 2 * N],
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> Result<(Self, KeygenTrace), SignError> {
-        Self::build_checked(mode, &mut first_secret, &mut second_secret, pk_seed, || {
-            Stopwatch::new(clock)
-        })
+        Self::build_checked(mode, &mut secret, pk_seed, || Stopwatch::new(clock))
     }
 
-    /// Start timing only after both inputs are guarded. Return a key only if both builds agree.
+    /// Start timing only after the secret is guarded. Return a key only if both builds agree.
     fn build_checked<'a>(
         mode: KeyMode,
-        first: &mut Node,
-        second: &mut Node,
+        secret: &mut [u8; 2 * N],
         pk_seed: Node,
         start: impl FnOnce() -> Stopwatch<'a>,
     ) -> Result<(Self, KeygenTrace), SignError> {
-        let inputs = SecretInputs { first, second };
+        let inputs = SecretInput(secret);
         let workers = default_workers();
         let stopwatch = &mut start();
-        let (sk_seed, sk_prf) = derive_secrets(inputs.first, inputs.second, mode);
+        let (sk_seed, sk_prf) = derive_secrets(inputs.0, mode);
         let secrets_ns = stopwatch.lap();
         let (first, top) =
             Self::build_derived(mode, &sk_seed, &sk_prf, pk_seed, workers, stopwatch);
-        let second = Self::build(mode, inputs.first, inputs.second, pk_seed, workers);
+        let second = Self::build(mode, inputs.0, pk_seed, workers);
         // No public key leaves before two computations of it agree.
         if first.public_key != second.public_key
             || first.key_digest != second.key_digest
@@ -247,12 +227,11 @@ impl SigningKey {
     /// Builds the key once and checks nothing. Only [`Self::build_checked`] and tests call it.
     pub(crate) fn build(
         mode: KeyMode,
-        first_secret: &Node,
-        second_secret: &Node,
+        secret: &[u8; 2 * N],
         pk_seed: Node,
         workers: usize,
     ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
+        let (sk_seed, sk_prf) = derive_secrets(secret, mode);
         Self::build_derived(
             mode,
             &sk_seed,
@@ -829,7 +808,7 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]).unwrap();
+        let key = SigningKey::from_seed(KeyMode::Regular, [1; 2 * N], [3; N]).unwrap();
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

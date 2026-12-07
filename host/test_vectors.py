@@ -35,10 +35,10 @@ def parameter_block():
                        for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
 
 
-def derive_secret(first, second, mode, role):
-    """SK.seed (role 0) or SK.prf (role 1) from both secret inputs. Regular mode is 0, custody 1."""
+def derive_secret(secret, mode, role):
+    """SK.seed (role 0) or SK.prf (role 1) from the 40-byte secret. Regular mode is 0, custody 1."""
     message = KEY_LABEL + bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
-    return hashlib.blake2b(message, key=first + second, digest_size=64).digest()[:NODE_BYTES]
+    return hashlib.blake2b(message, key=secret, digest_size=64).digest()[:NODE_BYTES]
 
 
 class Vectors(unittest.TestCase):
@@ -102,18 +102,19 @@ class Vectors(unittest.TestCase):
         for case in derived:
             mode = {"regular": 0, "custody": 1}[case["mode"]]
             with self.subTest(case=case["name"]):
-                first, second = (bytes.fromhex(case[k]) for k in ("sk_seed", "sk_prf"))
+                secret = bytes.fromhex(case["secret"])
+                self.assertEqual(len(secret), 40)
                 for role, expected in enumerate(("derived_sk_seed", "derived_sk_prf")):
-                    self.assertEqual(derive_secret(first, second, mode, role).hex(), case[expected])
+                    self.assertEqual(derive_secret(secret, mode, role).hex(), case[expected])
 
     def test_pruned_nodes_follow_the_specification(self):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         for case in cases:
             if case.get("mode") != "regular":
                 continue
-            pk, message, first, second = (bytes.fromhex(case[k])
-                                          for k in ("public_key", "message", "sk_seed", "sk_prf"))
-            prf = derive_secret(first, second, 0, 1)
+            pk = bytes.fromhex(case["public_key"])
+            secret = bytes.fromhex(case["secret"])
+            prf = derive_secret(secret, 0, 1)
             expected = []
             position = case["hypertree_index"]
             self.assertEqual(position & PRUNED_POSITION_BITS, 0)
@@ -139,10 +140,10 @@ class Vectors(unittest.TestCase):
         honest = [case for case in cases if "randomizer_counter" in case]
         self.assertEqual({case["mode"] for case in honest}, {"regular", "custody"})
         for case in honest:
-            pk, message, signature, first, second = (bytes.fromhex(case[k]) for k in (
-                "public_key", "message", "signature", "sk_seed", "sk_prf"))
+            pk, message, signature, secret = (bytes.fromhex(case[k]) for k in (
+                "public_key", "message", "signature", "secret"))
             mode = {"regular": 0, "custody": 1}[case["mode"]]
-            prf = derive_secret(first, second, mode, 1)
+            prf = derive_secret(secret, mode, 1)
             def randomizer(counter):
                 transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
                 return hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]

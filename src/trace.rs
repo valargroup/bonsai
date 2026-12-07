@@ -2,7 +2,7 @@
 //! the `trace` feature.
 //!
 //! [`SigningKey::sign_traced`](crate::SigningKey::sign_traced) and
-//! [`SigningKey::from_seeds_traced`](crate::SigningKey::from_seeds_traced) run the same checks
+//! [`SigningKey::from_seed_traced`](crate::SigningKey::from_seed_traced) run the same checks
 //! and produce the same keys and signatures as the untraced calls, and also report how long each
 //! phase took by a clock the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.
@@ -108,7 +108,7 @@ pub struct TreeTrace {
 /// Where the time of one key setup went. The phases cover the first of its two builds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeygenTrace {
-    /// Deriving the two secret seeds from the inputs.
+    /// Deriving SK.seed and SK.prf from the 40-byte secret.
     pub secrets_ns: u64,
     /// Building the top tree, whose root is the public key.
     pub top: TreeTrace,
