@@ -1,21 +1,10 @@
 //! Authenticated companion cache for the two pruned lower trees.
+use super::cache_tag::cache_tag;
 use super::*;
 
 const MAX_HEIGHT: usize = 8;
 const LIVE_LOWER_HEIGHT: usize = LOWER_LIVE_HEIGHT as usize;
 const MAX_LEAVES: usize = 1 << LIVE_LOWER_HEIGHT;
-
-impl Key {
-    fn cache_tag(&self, secret: &[u8; 32], layer: u8, tree: u32, root: &Node) -> Hmac<Sha256> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(secret).unwrap();
-        mac.update(b"ZPQ-SHA2-160/cache-root/v1");
-        mac.update(&self.public_key());
-        mac.update(&[layer]);
-        mac.update(&tree.to_be_bytes());
-        mac.update(root);
-        mac
-    }
-}
 
 impl Stream {
     fn cache_position(&self, layer: u8) -> Option<(u32, u32, WotsHash)> {
@@ -81,7 +70,7 @@ impl Stream {
         // compute the tree a second time and tag only a root both computations agree on, waits
         // on the choice of fault defence for the signer as a whole. It goes here.
         entry[path_bytes..path_bytes + 32].copy_from_slice(
-            &key.cache_tag(secret, layer, tree, &nodes[0])
+            &cache_tag(secret, &key.public_key(), layer, tree, &nodes[0].0)
                 .finalize()
                 .into_bytes(),
         );
@@ -114,7 +103,7 @@ impl Stream {
                 &Node::try_from(bytes).ok()?,
             );
         }
-        key.cache_tag(secret, layer, tree, &node)
+        cache_tag(secret, &key.public_key(), layer, tree, &node.0)
             .verify_slice(tag)
             .ok()?;
         self.message = node;

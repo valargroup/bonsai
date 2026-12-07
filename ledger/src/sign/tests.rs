@@ -3,7 +3,7 @@
 use super::*;
 use crate::scheme::MAX_MESSAGE_BYTES;
 use std::{fs, path::Path};
-use zpq_sha2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
+use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
 const FORS_END: usize = N + 18 * 11 * N;
 const WOTS_BYTES: usize = 4 + 53 * N;
@@ -77,8 +77,9 @@ fn sign(
 /// with the entries it filled.
 #[test]
 fn signs_the_fixture_and_spend_messages_like_the_reference() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed);
+    let secret = fixture::secret(0);
+    let pk_seed = fixture::public_seed(0);
+    let reference = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
     let mut signer = Signer::new();
     assert_eq!(setup(&mut signer), reference.public_key());
     for (name, bytes) in [("130", 36), ("spend-main", 52), ("spend-regtest", 55)] {
@@ -99,8 +100,9 @@ fn signs_the_fixture_and_spend_messages_like_the_reference() {
 /// signature, in the piece buffer. Starting another signature or another key setup wipes it.
 #[test]
 fn abandoning_a_signature_wipes_its_unsent_piece() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed);
+    let secret = fixture::secret(0);
+    let pk_seed = fixture::public_seed(0);
+    let reference = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message)[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     let mut signer = Signer::new();

@@ -29,6 +29,8 @@ jobs:
       - name: The verifier builds without the signer or an allocator
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
       - run: cargo test --locked
+      - name: Check the verification hash counts
+        run: cargo test --locked --features trace --test verification_cost
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
@@ -36,7 +38,17 @@ jobs:
         run: python3 -m unittest test_vectors test_transport test_fors_keys test_sign_fixture
 
   firmware:
-    name: Firmware matches the reference signer
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Firmware matches the reference signer
+            options: ""
+            check: host/check_emulator.py
+          - name: Thumb-2 matches Rust BLAKE2s before truncation
+            options: "--features bench"
+            check: host/check_compression.py
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,23 +57,28 @@ jobs:
       # them. Run from the repository root, so that the firmware's toolchain and build settings in
       # ledger/ do not apply.
       - name: Install Rust
+        if: matrix.options == ''
         run: rustup toolchain install 1.97 --profile minimal --component rustfmt,clippy
       - name: The signer's modules agree with the reference signer on the host
+        if: matrix.options == ''
         run: |
           manifest="--manifest-path ledger/host-test/Cargo.toml"
           cargo +1.97 fmt --check $manifest
           cargo +1.97 clippy --locked $manifest --all-targets -- -D warnings
           cargo +1.97 test --locked $manifest
       - name: Build the Nano S Plus app in the pinned image
-        run: ./ledger/build.sh
-      - name: Sign in the emulator and compare with the vectors
+        run: ./ledger/build.sh nanosplus ${{ matrix.options }}
+      - name: Check the emulated firmware against the reference
         run: |
           ./ledger/speculos.sh > emulator.log 2>&1 &
           for _ in $(seq 60); do
             if (exec 3<>/dev/tcp/127.0.0.1/9999) 2>/dev/null; then break; fi
             sleep 2
           done
-          python3 host/check_emulator.py
+          python3 ${{ matrix.check }}
+      - name: Check benchmark counters for one setup and signature
+        if: matrix.options == '--features bench'
+        run: python3 host/check_benchmark.py
       - name: Emulator log
         if: failure()
         run: tail -n 100 emulator.log

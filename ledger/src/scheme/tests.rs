@@ -1,7 +1,7 @@
 //! Host tests of the signer against the reference signer. Only `ledger/host-test` builds them.
 use super::*;
 use crate::fixture;
-use zpq_sha2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{KeyMode, SigningKey};
 
 impl Key {
     /// SK.seed and SK.prf, for tests that look for them in memory.
@@ -12,24 +12,26 @@ impl Key {
 
 /// Fixture key 0 as the device sets it up, and the reference signer's key from the same seeds.
 fn fixture_keys() -> (Key, SigningKey) {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let mut setup = KeySetup::new(first, second, pk_seed);
+    let secret = fixture::secret(0);
+    let pk_seed = fixture::public_seed(0);
+    let mut setup = KeySetup::new(secret, pk_seed);
     while setup.next_leaves(&mut [0; 12 * N]) != 0 {}
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed);
+    let reference = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
     (setup.finish().unwrap(), reference)
 }
 
-/// The first 31 bytes of the message digest, computed from its definition: SHA-512 of the
+/// The first 31 bytes of the message digest, computed from its definition: BLAKE2b-512 of the
 /// digest label, the randomizer, the public seed, the first stage and four zero bytes, where the
-/// first stage is SHA-512 of the message label, the randomizer, the public key and the message.
+/// first stage is BLAKE2b-512 of the message label, the randomizer, the public key and the
+/// message.
 fn digest_by_definition(randomizer: &[u8], public_key: &[u8], message: &[u8]) -> [u8; 31] {
-    let first = Sha512::new()
+    let first = Blake2b512::new()
         .chain_update(MESSAGE_LABEL)
         .chain_update(randomizer)
         .chain_update(public_key)
         .chain_update(message)
         .finalize();
-    let digest = Sha512::new()
+    let digest = Blake2b512::new()
         .chain_update(DIGEST_LABEL)
         .chain_update(randomizer)
         .chain_update(&public_key[..N])
@@ -39,9 +41,8 @@ fn digest_by_definition(randomizer: &[u8], public_key: &[u8], message: &[u8]) ->
     digest[..31].try_into().unwrap()
 }
 
-/// The randomizer search hashes a message of up to 31 bytes in one first-stage block and a
-/// longer one in two. Every length up to the limit, the 52 and 55 bytes Zcash signs among them,
-/// must give the reference signer's randomizer.
+/// Every message length up to the limit, the 52 and 55 bytes Zcash signs among them, must give
+/// the reference signer's randomizer.
 #[test]
 fn finds_the_reference_randomizer_for_every_message_length() {
     let (key, reference) = fixture_keys();
@@ -59,49 +60,7 @@ fn finds_the_reference_randomizer_for_every_message_length() {
         );
         assert!(key.start(&message).is_some(), "{length}-byte message");
     }
-    let too_long = [0; MAX_MESSAGE_BYTES + 1];
-    assert!(find_randomizer(&key.sk_prf.0, &key.pk_seed.0, &key.root.0, &too_long).is_none());
-    assert!(key.start(&too_long).is_none());
-}
-
-/// Pseudorandom bytes from a fixed xorshift state, so that a failure repeats.
-struct Bytes(u64);
-
-impl Bytes {
-    fn take(&mut self, len: usize) -> Vec<u8> {
-        (0..len)
-            .map(|_| {
-                self.0 ^= self.0 << 13;
-                self.0 ^= self.0 >> 7;
-                self.0 ^= self.0 << 17;
-                (self.0 >> 32) as u8
-            })
-            .collect()
-    }
-}
-
-/// The HMAC that wipes its states gives RustCrypto's HMAC-SHA512 on pseudorandom keys and
-/// messages of every length it accepts: keys up to one block (128 bytes) and messages that fit
-/// one block with their padding (111 bytes). The signer uses 20- and 40-byte keys and 69- and
-/// 85-byte messages.
-#[test]
-fn the_wiping_hmac_matches_the_hmac_crate() {
-    let mut bytes = Bytes(0x5eed_1e55_c0ff_ee00);
-    for key_len in 0..=128 {
-        for message_len in 0..=111 {
-            let (key, message) = (bytes.take(key_len), bytes.take(message_len));
-            let expected = Hmac::<Sha512>::new_from_slice(&key)
-                .unwrap()
-                .chain_update(&message)
-                .finalize()
-                .into_bytes();
-            assert_eq!(
-                Hmac512::new(&key).mac(&message)[..],
-                expected[..N],
-                "{key_len}-byte key, {message_len}-byte message"
-            );
-        }
-    }
+    assert!(key.start(&[0; MAX_MESSAGE_BYTES + 1]).is_none());
 }
 
 /// Drops `value` in place and returns what `read` then finds in its memory.
@@ -131,18 +90,4 @@ fn dropping_a_key_wipes_its_secret_seeds() {
     };
     assert_eq!(read(&key), [[1; N], [2; N], [3; N]].map(Array));
     assert_eq!(after_drop(key, read), [[0; N], [0; N], [3; N]].map(Array));
-}
-
-#[test]
-fn dropping_the_hmac_wipes_its_keyed_states() {
-    let mac = Hmac512::new(&[7; N]);
-    // SAFETY: as for the key.
-    let read = |mac: *const Hmac512| unsafe {
-        [
-            core::ptr::addr_of!((*mac).inner).read(),
-            core::ptr::addr_of!((*mac).outer).read(),
-        ]
-    };
-    assert!(read(&mac).iter().flatten().all(|&word| word != 0));
-    assert_eq!(after_drop(mac, read), [[0; 8]; 2]);
 }
