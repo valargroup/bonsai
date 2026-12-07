@@ -111,6 +111,16 @@ impl Hashes {
         )
     }
 
+    /// Finalizes a copy of each prepared state with nothing appended. A changed state gives
+    /// another output, so the signer's key-material digest covers the states through these.
+    #[cfg(feature = "sign")]
+    pub(crate) fn prepared_outputs(&self) -> ([u8; 32], [u8; 64]) {
+        (
+            Blake2s256::from_core(self.short.clone()).finalize().into(),
+            Blake2b512::from_core(self.long.clone()).finalize().into(),
+        )
+    }
+
     /// Takes the prepared state of F and H (`short`), of T (`long`) or both from `other` and
     /// keeps this instance's public seed. Tests of the checked signer use it to change a prepared
     /// state.
