@@ -15,14 +15,26 @@ const BIT: u8 = 5;
 const COUNTER_AT: [usize; 3] = [3980, 5204, 6428];
 
 fn regular_key() -> SigningKey {
-    SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap()
+    SigningKey::from_seeds(
+        KeyMode::Regular,
+        &mut { SEEDS[0] },
+        &mut { SEEDS[1] },
+        SEEDS[2],
+    )
+    .unwrap()
 }
 
 /// The checked custody key, built once: it costs two full 65,536-leaf top trees.
 fn custody_key() -> &'static SigningKey {
     static KEY: OnceLock<SigningKey> = OnceLock::new();
     KEY.get_or_init(|| {
-        SigningKey::from_seeds(KeyMode::Custody, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap()
+        SigningKey::from_seeds(
+            KeyMode::Custody,
+            &mut { SEEDS[0] },
+            &mut { SEEDS[1] },
+            SEEDS[2],
+        )
+        .unwrap()
     })
 }
 
@@ -247,8 +259,13 @@ fn rule_breaking_signatures_verify_and_sign_withholds_each() {
     };
     // The case shares the key of `32-byte-message`, whose inputs count up from zero.
     let counting = |start: u8| -> Node { core::array::from_fn(|i| start + i as u8) };
-    let key =
-        SigningKey::from_seeds(KeyMode::Regular, counting(0), counting(20), counting(40)).unwrap();
+    let key = SigningKey::from_seeds(
+        KeyMode::Regular,
+        &mut counting(0),
+        &mut counting(20),
+        counting(40),
+    )
+    .unwrap();
     let (message, signature) = (field("message"), field("signature"));
     assert_eq!(key.public_key()[..], field("public_key")[..]);
     assert!(verify(&key.public_key(), &message, &signature));
@@ -271,7 +288,7 @@ fn assert_every_build_fault_withholds_the_key(mode: KeyMode) {
     for (site, count) in key_generation_sites(mode) {
         for occurrence in [0, count - 1, count, 2 * count - 1] {
             let (result, fired) = fault::inject(site, occurrence, BIT, || {
-                SigningKey::from_seeds(mode, SEEDS[0], SEEDS[1], SEEDS[2])
+                SigningKey::from_seeds(mode, &mut { SEEDS[0] }, &mut { SEEDS[1] }, SEEDS[2])
             });
             assert!(fired, "{mode:?} {site:?} at {occurrence}");
             assert_eq!(
@@ -374,7 +391,12 @@ fn every_failure_frees_no_seed_and_no_signature_byte() {
     }
     let (result, freed) = watched(&needles, || {
         fault::inject(H(2, 2), 3, BIT, || {
-            SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2])
+            SigningKey::from_seeds(
+                KeyMode::Regular,
+                &mut { SEEDS[0] },
+                &mut { SEEDS[1] },
+                SEEDS[2],
+            )
         })
         .0
     });
@@ -509,10 +531,13 @@ fn secret_argument<A, P, R>(_: fn(KeyMode, A, A, P) -> R) -> &'static str {
 /// wrapper, so the crate keeps no copy it cannot wipe.
 #[test]
 fn key_generation_frees_no_secret_and_takes_the_secret_without_a_copy() {
+    let [mut first, mut second, public] = SEEDS;
     let (key, freed) = watched(&secrets(KeyMode::Regular), || {
-        SigningKey::from_seeds(KeyMode::Regular, SEEDS[0], SEEDS[1], SEEDS[2]).unwrap()
+        SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, public).unwrap()
     });
     assert_eq!(freed.with_needle, 0);
+    assert_eq!(first, [0; N]);
+    assert_eq!(second, [0; N]);
     drop(key);
     let argument = secret_argument(SigningKey::from_seeds);
     assert!(

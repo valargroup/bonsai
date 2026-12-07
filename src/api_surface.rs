@@ -6,7 +6,7 @@
 //!
 //! ```
 //! use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! let signature: [u8; SIGNATURE_BYTES] = key.sign(b"message").unwrap();
 //! assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 //! ```
@@ -15,7 +15,7 @@
 //!
 //! ```compile_fail,E0308
 //! use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! let signature: [u8; SIGNATURE_BYTES] = key.sign(b"message");
 //! ```
 //!
@@ -23,7 +23,7 @@
 //!
 //! ```compile_fail,E0599
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]);
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]);
 //! let _ = key.public_key();
 //! ```
 //!
@@ -32,13 +32,13 @@
 //! ```compile_fail
 //! #![deny(unused_must_use)]
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]);
+//! SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]);
 //! ```
 //!
 //! ```compile_fail
 //! #![deny(unused_must_use)]
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! key.sign(b"message");
 //! ```
 //!
@@ -53,7 +53,7 @@
 //!
 //! ```compile_fail,E0599
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! let _ = key.sign_once(b"message");
 //! ```
 //!
@@ -61,13 +61,13 @@
 //!
 //! ```compile_fail,E0599
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! let _ = key.sign_with(b"message", |_, _, _| true);
 //! ```
 //!
 //! ```compile_fail,E0624
 //! use zpq_blake2_160::{KeyMode, SigningKey};
-//! let key = SigningKey::from_seeds(KeyMode::Regular, [1; 20], [2; 20], [3; 20]).unwrap();
+//! let key = SigningKey::from_seeds(KeyMode::Regular, &mut [1; 20], &mut [2; 20], [3; 20]).unwrap();
 //! let _ = key.randomizer(b"message");
 //! ```
 //!

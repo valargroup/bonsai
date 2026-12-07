@@ -101,8 +101,8 @@ fn sign(
 /// with the entries it filled.
 #[test]
 fn signs_the_fixture_and_spend_messages_like_the_reference() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let mut signer = Signer::new();
     assert_eq!(setup(&mut signer), reference.public_key());
     for (name, bytes) in [("130", 36), ("spend-main", 52), ("spend-regtest", 55)] {
@@ -128,8 +128,8 @@ fn signs_the_fixture_and_spend_messages_like_the_reference() {
 /// continue, and the setup completes with the reference signer's public key.
 #[test]
 fn a_start_without_a_finished_key_starts_nothing() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let refuse = |signer: &mut Signer| {
         assert_eq!(signer.start(&message), Err(StartError::NotReady));
@@ -155,8 +155,8 @@ fn a_start_without_a_finished_key_starts_nothing() {
 /// longest message the device accepts, empty and 67 bytes, like the reference signer.
 #[test]
 fn a_refused_start_ends_the_signature_and_keeps_the_key() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     let mut signer = Signer::new();
@@ -192,8 +192,8 @@ fn a_refused_start_ends_the_signature_and_keeps_the_key() {
 /// ends the signature, and so does a start that refuses a message too long to sign.
 #[test]
 fn abandoning_a_signature_wipes_its_unsent_piece() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     let mut signer = Signer::new();
@@ -225,8 +225,8 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
 /// Dropping the signer mid-piece wipes the unsent rest of the piece and the cache key.
 #[test]
 fn dropping_the_signer_wipes_its_piece_and_cache_key() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     let mut memory = Box::<Signer>::new_uninit();
@@ -260,8 +260,8 @@ fn dropping_the_signer_wipes_its_piece_and_cache_key() {
 /// through the buffer.
 #[test]
 fn reading_a_whole_piece_wipes_it() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let expected = reference.sign(&message).unwrap();
     let top_path = &expected[SIGNATURE_BYTES - TOP_PATH_BYTES..];
@@ -306,9 +306,9 @@ fn copies(signer: *const Signer, secrets: &[[u8; N]; 2]) -> [usize; 2] {
 /// the stack bytes that a build can copy into parts of the signer that no live value covers.
 #[test]
 fn dropping_a_key_leaves_no_copy_of_its_secrets() {
-    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let [mut first, mut second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
     let secrets = KeySetup::new(first, second, pk_seed).secret_seeds();
-    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let reference = SigningKey::from_seeds(KeyMode::Regular, &mut first, &mut second, pk_seed).unwrap();
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     type State = (&'static str, fn(&mut Signer, &[u8], &[u8]));

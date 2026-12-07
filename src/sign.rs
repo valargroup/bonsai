@@ -171,28 +171,19 @@ impl SigningKey {
     /// support. The builds run one after the other, so key generation costs about twice one
     /// build.
     ///
-    /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
-    /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
-    /// `Copy`: the caller wipes the ones it holds. The input copies in this function are
-    /// wiped on success, on error and when a panic unwinds through the function.
+    /// The constructor wipes both borrowed secret inputs in place on success, error or unwind.
     ///
     /// # Errors
     ///
     /// [`SignError::Mismatch`] if the two builds differ.
     pub fn from_seeds(
         mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
+        first_secret: &mut Node,
+        second_secret: &mut Node,
         pk_seed: Node,
     ) -> Result<Self, SignError> {
-        Self::build_checked(
-            mode,
-            &mut first_secret,
-            &mut second_secret,
-            pk_seed,
-            Stopwatch::off,
-        )
-        .map(|(key, _)| key)
+        Self::build_checked(mode, first_secret, second_secret, pk_seed, Stopwatch::off)
+            .map(|(key, _)| key)
     }
 
     /// [`Self::from_seeds`], also timing each phase of the first build and then the second
@@ -204,12 +195,12 @@ impl SigningKey {
     #[cfg(feature = "trace")]
     pub fn from_seeds_traced(
         mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
+        first_secret: &mut Node,
+        second_secret: &mut Node,
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> Result<(Self, KeygenTrace), SignError> {
-        Self::build_checked(mode, &mut first_secret, &mut second_secret, pk_seed, || {
+        Self::build_checked(mode, first_secret, second_secret, pk_seed, || {
             Stopwatch::new(clock)
         })
     }
@@ -840,7 +831,8 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]).unwrap();
+        let key =
+            SigningKey::from_seeds(KeyMode::Regular, &mut [1; N], &mut [2; N], [3; N]).unwrap();
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

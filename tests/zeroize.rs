@@ -114,7 +114,8 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+        let key =
+            SigningKey::from_seeds(KeyMode::Regular, &mut { K1 }, &mut { K2 }, PK_SEED).unwrap();
         key.sign(b"use the key once").unwrap();
         drop(key);
     });
@@ -137,7 +138,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 #[cfg(feature = "trace")]
 #[test]
 fn unwinding_wipes_partial_and_completed_signatures() {
-    let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+    let key = SigningKey::from_seeds(KeyMode::Regular, &mut { K1 }, &mut { K2 }, PK_SEED).unwrap();
     let message = b"interrupt signing";
     let mut reads = 0;
     key.sign_traced(message, &mut || {
