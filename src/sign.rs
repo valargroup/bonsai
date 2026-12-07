@@ -660,7 +660,8 @@ impl SigningKey {
             .ok_or(exhausted)?;
         let search_ns = stopwatch.lap();
         out.extend(tap!(CounterOut(key.layer), counter));
-        let digits = wots::digits_from_words(&tap!(Digits(key.layer), words));
+        // The fault hook taps the digits, all of whose bits the signature uses.
+        let digits = tap!(Digits(key.layer), wots::digits_from_words(&words));
         for (chain, digit) in digits.into_iter().enumerate() {
             let value = self.secret_chain(key, chain, digit);
             out.extend_from_slice(&tap!(ChainOut(key.layer), *value));

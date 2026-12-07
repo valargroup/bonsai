@@ -3,7 +3,7 @@
 //! crate can reach.
 use super::*;
 use crate::fault::{self, Site};
-use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES};
+use crate::params::{FORS_PROOF_BYTES, WOTS_BYTES, WOTS_COUNTER_BYTES};
 use std::{collections::BTreeMap, vec::Vec};
 
 const SEEDS: [Node; 3] = [[0x11; N], [0x22; N], [0x33; N]];
@@ -378,6 +378,48 @@ fn a_secret_fault_at_any_bit_changes_the_derived_seed() {
                 expected,
                 "occurrence {occurrence}, bit {bit}"
             );
+        }
+    }
+}
+
+/// The fault hook taps the digits of each accepted counter as the one-time signature uses them,
+/// so a flip at any bit the hook can select changes one digit: the counter stays, and exactly
+/// one chain value differs from the honest one, in every layer. A tap of a bit that no digit
+/// reads, such as the leading bit that must be clear, would leave the signature honest.
+#[test]
+fn a_digits_fault_at_any_bit_changes_one_chain_value() {
+    let key = regular_key();
+    let one_time_signature = |layer: usize| {
+        let mut out = Vec::new();
+        let sum_ok = |clear, sum| honest_counter(layer, clear, sum);
+        let position = Position::new(layer, 0);
+        key.wots_sign(
+            position,
+            &[0x5a; N],
+            sum_ok,
+            &mut out,
+            &mut Stopwatch::off(),
+        )
+        .unwrap();
+        out
+    };
+    for layer in 0..HEIGHTS.len() {
+        let honest = one_time_signature(layer);
+        for bit in 0..=u8::MAX {
+            let (faulty, fired) =
+                fault::inject(Site::Digits(layer), 0, bit, || one_time_signature(layer));
+            assert!(fired);
+            let (counter, chains) = faulty.split_at(WOTS_COUNTER_BYTES);
+            assert!(
+                counter == &honest[..WOTS_COUNTER_BYTES],
+                "layer {layer}, bit {bit}"
+            );
+            let changed = chains
+                .chunks_exact(N)
+                .zip(honest[WOTS_COUNTER_BYTES..].chunks_exact(N))
+                .filter(|(faulty, honest)| faulty != honest)
+                .count();
+            assert_eq!(changed, 1, "layer {layer}, bit {bit}");
         }
     }
 }
