@@ -29,8 +29,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_COMMIT = "ccab55b98425eb34f8cbd4b19be266400642209d"
-PINNED_SHA256 = "1866e5ace21af24fe710f632dd5109fedf04b701548b941f4b53c34f64a9d10a"
+PINNED_COMMIT = "bbeb3f01f4153ed0c3275c392b565f6ac7e7490b"
+PINNED_SHA256 = "0e36bed72e23641e4b4d01d62946cc06bb2ad1ad523cee5d0f41820a94e4feb3"
 ZIP_PATH = "zips/draft-valargroup-post-quantum-transparent-signature.md"
 TAG = re.compile(r"zpq-blake2-160-v\d+\.\d+\.\d+[0-9A-Za-z.-]*")
 
