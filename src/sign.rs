@@ -3,9 +3,9 @@
 //! Signing is deterministic: the same key and message always give the same signature. The
 //! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
 //! drop, and wipes every other secret value it computes when that value goes out of scope, but is
-//! not hardened against side channels. [`SigningKey::sign`] computes a signature once
-//! and checks nothing. [`SigningKey::sign_checked`] and [`SigningKey::from_seeds_checked`] withhold
-//! their output unless two computations agree, which guards against a single computation fault.
+//! not hardened against side channels. [`SigningKey::from_seeds`] and [`SigningKey::sign`]
+//! withhold their output unless two computations agree, which guards against a single computation
+//! fault. No public function returns a key or a signature from one unchecked computation.
 use crate::backend::KeyedBlake2b;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
@@ -13,9 +13,7 @@ use crate::params::{
     PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
     WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
-#[cfg(feature = "trace")]
-use crate::trace::KeygenTrace;
-use crate::trace::{SignTrace, Stopwatch, TreeTrace};
+use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, verify, wots};
 use alloc::{boxed::Box, vec, vec::Vec};
 use blake2::{Blake2b512, Blake2s256, Digest};
@@ -63,8 +61,8 @@ pub(crate) fn derive_secrets(
     (derive(0), derive(1))
 }
 
-/// Why [`SigningKey::sign_checked`] released no signature, or why
-/// [`SigningKey::from_seeds_checked`] returned no key.
+/// Why [`SigningKey::sign`] released no signature, or why [`SigningKey::from_seeds`] returned no
+/// key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignError {
@@ -80,6 +78,9 @@ pub enum SignError {
     Mismatch,
     /// The signature does not verify under the key's own public key.
     DoesNotVerify,
+    /// The randomizer search accepted a position outside a regular key's live subtrees. The
+    /// honest search rejects every such position, so only a fault causes this.
+    OutsideLiveSubtrees,
 }
 
 impl fmt::Display for SignError {
@@ -92,6 +93,9 @@ impl fmt::Display for SignError {
             }
             Self::Mismatch => f.write_str("two computations gave different bytes"),
             Self::DoesNotVerify => f.write_str("signature does not verify under its public key"),
+            Self::OutsideLiveSubtrees => {
+                f.write_str("selected position lies outside the key's live subtrees")
+            }
         }
     }
 }
@@ -115,58 +119,92 @@ pub struct SigningKey {
 
 impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
-    /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
-    /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
-    /// Use separate paths across modes and scheme revisions. Key derivation uses
-    /// `pk_seed` unchanged, even when the signing secrets change.
-    ///
-    /// Regular setup builds 512 leaves. Custody setup distributes the full top
-    /// tree across available CPUs when built with the default standard-library support.
-    ///
-    /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
-    /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
-    /// `Copy`: the caller wipes the ones it holds. A panic that unwinds out of the function, such
-    /// as a failure to start a custody setup thread, skips the wipe of its own copies.
-    #[must_use]
-    pub fn from_seeds(
-        mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
-        pk_seed: Node,
-    ) -> Self {
-        #[cfg(feature = "std")]
-        let workers = std::thread::available_parallelism().map_or(1, usize::from);
-        #[cfg(not(feature = "std"))]
-        let workers = 1;
-        let key = Self::build(mode, &first_secret, &second_secret, pk_seed, workers);
-        first_secret.zeroize();
-        second_secret.zeroize();
-        key
-    }
-
-    /// [`Self::from_seeds`], building the key twice. Returns the key only if both builds agree
-    /// on the public key, the digest of the key material and every node of the top tree.
+    /// and the selected mode, and builds the key twice. Returns the key only if both builds agree
+    /// on the public key, the digest of the key material and every node of the top tree. Choose
+    /// a fresh uniform public seed `pk_seed` for each key, or derive it with a keyed pseudorandom
+    /// function on a path unique to that key. Use separate paths across modes and scheme
+    /// revisions. Key derivation uses `pk_seed` unchanged, even when the signing secrets change.
     ///
     /// One wrong value during key generation gives a public key that the honest key cannot sign
     /// for: after a restart the signer derives the honest key again, and funds sent to the
     /// faulty public key are lost. Each build derives `SK.seed` and `SK.prf` from the two secret
     /// inputs, prepares its own hash states and builds its own top tree, so the two share no
-    /// intermediate value. Costs twice [`Self::from_seeds`]. The builds run one after the other,
-    /// each with the threads that [`Self::from_seeds`] uses.
+    /// intermediate value.
+    ///
+    /// Each regular build computes 512 leaves. Each custody build computes all 65,536 and
+    /// distributes them across available CPUs when built with the default standard-library
+    /// support. The builds run one after the other, so key generation costs about twice one
+    /// build.
+    ///
+    /// The function wipes its own copies of `first_secret` and `second_secret` and every value it
+    /// derives from them, except the secret seeds the key keeps and wipes on drop. The arrays are
+    /// `Copy`: the caller wipes the ones it holds. A panic that unwinds out of the function, such
+    /// as a failure to start a custody setup thread, skips the wipe of its own copies.
     ///
     /// # Errors
     ///
     /// [`SignError::Mismatch`] if the two builds differ.
-    pub fn from_seeds_checked(
+    pub fn from_seeds(
         mode: KeyMode,
         mut first_secret: Node,
         mut second_secret: Node,
         pk_seed: Node,
     ) -> Result<Self, SignError> {
-        let first = Self::from_seeds(mode, first_secret, second_secret, pk_seed);
-        let second = Self::from_seeds(mode, first_secret, second_secret, pk_seed);
+        let built = Self::build_checked(
+            mode,
+            &first_secret,
+            &second_secret,
+            pk_seed,
+            default_workers(),
+            &mut Stopwatch::off(),
+        );
         first_secret.zeroize();
         second_secret.zeroize();
+        Ok(built?.0)
+    }
+
+    /// [`Self::from_seeds`], also timing each phase of the first build and then the second
+    /// build and comparison with `clock`, which returns nanoseconds. Gives the same key.
+    ///
+    /// # Errors
+    ///
+    /// [`SignError::Mismatch`] if the two builds differ.
+    #[cfg(feature = "trace")]
+    pub fn from_seeds_traced(
+        mode: KeyMode,
+        mut first_secret: Node,
+        mut second_secret: Node,
+        pk_seed: Node,
+        clock: &mut dyn FnMut() -> u64,
+    ) -> Result<(Self, KeygenTrace), SignError> {
+        let built = Self::build_checked(
+            mode,
+            &first_secret,
+            &second_secret,
+            pk_seed,
+            default_workers(),
+            &mut Stopwatch::new(clock),
+        );
+        first_secret.zeroize();
+        second_secret.zeroize();
+        built
+    }
+
+    /// Builds the key twice with `workers` threads each, timing the phases of the first build and
+    /// then the rest with `stopwatch`. Returns the key only if both builds agree.
+    fn build_checked(
+        mode: KeyMode,
+        first_secret: &Node,
+        second_secret: &Node,
+        pk_seed: Node,
+        workers: usize,
+        stopwatch: &mut Stopwatch,
+    ) -> Result<(Self, KeygenTrace), SignError> {
+        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
+        let secrets_ns = stopwatch.lap();
+        let (first, top) =
+            Self::build_derived(mode, &sk_seed, &sk_prf, pk_seed, workers, stopwatch);
+        let second = Self::build(mode, first_secret, second_secret, pk_seed, workers);
         // No public key leaves before two computations of it agree.
         if first.public_key != second.public_key
             || first.key_digest != second.key_digest
@@ -174,40 +212,16 @@ impl SigningKey {
         {
             return Err(SignError::Mismatch);
         }
-        Ok(first)
+        let checks_ns = stopwatch.lap();
+        let trace = KeygenTrace {
+            secrets_ns,
+            top,
+            checks_ns,
+        };
+        Ok((first, trace))
     }
 
-    /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
-    /// returns nanoseconds. Gives the same key.
-    #[cfg(feature = "trace")]
-    #[must_use]
-    pub fn from_seeds_traced(
-        mode: KeyMode,
-        mut first_secret: Node,
-        mut second_secret: Node,
-        pk_seed: Node,
-        clock: &mut dyn FnMut() -> u64,
-    ) -> (Self, KeygenTrace) {
-        #[cfg(feature = "std")]
-        let workers = std::thread::available_parallelism().map_or(1, usize::from);
-        #[cfg(not(feature = "std"))]
-        let workers = 1;
-        let mut stopwatch = Stopwatch::new(clock);
-        let secrets = derive_secrets(&first_secret, &second_secret, mode);
-        first_secret.zeroize();
-        second_secret.zeroize();
-        let secrets_ns = stopwatch.lap();
-        let (key, top) = Self::build_derived(
-            mode,
-            &secrets.0,
-            &secrets.1,
-            pk_seed,
-            workers,
-            &mut stopwatch,
-        );
-        (key, KeygenTrace { secrets_ns, top })
-    }
-
+    /// Builds the key once and checks nothing. Only [`Self::build_checked`] and tests call it.
     pub(crate) fn build(
         mode: KeyMode,
         first_secret: &Node,
@@ -271,25 +285,7 @@ impl SigningKey {
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
     /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
     ///
-    /// This computes the signature once and checks nothing. One wrong value in a FORS tree or
-    /// a lower tree gives a signature that verifies and whose one-time key above has signed a
-    /// second value. [`Self::sign_checked`] withholds such a signature.
-    ///
-    /// # Panics
-    ///
-    /// If a counter search exhausts its 32-bit range, which no key reaches in practice.
-    /// [`Self::sign_checked`] returns an error instead.
-    #[must_use]
-    pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
-        let mut trace = SignTrace::default();
-        let out = self
-            .sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
-            .unwrap_or_else(|error| panic!("{error}"));
-        to_signature(&out)
-    }
-
-    /// Signs the exact `message` bytes as [`Self::sign`] does, and releases the signature only
-    /// if it passes three checks:
+    /// `sign` releases the signature only if it passes three checks:
     ///
     /// 1. The key material still matches the digest recorded at key generation: the mode, both
     ///    secret seeds, the public seed and the public key. A changed value would make every
@@ -308,35 +304,67 @@ impl SigningKey {
     /// does not share, such as a corrupted top-tree node or prepared hash state.
     ///
     /// A skipped randomizer counter gives a valid signature at another position, and the
-    /// comparison withholds it too. A fault can also make a computation panic, for example when
-    /// the randomizer search accepts a position outside a regular key's live subtrees. A panic
-    /// releases nothing.
+    /// comparison withholds it too. A randomizer counter that a fault accepts although the search
+    /// rejects it selects a position outside a regular key's live subtrees, and that computation
+    /// returns [`SignError::OutsideLiveSubtrees`]. If a fault makes a computation panic instead,
+    /// the panic releases nothing.
     ///
     /// The checks assume one fault per call. Two faults, such as one that corrupts a
     /// computation and one that skips the comparison, can release a faulty signature.
     ///
     /// The key-material check runs before and after the two computations, so a change during
-    /// either also withholds the signature. On success the bytes equal [`Self::sign`]'s. The
-    /// cost is about twice [`Self::sign`].
+    /// either also withholds the signature. Signing costs about twice one computation.
     ///
     /// # Errors
     ///
     /// [`SignError::KeyMaterialChanged`], [`SignError::Mismatch`] or
-    /// [`SignError::DoesNotVerify`] when a check fails, and [`SignError::RandomizerExhausted`]
-    /// or [`SignError::CounterExhausted`] when a counter search exhausts its range. No
-    /// signature byte leaves on any error, and both computations are wiped on every exit.
-    pub fn sign_checked(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+    /// [`SignError::DoesNotVerify`] when a check fails, [`SignError::RandomizerExhausted`] or
+    /// [`SignError::CounterExhausted`] when a counter search exhausts its range, which no key
+    /// reaches in practice, and [`SignError::OutsideLiveSubtrees`] as above. No signature byte
+    /// leaves on any error, and `sign` wipes both computations on every exit.
+    pub fn sign(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+        self.checked_signature(message, &mut Stopwatch::off(), &mut SignTrace::default())
+    }
+
+    /// [`Self::sign`], also timing each phase of the first computation and then the checks with
+    /// `clock`, which returns nanoseconds. Gives the same signature.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::sign`].
+    #[cfg(feature = "trace")]
+    pub fn sign_traced(
+        &self,
+        message: &[u8],
+        clock: &mut dyn FnMut() -> u64,
+    ) -> Result<([u8; SIGNATURE_BYTES], SignTrace), SignError> {
+        let mut trace = SignTrace::default();
+        let signature = self.checked_signature(message, &mut Stopwatch::new(clock), &mut trace)?;
+        Ok((signature, trace))
+    }
+
+    /// Runs the checks of [`Self::sign`], timing the phases of the first computation and then
+    /// the checks with `stopwatch` into `trace`.
+    fn checked_signature(
+        &self,
+        message: &[u8],
+        stopwatch: &mut Stopwatch,
+        trace: &mut SignTrace,
+    ) -> Result<[u8; SIGNATURE_BYTES], SignError> {
         // No signature byte leaves unless the key material is intact, both computations agree
         // and the signature verifies. A rejected computation can hold chain values below the
         // ones an honest signature reveals, so both stay in buffers that wipe themselves.
         self.check_key_material()?;
-        let mut trace = SignTrace::default();
-        let first =
-            self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)?;
+        let checks_ns = stopwatch.lap();
+        let first = self.sign_choosing(message, honest_counter, stopwatch, trace)?;
         // A faster first computation, such as a parallel counter search, must keep this second
         // one on the serial search, so that the two do not share a scheduling bug.
-        let second =
-            self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)?;
+        let second = self.sign_choosing(
+            message,
+            honest_counter,
+            &mut Stopwatch::off(),
+            &mut SignTrace::default(),
+        )?;
         if first != second {
             return Err(SignError::Mismatch);
         }
@@ -344,6 +372,7 @@ impl SigningKey {
             return Err(SignError::DoesNotVerify);
         }
         self.check_key_material()?;
+        trace.checks_ns = checks_ns + stopwatch.lap();
         Ok(to_signature(&first))
     }
 
@@ -370,32 +399,12 @@ impl SigningKey {
 
     /// Fails unless the key material still matches the digest recorded at key generation.
     fn check_key_material(&self) -> Result<(), SignError> {
-        if self.material_digest() == self.key_digest {
+        let intact = self.material_digest() == self.key_digest;
+        if tap!(KeyMaterialCheck, intact) {
             Ok(())
         } else {
             Err(SignError::KeyMaterialChanged)
         }
-    }
-
-    /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
-    /// nanoseconds. Gives the same signature.
-    #[cfg(feature = "trace")]
-    #[must_use]
-    pub fn sign_traced(
-        &self,
-        message: &[u8],
-        clock: &mut dyn FnMut() -> u64,
-    ) -> ([u8; SIGNATURE_BYTES], SignTrace) {
-        let mut trace = SignTrace::default();
-        let out = self
-            .sign_choosing(
-                message,
-                honest_counter,
-                &mut Stopwatch::new(clock),
-                &mut trace,
-            )
-            .unwrap_or_else(|error| panic!("{error}"));
-        (to_signature(&out), trace)
     }
 
     /// Every level of the prepared top tree, leaves first.
@@ -404,9 +413,18 @@ impl SigningKey {
         &self.top
     }
 
-    /// Signs with another rule for accepting a one-time counter, so tests can build signatures
-    /// that break or bend that rule in one layer. Only test builds have it: an honest signer
-    /// always takes the smallest qualifying counter.
+    /// Computes the signature once and checks nothing, so tests can compare a single computation
+    /// with [`Self::sign`]. Only test builds have it.
+    #[cfg(test)]
+    pub(crate) fn sign_once(&self, message: &[u8]) -> Result<[u8; SIGNATURE_BYTES], SignError> {
+        let mut trace = SignTrace::default();
+        let out = self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)?;
+        Ok(to_signature(&out))
+    }
+
+    /// Signs once with another rule for accepting a one-time counter, so tests can build
+    /// signatures that break or bend that rule in one layer. Only test builds have it: an honest
+    /// signer always takes the smallest qualifying counter.
     #[cfg(test)]
     pub(crate) fn sign_with(
         &self,
@@ -420,9 +438,10 @@ impl SigningKey {
         to_signature(&out)
     }
 
-    /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
-    /// and times each phase with `stopwatch` into `trace`. Fails if a counter search exhausts
-    /// its range, before any part of the signature leaves.
+    /// Computes one signature and checks nothing, giving each layer the first counter from zero
+    /// upward that `sum_ok` accepts, and times each phase with `stopwatch` into `trace`. Fails if
+    /// a counter search exhausts its range or the position lies outside the live subtrees, before
+    /// any part of the signature leaves.
     ///
     /// The signature stays in one heap buffer that wipes itself on drop, so a partial,
     /// rejected or copied-out signature leaves no bytes behind on any exit. The buffer starts
@@ -465,7 +484,7 @@ impl SigningKey {
                 rebuilt = levels;
                 &rebuilt
             };
-            for node in sibling_path(levels, key.leaf) {
+            for node in sibling_path(levels, key.leaf)? {
                 out.extend(tap!(PathOut(layer), *node));
             }
             signed = *root(levels);
@@ -691,6 +710,18 @@ fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM
 }
 
+/// The threads a custody build uses: every available CPU.
+#[cfg(feature = "std")]
+fn default_workers() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from)
+}
+
+/// The threads a custody build uses: one, without the standard library.
+#[cfg(not(feature = "std"))]
+fn default_workers() -> usize {
+    1
+}
+
 /// Every counter a search tries, in order. A search that tries them all without success fails
 /// with `exhausted`. Test builds can narrow the range to reach that failure.
 fn counters(exhausted: SignError) -> RangeInclusive<u32> {
@@ -743,11 +774,18 @@ fn merkle_levels(
 }
 
 /// The sibling of `leaf` and of each of its ancestors below the root, lowest first.
-fn sibling_path(levels: &Levels, leaf: u32) -> impl Iterator<Item = &Node> {
-    levels[..levels.len() - 1]
+///
+/// Fails if `leaf` lies outside the tree's live leaves, which only a fault in the randomizer
+/// search causes. Every index the path reads is then in range: below the live height the levels
+/// halve, and above it each level holds the live root and its derived sibling.
+fn sibling_path(levels: &Levels, leaf: u32) -> Result<impl Iterator<Item = &Node>, SignError> {
+    if leaf as usize >= levels[0].len() {
+        return Err(SignError::OutsideLiveSubtrees);
+    }
+    Ok(levels[..levels.len() - 1]
         .iter()
         .enumerate()
-        .map(move |(height, nodes)| &nodes[((leaf >> height) ^ 1) as usize])
+        .map(move |(height, nodes)| &nodes[((leaf >> height) ^ 1) as usize]))
 }
 
 fn root(levels: &Levels) -> &Node {
@@ -765,7 +803,7 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]);
+        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]).unwrap();
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);
@@ -782,7 +820,7 @@ mod streamed_fors_tests {
                 let (tree_root, path) = key.fors_tree(position, first, chosen);
                 assert_eq!(tree_root, *root(&levels), "leaf {chosen}");
                 assert!(
-                    path.iter().eq(sibling_path(&levels, chosen)),
+                    path.iter().eq(sibling_path(&levels, chosen).unwrap()),
                     "leaf {chosen}"
                 );
             }

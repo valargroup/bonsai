@@ -108,20 +108,20 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED);
-        let message = b"use the key once";
-        assert!(key.sign_checked(message).unwrap() == key.sign(message));
+        let key = SigningKey::from_seeds(KeyMode::Regular, K1, K2, PK_SEED).unwrap();
+        key.sign(b"use the key once").unwrap();
         drop(key);
     });
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
-    // The key keeps each seed in a heap box of its own. Without the boxes the seeds would sit
-    // where this test cannot see them, and it would pass for nothing.
+    // A key keeps each seed in a heap box of its own. `from_seeds` builds the key twice and drops
+    // the second build, and the test drops the first. Without the boxes the seeds would sit where
+    // this test cannot see them, and it would pass for nothing.
     assert_eq!(
-        wiped_seed_boxes, 2,
-        "the key's two seed boxes were freed and read as zeros"
+        wiped_seed_boxes, 4,
+        "the four seed boxes of the two builds were freed and read as zeros"
     );
-    // Two computations in `sign_checked` and one in `sign`.
-    assert_eq!(signature_buffers, 3);
+    // The two computations in `sign`.
+    assert_eq!(signature_buffers, 2);
     assert_eq!(
         with_signature, 0,
         "a freed signature buffer held signature bytes"

@@ -4,9 +4,10 @@
 //! reaches that class, the hook flips one bit of the value there, or inverts the decision there,
 //! and then disarms. The sites are the derived secret seeds, the outputs of F, H and T, the
 //! derived right siblings, the decisions of the randomizer search and the digest of the
-//! randomizer it accepts, the decisions and the accepted digits of the counter search, and each
-//! value as the signer copies it into the signature. A test can also record how often one
-//! computation reaches each class, and narrow the range of counters a search tries.
+//! randomizer it accepts, the decisions and the accepted digits of the counter search, each
+//! value as the signer copies it into the signature, and the decision of each key-material
+//! check. A test can also record how often one computation reaches each class, and narrow the
+//! range of counters a search tries.
 use crate::hash::{MessageDigest, Node};
 use crate::params::{FORS_HEIGHT, FORS_TREES};
 use crate::sign::SignError;
@@ -49,6 +50,9 @@ pub(crate) enum Site {
     ChainOut(usize),
     /// A hypertree sibling of this layer as the signer copies it into the signature.
     PathOut(usize),
+    /// The decision of a key-material check. A fault passes a changed key material or fails an
+    /// intact one.
+    KeyMaterialCheck,
 }
 
 /// A value the hook can corrupt.

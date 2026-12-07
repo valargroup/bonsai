@@ -2,9 +2,9 @@
 //! the `trace` feature.
 //!
 //! [`SigningKey::sign_traced`](crate::SigningKey::sign_traced) and
-//! [`SigningKey::from_seeds_traced`](crate::SigningKey::from_seeds_traced) produce the same keys
-//! and signatures as the untraced calls, and also report how long each phase took by a clock
-//! the caller supplies. The counters below count every hash call made since [`reset`], in
+//! [`SigningKey::from_seeds_traced`](crate::SigningKey::from_seeds_traced) run the same checks
+//! and produce the same keys and signatures as the untraced calls, and also report how long each
+//! phase took by a clock the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.
 #![cfg_attr(not(feature = "trace"), allow(dead_code))]
 
@@ -105,16 +105,18 @@ pub struct TreeTrace {
     pub pruned_ns: u64,
 }
 
-/// Where the time of one key setup went.
+/// Where the time of one key setup went. The phases cover the first of its two builds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeygenTrace {
     /// Deriving the two secret seeds from the inputs.
     pub secrets_ns: u64,
     /// Building the top tree, whose root is the public key.
     pub top: TreeTrace,
+    /// Building the key a second time and comparing the two builds.
+    pub checks_ns: u64,
 }
 
-/// Where the time of one signature went.
+/// Where the time of one signature went. The phases cover the first of its two computations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SignTrace {
     /// Searching for a randomizer whose position lies in the prepared trees.
@@ -133,6 +135,9 @@ pub struct SignTrace {
     pub lower_trees: [TreeTrace; 2],
     /// Reading each layer's authentication path out of its tree.
     pub paths_ns: u64,
+    /// Checking the key material twice, computing the signature a second time, comparing the
+    /// two and verifying the result.
+    pub checks_ns: u64,
 }
 
 /// Times `calls` calls to F on a fixed public seed, chaining each output into the next input.
