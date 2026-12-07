@@ -541,6 +541,18 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     let mut cases = cases();
     cases.push(custody_case());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
+    // A device timing run signs messages 130 through 159 under fixture key 0.
+    // `host/check_ledger_timings.py` counts a run only if it reproduces these signatures, so the
+    // timings it accepts measure the construction that these vectors pin.
+    let mut timing_hashes = String::from("message,signature_sha256\n");
+    for number in 130..160 {
+        let signature = signer.sign(&fixture_message(number));
+        timing_hashes += &format!("{number},{}\n", hex(&Sha256::digest(signature)));
+    }
+    files.push((
+        "ledger-signature-hashes.csv".to_string(),
+        timing_hashes.into_bytes(),
+    ));
     files
 }
 
@@ -1016,4 +1028,15 @@ fn cached_seed_matches_full_blake2_inputs() {
             .finalize();
         assert_eq!(hashes.t(address, &nodes), t[..N]);
     }
+}
+
+#[test]
+fn mode_reports_the_mode_the_key_was_generated_in() {
+    let inputs = counting_inputs();
+    let regular = key(inputs);
+    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
+    assert_eq!(regular.mode(), KeyMode::Regular);
+    assert_eq!(custody.mode(), KeyMode::Custody);
+    // The same seeds give a different key in each mode, so restoring a key takes its mode too.
+    assert_ne!(regular.public_key(), custody.public_key());
 }

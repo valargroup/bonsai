@@ -108,7 +108,7 @@ The tables and raw samples in this section predate the move to BLAKE2. The Decem
 
 ### December 4 signer on a Ledger Flex and a Nano S Plus
 
-On December 4, 2026, a Ledger Flex on OS 1.6.1 ran the signer built against Ledger's C SDK release v26.6.5, application hash `24df0550e274097f279097caf31a42aaa3b948950b3e25f23c7838c8dc0efb27`. It completed fresh setup over USB in 11.384635 s with an empty companion cache, then signed messages 130 through 159 with that cache retained. Median signing was 12.12 s and nearest-rank p90 was 13.357 s. The range was 11.33–14.63 s. Timings include USB exchanges and host work through the last response, before independent verification. All 30 signatures verified, and the first ten matched the vectors of commit 7f7baa1 byte for byte. Its tree hashes and searches use this repository's own Rust ([lean.rs](https://github.com/valargroup/bonsai/blob/7f7baa1/ledger/src/scheme/lean.rs)), built at optimization level 3 for the CPU that Ledger's C SDK targets on this chip, and it links no third-party assembly.
+On December 4, 2026, a Ledger Flex on OS 1.6.1 ran the signer of commit a7c8928, which recorded the run, built against Ledger's C SDK release v26.6.5, application hash `24df0550e274097f279097caf31a42aaa3b948950b3e25f23c7838c8dc0efb27`. It completed fresh setup over USB in 11.384635 s with an empty companion cache, then signed messages 130 through 159 with that cache retained. Median signing was 12.12 s and nearest-rank p90 was 13.357 s. The range was 11.33–14.63 s. Timings include USB exchanges and host work through the last response, before independent verification. All 30 signatures verified, and the first ten matched the vectors of commit 7f7baa1 byte for byte. Its tree hashes and searches use this repository's own Rust ([lean.rs](https://github.com/valargroup/bonsai/blob/7f7baa1/ledger/src/scheme/lean.rs)), built at optimization level 3 for the CPU that Ledger's C SDK targets on this chip, and it links no third-party assembly.
 
 The same day, a Nano S Plus on OS 1.7.0 ran the same tree built for it with the pinned image's SDK, application hash `63b81177e38d2d8779054533ec7921b01f44e7faa669acd10f1e4b0569d1d64a`. Setup took 11.102 s. Median signing was 11.85 s and nearest-rank p90 was 13.080 s, with a range of 11.06–14.35 s. All 30 signatures verified, the first ten matched the vectors of commit 7f7baa1, and all 30 were byte for byte the Flex's. The BLAKE2 build has new labels, public roots and signatures. The raw samples list the December 2 Nano S Plus run first, then the Flex, then this run. [Raw Ledger samples](ledger-timings.csv)
 
@@ -138,8 +138,29 @@ Regular pruning leaves 512 top leaves and 128 leaves in each selected lower tree
 
 ## Reproduction
 
-- **Ledger.** Build the firmware as described in the [device guide](ledger.md). With the selected fixture running on an unlocked Nano S Plus, run `python3 host/measure_ledger.py --usb selected-ledger.csv`. For a Flex, build with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and add `--device Flex`. The runner starts with an empty companion cache, sets up one key and signs public fixture messages 130 through 159. Each signature passes independent verification. For the ten-message run above, stop after message 139 or use the first ten rows of the standard run. The standard runner checks those signatures against the vectors. The recorded run also counted successful cache fills (0x29) and reuses (0x2A) per signature. Signing time includes the exchanges and companion work through the final response, before independent verification.
-- **Custody.** On Linux x86-64, run `cargo build --release --locked --example custody_timing`, then run `taskset -c 0-3 target/release/examples/custody_timing` using four CPUs available on that host. The harness times fresh key setup and each signature, keeps the prepared tree in memory and verifies each result outside the timer. Record the source commit, CPU model and SHA instruction availability with the CSV. For both runs the nearest-rank p90 is the 27th of 30 sorted observations.
+- **Ledger.** Build the firmware as described in the [device guide](ledger.md). With the selected fixture running on an unlocked Nano S Plus, run `python3 host/measure_ledger.py --usb --app-hash HASH --os-version VERSION selected-ledger.csv` from the checkout that built it. Take the hash from the build's `zpq-fixture.sha256` and the version from the device's settings. For a Flex, build with `LEDGER_SDK_TAG=v26.6.5 ./ledger/build.sh flex` and add `--device Flex`. The runner starts with an empty companion cache, sets up one key and signs public fixture messages 130 through 159. Each signature passes independent verification. For the ten-message run above, stop after message 139 or use the first ten rows of the standard run. The standard runner checks those signatures against the vectors. The recorded run also counted successful cache fills (0x29) and reuses (0x2A) per signature. Signing time includes the exchanges and companion work through the final response, before independent verification. Then `python3 host/check_ledger_timings.py selected-ledger.csv` checks every signature of the full 30-message run against the reference signer.
+- **Custody.** On Linux x86-64, run `cargo build --release --locked --example custody_timing`, then run `taskset -c 0-3 target/release/examples/custody_timing` using four CPUs available on that host. The harness times fresh key setup and each signature, keeps the prepared tree in memory and verifies each result outside the timer. Each row carries its signature's SHA-256. Record the source commit, the executable's SHA-256, the OS version, the CPU model and SHA instruction availability with the CSV. For both runs the nearest-rank p90 is the 27th of 30 sorted observations.
+
+## Provenance and re-measurement
+
+Each raw sample in `ledger-timings.csv`, `custody-timings.csv` and `hardware-timings.csv` ends with the provenance of its run. A field reads `unrecorded` where the run did not record it.
+
+| Column | Meaning |
+| --- | --- |
+| `revision` | Source commit of the measured build |
+| `app_hash` | SHA-256 of the Ledger application, or of the custody executable |
+| `os_version` | Device OS version, or `speculos` in the emulator |
+| `transport` | `usb`, `speculos`, or `none` for an in-process custody run |
+| `status` | `current` or `historical` |
+
+The custody samples also name the `cpu`. `host/measure_ledger.py` fills these columns and marks its run current, because it stops unless the device reproduces the checked-in public key and first ten signatures. Mark a run historical once the construction changes.
+
+`host/check_ledger_timings.py` ties a Ledger run to the construction. It counts a run only if the run is current and each signature's SHA-256 equals the reference signer's: [`ledger-signature-hashes.csv`](../vectors/ledger-signature-hashes.csv) lists messages 130 through 159, and [`SHA256SUMS`](../vectors/SHA256SUMS) lists every other checked-in signature by name. `ZPQ_BLESS=1 cargo test` regenerates both files with the other vectors. On `ledger-timings.csv` the check exits 1, because none of its 90 SHA-2 signatures matches the reference.
+
+The BLAKE2s parent streaming run reproduces the current vectors for messages 130 through 139, but its CSV holds ten signatures and predates these columns. The current construction still needs two runs:
+
+1. A physical Nano S Plus running the release image: fresh setup, then messages 130 through 159 over USB with `host/measure_ledger.py`. The check accepts the run once all 30 signatures match.
+2. Custody on four x86-64 vCPUs without SHA-NI, built from the current tree: three trials of fresh setup and 30 signatures, with signature digests.
 
 ## Historical baseline
 
