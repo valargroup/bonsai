@@ -34,12 +34,21 @@ fn checked_calls_give_the_unchecked_key_and_signature_in_both_modes() {
         assert_eq!(key.public_key(), unchecked.public_key(), "{mode:?}");
         for message in [&b""[..], MESSAGE, &[0xa5; 52]] {
             let signature = key.sign(message).unwrap();
+            assert!(crate::is_canonical(&key.public_key(), message, &signature));
             assert!(
                 signature == unchecked.sign_once(message).unwrap(),
                 "{mode:?}"
             );
         }
     }
+}
+
+#[test]
+fn public_sign_withholds_the_signature_if_the_counter_check_fails() {
+    let key = regular_key();
+    let (result, fired) = fault::inject(Site::CanonicalCounters, 0, BIT, || key.sign(MESSAGE));
+    assert!(fired);
+    assert_eq!(result.err(), Some(SignError::NotCanonical));
 }
 
 /// Each class of fault site that one signature reaches: every kind of F, H and T output that

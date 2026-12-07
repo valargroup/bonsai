@@ -53,6 +53,8 @@ pub(crate) enum Site {
     /// The decision of a key-material check. A fault passes a changed key material or fails an
     /// intact one.
     KeyMaterialCheck,
+    /// The signer’s decision that every layer used its smallest qualifying counter.
+    CanonicalCounters,
 }
 
 /// A value the hook can corrupt.
