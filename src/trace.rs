@@ -2,7 +2,7 @@
 //! the `trace` feature.
 //!
 //! [`SigningKey::sign_traced`](crate::SigningKey::sign_traced) and
-//! [`SigningKey::from_seeds_traced`](crate::SigningKey::from_seeds_traced) produce the same keys
+//! [`SigningKey::from_seed_traced`](crate::SigningKey::from_seed_traced) produce the same keys
 //! and signatures as the untraced calls, and also report how long each phase took by a clock
 //! the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.

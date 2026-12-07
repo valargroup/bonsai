@@ -31,16 +31,8 @@ pub enum KeyMode {
     Custody = 1,
 }
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from both secret inputs. The BLAKE2b key is the
-/// first input followed by the second, so changing either input changes both secrets. The BLAKE2b
-/// message is the key label, the mode and role bytes, then the BLAKE2b-512 hash of the parameter
-/// block, so a change to any parameter or label also gives unrelated secrets.
-pub(crate) fn derive_secrets(mut first: Node, mut second: Node, mode: KeyMode) -> (Node, Node) {
-    let mut key = [0; 2 * N];
-    key[..N].copy_from_slice(&first);
-    key[N..].copy_from_slice(&second);
-    first.zeroize();
-    second.zeroize();
+/// Both roles use the entire secret. Mode, role and the parameter hash separate their outputs.
+pub(crate) fn derive_secrets(mut key: [u8; 2 * N], mode: KeyMode) -> (Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| -> Node {
         let mut mac = KeyedBlake2b::new(&key, KEY_LABEL);
@@ -64,8 +56,9 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Derives both `SK.seed` and `SK.prf` from the ordered pair (`first_secret`, `second_secret`)
-    /// and the selected mode. Choose a fresh uniform public seed `pk_seed` for each
+    /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode.
+    /// Generate the secret uniformly at random or derive it with a keyed pseudorandom function.
+    /// Retain the mode for recovery. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     /// Use separate paths across modes and scheme revisions. Key derivation uses
     /// `pk_seed` unchanged, even when the signing secrets change.
@@ -73,27 +66,21 @@ impl SigningKey {
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     #[must_use]
-    pub fn from_seeds(
-        mode: KeyMode,
-        first_secret: Node,
-        second_secret: Node,
-        pk_seed: Node,
-    ) -> Self {
+    pub fn from_seed(mode: KeyMode, secret: [u8; 2 * N], pk_seed: Node) -> Self {
         #[cfg(feature = "std")]
         let workers = std::thread::available_parallelism().map_or(1, usize::from);
         #[cfg(not(feature = "std"))]
         let workers = 1;
-        Self::build(mode, first_secret, second_secret, pk_seed, workers)
+        Self::build(mode, secret, pk_seed, workers)
     }
 
-    /// [`Self::from_seeds`], also timing each phase of the key setup with `clock`, which
+    /// [`Self::from_seed`], also timing each phase of the key setup with `clock`, which
     /// returns nanoseconds. Gives the same key.
     #[cfg(feature = "trace")]
     #[must_use]
-    pub fn from_seeds_traced(
+    pub fn from_seed_traced(
         mode: KeyMode,
-        first_secret: Node,
-        second_secret: Node,
+        secret: [u8; 2 * N],
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
@@ -102,21 +89,15 @@ impl SigningKey {
         #[cfg(not(feature = "std"))]
         let workers = 1;
         let mut stopwatch = Stopwatch::new(clock);
-        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
+        let (sk_seed, sk_prf) = derive_secrets(secret, mode);
         let secrets_ns = stopwatch.lap();
         let (key, top) =
             Self::build_derived(mode, sk_seed, sk_prf, pk_seed, workers, &mut stopwatch);
         (key, KeygenTrace { secrets_ns, top })
     }
 
-    pub(crate) fn build(
-        mode: KeyMode,
-        first_secret: Node,
-        second_secret: Node,
-        pk_seed: Node,
-        workers: usize,
-    ) -> Self {
-        let (sk_seed, sk_prf) = derive_secrets(first_secret, second_secret, mode);
+    pub(crate) fn build(mode: KeyMode, secret: [u8; 2 * N], pk_seed: Node, workers: usize) -> Self {
+        let (sk_seed, sk_prf) = derive_secrets(secret, mode);
         Self::build_derived(
             mode,
             sk_seed,
@@ -496,7 +477,7 @@ mod streamed_fors_tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seeds(KeyMode::Regular, [1; N], [2; N], [3; N]);
+        let key = SigningKey::from_seed(KeyMode::Regular, [1; 2 * N], [3; N]);
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

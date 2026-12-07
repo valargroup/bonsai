@@ -23,13 +23,13 @@ As a library, `zpq_blake2_160::verify(public_key, message, signature) -> bool` t
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
 
-let (first_secret, second_secret, pk_seed) = ([1; 20], [2; 20], [3; 20]); // Public example only.
-let key = SigningKey::from_seeds(KeyMode::Regular, first_secret, second_secret, pk_seed);
+let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
+let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
 let signature = key.sign(b"message");
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 ```
 
-`from_seeds` uses both `first_secret` and `second_secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
+`from_seed` uses the entire 40-byte `secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
 
 The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
 
@@ -37,7 +37,7 @@ The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer
 
 Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. All five scheme labels remain at v1. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
 
-For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing all three inputs would reuse the public seed even though the signing secrets change.
+For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing the same secret and public seed would reuse the public seed even though the signing secrets change.
 
 ## Parameters
 

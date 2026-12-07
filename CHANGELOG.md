@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Replace `SigningKey::from_seeds` and `from_seeds_traced` with `from_seed` and
+  `from_seed_traced`. Concatenate the two 0.4.0 20-byte secrets in argument order
+  to form the 40-byte secret. Keep the same mode and public seed to recover
+  the same key and deterministic signatures.
+
 ## 0.4.0 (2026-12-06)
 
 ### Breaking changes
