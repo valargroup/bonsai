@@ -96,11 +96,80 @@ fn signs_the_fixture_and_spend_messages_like_the_reference() {
             assert!(signature == expected, "{name}, {pass} the cache");
         }
     }
-    assert_eq!(signer.start(&[0; MAX_MESSAGE_BYTES + 1]), None);
+    assert_eq!(
+        signer.start(&[0; MAX_MESSAGE_BYTES + 1]),
+        Err(StartError::MessageTooLong)
+    );
+}
+
+/// A start needs a key whose setup is complete. Before any setup and part way through one, it
+/// returns `NotReady` and starts nothing. A message too long to sign gives `MessageTooLong`
+/// even then, so the app still answers 0x6E03 for it. The refused starts leave the setup to
+/// continue, and the setup completes with the reference signer's public key.
+#[test]
+fn a_start_without_a_finished_key_starts_nothing() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let message = vector("spend-main.msg");
+    let refuse = |signer: &mut Signer| {
+        assert_eq!(signer.start(&message), Err(StartError::NotReady));
+        let refused = signer.start(&[0; MAX_MESSAGE_BYTES + 1]);
+        assert_eq!(refused, Err(StartError::MessageTooLong));
+        assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), None);
+    };
+    let mut signer = Signer::new();
+    refuse(&mut signer);
+    signer.begin_setup(0);
+    let mut page = [0; LEAF_PAGE_BYTES];
+    signer.top_leaf_page(&mut page).unwrap();
+    refuse(&mut signer);
+    while signer.public_key().is_none() {
+        signer.top_leaf_page(&mut page).unwrap();
+    }
+    assert_eq!(signer.public_key(), Some(reference.public_key()));
+}
+
+/// A refused start ends the signature in progress, as an accepted one does. After each of two
+/// refused starts in a row, the piece buffer is all zero, and no chunk, top path or cache
+/// command reaches the old signature. The key stays: the next starts sign the shortest and the
+/// longest message the device accepts, empty and 67 bytes, like the reference signer.
+#[test]
+fn a_refused_start_ends_the_signature_and_keeps_the_key() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let message = vector("spend-main.msg");
+    let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
+    let mut signer = Signer::new();
+    setup(&mut signer);
+    signer.start(&message).unwrap();
+    assert!(signer.top_path(&top_path[..240], true));
+    assert!(signer.top_path(&top_path[240..], false));
+    drain(&mut signer, &mut Vec::new(), FORS_END + CHUNK_BYTES);
+    // The longest message a short APDU carries is 255 bytes.
+    for length in [MAX_MESSAGE_BYTES + 1, 255] {
+        let refused = signer.start(&vec![0; length]);
+        assert_eq!(refused, Err(StartError::MessageTooLong), "{length} bytes");
+        assert!(
+            signer.piece == [0; MAX_PIECE_BYTES],
+            "the piece stayed after {length} bytes"
+        );
+        assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), None);
+        assert!(!signer.top_path(&top_path[..240], true));
+        assert!(signer.fill_cache(0).is_none());
+        assert!(signer.use_cache(0, &[0; LOWER_PATH_BYTES + 32]).is_none());
+    }
+    for length in [0, MAX_MESSAGE_BYTES] {
+        let message: Vec<u8> = (0..length).map(|i| (3 * i + 1) as u8).collect();
+        let expected = reference.sign(&message).unwrap();
+        let top_path = &expected[SIGNATURE_BYTES - TOP_PATH_BYTES..];
+        let signature = sign(&mut signer, &message, top_path, &mut [None, None]);
+        assert!(signature == expected, "{length} bytes");
+    }
 }
 
 /// A signature dropped mid-piece leaves the unsent rest of that piece, here part of a one-time
-/// signature, in the piece buffer. Starting another signature or another key setup wipes it.
+/// signature, in the piece buffer. Starting another signature or another key setup wipes it and
+/// ends the signature, and so does a start that refuses a message too long to sign.
 #[test]
 fn abandoning_a_signature_wipes_its_unsent_piece() {
     let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
@@ -109,8 +178,12 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
     let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
     let mut signer = Signer::new();
     setup(&mut signer);
-    let abandon: [fn(&mut Signer, &[u8]); 2] = [
-        |signer, message| assert!(signer.start(message).is_some()),
+    let abandon: [fn(&mut Signer, &[u8]); 3] = [
+        |signer, message| assert!(signer.start(message).is_ok()),
+        |signer, _| {
+            let refused = signer.start(&[0; MAX_MESSAGE_BYTES + 1]);
+            assert_eq!(refused, Err(StartError::MessageTooLong));
+        },
         |signer, _| signer.begin_setup(1),
     ];
     for abandon in abandon {
@@ -125,6 +198,7 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
             .any(|&byte| byte != 0));
         abandon(&mut signer, &message);
         assert_eq!(signer.piece, [0; MAX_PIECE_BYTES]);
+        assert_eq!(signer.next_chunk(&mut [0; CHUNK_BYTES]), None);
     }
 }
 

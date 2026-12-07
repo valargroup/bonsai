@@ -1,7 +1,7 @@
 //! Stream a public test signature over short APDUs.
 use crate::{
     fixture,
-    scheme::{wipe, KeySetup, Stream, MAX_PIECE_BYTES, N},
+    scheme::{wipe, KeySetup, Stream, MAX_MESSAGE_BYTES, MAX_PIECE_BYTES, N},
 };
 use core::mem::MaybeUninit;
 use zeroize::Zeroize;
@@ -11,6 +11,15 @@ mod tests;
 pub const CHUNK_BYTES: usize = 255;
 /// Public leaves per reply, for the top tree at setup and for cached bottom trees.
 pub const LEAF_PAGE_BYTES: usize = 12 * N;
+/// Why [`Signer::start`] started no signature.
+#[derive(Debug, PartialEq)]
+pub enum StartError {
+    /// No key is set up, or no randomizer counter selects a leaf in the live subtrees.
+    NotReady,
+    /// The message is longer than [`MAX_MESSAGE_BYTES`].
+    MessageTooLong,
+}
+
 pub struct Signer {
     /// The key, from the start of its setup until a new setup or the signer drops it. Completing
     /// the setup neither copies nor moves it.
@@ -87,19 +96,26 @@ impl Signer {
     }
 
     /// Drops any signature in progress, wiping the unsent rest of its piece, and starts one of
-    /// `message`. Returns the selected top leaf, or `None` without a key or for a message longer
-    /// than `scheme::MAX_MESSAGE_BYTES`.
-    pub fn start(&mut self, message: &[u8]) -> Option<u16> {
-        let key = self.key.get()?.key()?;
+    /// `message`. Returns the selected top leaf. A start that the signer refuses still drops the
+    /// signature in progress.
+    pub fn start(&mut self, message: &[u8]) -> Result<u16, StartError> {
         self.stream.clear();
         wipe(&mut self.piece);
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
-        let stream = key.start(message)?;
+        if message.len() > MAX_MESSAGE_BYTES {
+            return Err(StartError::MessageTooLong);
+        }
+        let key = self
+            .key
+            .get()
+            .and_then(KeySetup::key)
+            .ok_or(StartError::NotReady)?;
+        let stream = key.start(message).ok_or(StartError::NotReady)?;
         let index = stream.top_index(key);
         self.stream.set(stream);
-        Some(index)
+        Ok(index)
     }
 
     pub fn fill_cache(&mut self, layer: u8) -> Option<([u8; 8 * N + 32], usize)> {
