@@ -48,7 +48,7 @@ const MESSAGE_DIGESTS: usize = 4;
 impl Counts {
     /// Adds `n` to counter `which`.
     fn add(&self, which: usize, n: u32) {
-        self.0[which].set(self.0[which].get() + n);
+        self.0[which].set(self.0[which].get().saturating_add(n));
     }
 
     /// Counts `calls` T calls over `nodes` nodes and their BLAKE2b-512 blocks after the seed block.

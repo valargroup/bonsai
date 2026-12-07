@@ -18,10 +18,3 @@ pub fn secret(iteration: u32) -> [u8; 2 * N] {
 pub fn public_seed(iteration: u32) -> [u8; N] {
     core::array::from_fn(|i| fixture_byte(iteration, 2, i))
 }
-
-pub fn message(iteration: u32) -> [u8; 36] {
-    let mut message = [0; 36];
-    message[..32].copy_from_slice(b"ZPQ-B2SB-160 fixture message no.");
-    message[32..].copy_from_slice(&iteration.to_be_bytes());
-    message
-}

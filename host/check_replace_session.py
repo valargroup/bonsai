@@ -10,7 +10,7 @@ from pathlib import Path
 
 from check_emulator import expect_status
 from check_recovery import HostStopped, Interruptible
-from sign_fixture import setup_key, sign
+from sign_fixture import fixture_message, setup_key, sign
 from transport import SpeculosTransport
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
@@ -28,7 +28,7 @@ def main():
         raise ValueError("fixture public key differs")
     app.stop_after = 3
     try:
-        sign(app, key, top, {}, 130)
+        sign(app, key, top, {}, fixture_message(130))
     except HostStopped:
         pass
     else:
@@ -49,7 +49,7 @@ def main():
         raise ValueError("key 1's public key is missing or equals key 0's")
     expect_status(lambda: app.send(0x21), 0x6985)
     restored, top = setup_key(app, 0)
-    if restored != key or sign(app, restored, top, {}, 130) != expected:
+    if restored != key or sign(app, restored, top, {}, fixture_message(130)) != expected:
         raise ValueError("restoring key 0 did not reproduce vector 130")
     print("Key 1 replaced a signature in progress; every stale command was refused until its "
           "setup completed; key 0 reproduced vector 130.")

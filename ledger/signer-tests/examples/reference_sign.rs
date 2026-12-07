@@ -1,8 +1,8 @@
 //! Prints the reference signer's public key for fixture key 0, then its signature of each message
 //! given in hex, one hex line each. The emulator checks compare the app's signatures with these:
-//! `cargo run --manifest-path ledger/host-test/Cargo.toml --example reference_sign -- <hex>...`
+//! `cargo run --manifest-path ledger/signer-tests/Cargo.toml --example reference_sign -- <hex>...`
 use zpq_blake2_160::{KeyMode, SigningKey};
-use zpq_fixture_host_test::fixture;
+use zpq_fixture_signer_tests::fixture;
 
 fn main() {
     let key = SigningKey::from_seed(

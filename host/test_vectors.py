@@ -49,6 +49,16 @@ class Vectors(unittest.TestCase):
                 self.assertTrue(verify(key, (VECTORS / f"{i}.msg").read_bytes(),
                                        (VECTORS / f"{i}.sig").read_bytes()))
 
+    def test_spend_signatures(self):
+        """The 52-byte Mainnet and 55-byte Regtest messages a Zcash spend signs."""
+        key = (VECTORS / "pk.bin").read_bytes()
+        for network, length in (("main", 52), ("regtest", 55)):
+            with self.subTest(network=network):
+                message = (VECTORS / f"spend-{network}.msg").read_bytes()
+                self.assertEqual(len(message), length)
+                self.assertEqual(message[1:1 + message[0]], b"ZCASH/PQ/OUT/" + network.encode() + b"\x00\x01")
+                self.assertTrue(verify(key, message, (VECTORS / f"spend-{network}.sig").read_bytes()))
+
     def test_labelled_cases(self):
         """Agree with the Rust reference on every case, valid or not."""
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]

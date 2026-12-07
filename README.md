@@ -60,7 +60,7 @@ The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmwa
 
 ```sh
 cargo test --locked
-(cd host && python3 -m unittest test_vectors test_transport test_fors_keys)
+(cd host && python3 -m unittest test_vectors test_transport test_fors_keys test_sign_fixture)
 ```
 
 The Rust tests check that the files under `vectors/` are exactly what the reference signer produces, that a second verifier written in Python agrees on every labelled case, and that changing any single byte of a signature, key or message is rejected.

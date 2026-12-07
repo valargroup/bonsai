@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 
-from sign_fixture import setup_key, sign
+from sign_fixture import fixture_message, setup_key, sign
 from transport import ApduError, SpeculosTransport
 from check_recovery import HostStopped, Interruptible
 
@@ -59,7 +59,7 @@ def interrupt(app, pk, top, cache, baseline, response):
     app.chunks.clear()
     app.stop_after = response
     try:
-        sign(app, pk, top, cache, 130)
+        sign(app, pk, top, cache, fixture_message(130))
     except HostStopped:
         if app.chunks != baseline[:response]:
             raise ValueError(f"the interrupted stream differs at response {response}")
@@ -78,13 +78,13 @@ def main():
     cache = {}
     with boot(args.model, args.binary) as app:
         pk, top = setup_key(app, 0)
-        if pk != key or sign(app, pk, top, cache, 130) != expected:
+        if pk != key or sign(app, pk, top, cache, fixture_message(130)) != expected:
             raise ValueError("the baseline differs from vector 130")
         baseline = app.chunks.copy()
         interrupt(app, pk, top, cache, baseline, 1)
     for response in range(1, len(baseline) + 1):
         with boot(args.model, args.binary) as app:
-            for ins, data in [(0x21, b""), (0x28, b""), (0x25, (130).to_bytes(4, "big"))]:
+            for ins, data in [(0x21, b""), (0x28, b""), (0x25, fixture_message(130))]:
                 try:
                     app.send(ins, data=data)
                 except ApduError as error:
@@ -96,7 +96,7 @@ def main():
             if pk != key:
                 raise ValueError("the public key after the restart differs")
             app.chunks.clear()
-            retry = sign(app, pk, top, cache, 130)
+            retry = sign(app, pk, top, cache, fixture_message(130))
             if retry != expected or app.chunks != baseline:
                 raise ValueError(f"the retry after response {response} differs from vector 130")
             print(json.dumps(dict(killed_after=response, retry_sha256=hashlib.sha256(retry).hexdigest())),

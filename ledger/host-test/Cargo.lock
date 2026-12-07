@@ -166,6 +166,7 @@ dependencies = [
  "hybrid-array",
  "typenum",
  "zerocopy",
+ "zeroize",
  "zpq-blake2-160",
  "zpq-fixture-host-sdk",
 ]

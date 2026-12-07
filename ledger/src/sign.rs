@@ -1,8 +1,11 @@
 //! Stream a public test signature over short APDUs.
 use crate::{
     fixture,
-    scheme::{Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
+    scheme::{wipe, Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
 };
+#[cfg(test)]
+mod tests;
+
 pub const CHUNK_BYTES: usize = 255;
 /// Public leaves per reply, for the top tree at setup and for cached bottom trees.
 pub const LEAF_PAGE_BYTES: usize = 12 * N;
@@ -18,6 +21,7 @@ pub struct Signer {
 }
 
 impl Signer {
+    #[allow(clippy::new_without_default)] // The app makes its one signer with `new`.
     pub const fn new() -> Self {
         Signer {
             setup: None,
@@ -43,13 +47,17 @@ impl Signer {
         }
         let len = (self.piece_len - self.sent).min(CHUNK_BYTES);
         out[..len].copy_from_slice(&self.piece[self.sent..self.sent + len]);
+        wipe(&mut self.piece[self.sent..self.sent + len]);
         self.sent += len;
         Some(len)
     }
 
-    /// Drops the current key and any signature in progress, and starts setting up a new key.
+    /// Drops the current key and any signature in progress, and starts setting up a new key. It
+    /// wipes the unsent rest of the piece in progress, and dropping the key wipes its secrets.
+    /// The new cache key voids every tag made under the old one, so the old one needs no wipe.
     pub fn begin_setup(&mut self, iteration: u32) {
         ledger_device_sdk::random::rand_bytes(&mut self.cache_secret);
+        wipe(&mut self.piece);
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
@@ -66,8 +74,11 @@ impl Signer {
         let setup = self.setup.as_mut()?;
         let len = setup.next_leaves(out);
         if setup.is_complete() {
-            let key = self.setup.take().and_then(KeySetup::finish);
-            self.session = key.map(|key| (key, None));
+            self.session = setup.finish().map(|key| (key, None));
+            // Dropping the setup in place wipes its copy of the key. Neither moving the key out
+            // nor `zeroize` on the slot would: `zeroize` ends by writing a whole `None` over the
+            // slot, and the bytes of that `None` past its tag can be the moved key's.
+            self.setup = None;
         }
         Some(len)
     }
@@ -81,13 +92,17 @@ impl Signer {
         Some(self.session.as_ref()?.0.upper_siblings())
     }
 
-    pub fn start(&mut self, iteration: u32) -> Option<u16> {
+    /// Drops any signature in progress, wiping the unsent rest of its piece, and starts one of
+    /// `message`. Returns the selected top leaf, or `None` without a key or for a message longer
+    /// than `scheme::MAX_MESSAGE_BYTES`.
+    pub fn start(&mut self, message: &[u8]) -> Option<u16> {
         let (key, current) = self.session.as_mut()?;
         *current = None;
+        wipe(&mut self.piece);
         self.sent = 0;
         self.piece_len = 0;
         self.public_leaves_len = 0;
-        let stream = key.start(&fixture::message(iteration))?;
+        let stream = key.start(message)?;
         let index = stream.top_index(key);
         *current = Some(stream);
         Some(index)
@@ -127,5 +142,12 @@ impl Signer {
             Some((key, Some(stream))) => stream.accept_top_path(key, path, more),
             _ => false,
         }
+    }
+}
+
+impl Drop for Signer {
+    fn drop(&mut self) {
+        wipe(&mut self.piece);
+        wipe(&mut self.cache_secret);
     }
 }

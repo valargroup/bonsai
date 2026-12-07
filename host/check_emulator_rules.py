@@ -8,7 +8,7 @@ progress, so the next `0x21 Next` returns 0x6985.
 device-testing-13: a cache tag made under an all-zero key is rejected and causes one refill.
 
 Every check runs, and the script lists each failure before it exits with status 1. The reference
-signatures come from `ledger/host-test`'s `reference_sign` example, which runs the reference
+signatures come from `ledger/signer-tests`'s `reference_sign` example, which runs the reference
 signer of this checkout.
 """
 import argparse
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 from check_emulator import CacheCommands
-from sign_fixture import FORS_END, path_for, setup_key, sign
+from sign_fixture import fixture_message, FORS_END, path_for, setup_key, sign
 from transport import ApduError, SpeculosTransport
 from verify import NODE_BYTES, SIGNATURE_BYTES, WOTS_BYTES, verify
 
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def spend_message(network):
     """The message a Zcash spend signs on `network` (protocol ZIP, "Signing contexts"): the context
     length, `ZCASH/PQ/OUT/<network>` followed by 00 01, then a 32-byte digest. The digest bytes
-    match `ledger/host-test/src/support.rs`."""
+    match `ledger/signer-tests/src/support.rs`."""
     context = b"ZCASH/PQ/OUT/" + network.encode() + b"\x00\x01"
     digest = bytes(0xa5 ^ ((i * 37) & 0xff) for i in range(32))
     return bytes([len(context)]) + context + digest
@@ -38,7 +38,7 @@ def reference_signatures(messages):
     """The reference signer's public key for fixture key 0 and its signature of each message."""
     lines = subprocess.run(
         ["cargo", "run", "--quiet", "--locked", "--manifest-path",
-         str(ROOT / "ledger/host-test/Cargo.toml"), "--example", "reference_sign", "--"]
+         str(ROOT / "ledger/signer-tests/Cargo.toml"), "--example", "reference_sign", "--"]
         + [message.hex() for message in messages],
         check=True, capture_output=True, text=True, cwd=ROOT,
     ).stdout.split()
@@ -91,7 +91,7 @@ def check_spend_messages(app, pk, top, failures):
 
 
 def check_rejected_start(app, pk, top, failures):
-    leaf = int.from_bytes(app.send(0x25, data=(130).to_bytes(4, "big")), "big")
+    leaf = int.from_bytes(app.send(0x25, data=fixture_message(130)), "big")
     path = path_for(top, leaf)
     app.send(0x26, p1=1, data=path[:240])
     app.send(0x26, data=path[240:])
@@ -114,7 +114,7 @@ def check_rejected_start(app, pk, top, failures):
 def check_zero_key_tag(app, pk, top, failures):
     expected = (ROOT / "vectors/130.sig").read_bytes()
     cache = {}
-    sign(app, pk, top, cache, 130)
+    sign(app, pk, top, cache, fixture_message(130))
     key = next(key for key in cache if key[1] == 0)
     levels, _ = cache[key]
     _, layer, tree = key
@@ -126,7 +126,7 @@ def check_zero_key_tag(app, pk, top, failures):
     ).digest()
     cache[key] = (levels, forged)
     app.accepted.clear()
-    signature = sign(app, pk, top, cache, 130)
+    signature = sign(app, pk, top, cache, fixture_message(130))
     if signature != expected or app.accepted != [(0x29, 0), (0x2a, 1)]:
         failures.append(f"device-testing-13: a zero-key tag gave the cache commands {app.accepted}")
 

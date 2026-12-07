@@ -634,4 +634,5 @@ dependencies = [
  "ledger_device_sdk",
  "typenum",
  "zerocopy",
+ "zeroize",
 ]
