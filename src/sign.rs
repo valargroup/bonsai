@@ -33,6 +33,8 @@ pub enum KeyMode {
 
 /// Both roles use the entire secret. Mode, role and the parameter hash separate their outputs.
 pub(crate) fn derive_secrets(mut key: [u8; 2 * N], mode: KeyMode) -> (Node, Node) {
+    #[cfg(test)]
+    crate::record::call(crate::record::Role::Parameters, &[&PARAMETER_BLOCK]);
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| -> Node {
         let mut mac = KeyedBlake2b::new(&key, KEY_LABEL);

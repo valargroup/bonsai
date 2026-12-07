@@ -23,6 +23,17 @@ pub(crate) fn digits(
 ) -> (bool, Digits) {
     #[cfg(feature = "trace")]
     crate::trace::count_digits();
+    #[cfg(all(test, feature = "sign"))]
+    crate::record::call(
+        crate::record::Role::Digit,
+        &[
+            WOTS_LABEL,
+            &hashes.pk_seed,
+            &key.address(Kind::WotsChain, [key.leaf, 0, 0]),
+            message,
+            counter,
+        ],
+    );
     let digest = digit_prefix(&hashes.pk_seed, key, message)
         .chain_update(counter)
         .finalize();
@@ -61,12 +72,21 @@ pub(crate) struct DigitSearch(Blake2s256);
 #[cfg(feature = "sign")]
 impl DigitSearch {
     pub(crate) fn new(pk_seed: &Node, key: Position, message: &Node) -> Self {
+        #[cfg(test)]
+        crate::record::digit_prefix(&[
+            WOTS_LABEL,
+            pk_seed,
+            &key.address(Kind::WotsChain, [key.leaf, 0, 0]),
+            message,
+        ]);
         Self(digit_prefix(pk_seed, key, message))
     }
 
     pub(crate) fn try_counter(&self, counter: &[u8; WOTS_COUNTER_BYTES]) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
         crate::trace::count_digits();
+        #[cfg(test)]
+        crate::record::digit_counter(counter);
         let digest = self.0.clone().chain_update(counter).finalize();
         // The protocol reads digest bytes most significant bit first.
         let words = core::array::from_fn(|i| {

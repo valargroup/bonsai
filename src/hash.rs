@@ -100,6 +100,8 @@ impl Hashes {
     pub(crate) fn f(&self, address: Address, value: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_f();
+        #[cfg(all(test, feature = "sign"))]
+        crate::record::seeded(crate::record::Role::F, &self.pk_seed, 64, address, &[value]);
         truncate(
             &Blake2s256::from_core(self.short.clone())
                 .chain_update(address)
@@ -112,6 +114,14 @@ impl Hashes {
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_h();
+        #[cfg(all(test, feature = "sign"))]
+        crate::record::seeded(
+            crate::record::Role::H,
+            &self.pk_seed,
+            64,
+            address,
+            &[left, right],
+        );
         truncate(
             &Blake2s256::from_core(self.short.clone())
                 .chain_update(address)
@@ -125,6 +135,14 @@ impl Hashes {
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
+        #[cfg(all(test, feature = "sign"))]
+        crate::record::seeded(
+            crate::record::Role::T,
+            &self.pk_seed,
+            128,
+            address,
+            &[nodes.as_flattened()],
+        );
         truncate(
             &Blake2b512::from_core(self.long.clone())
                 .chain_update(address)
@@ -163,6 +181,11 @@ pub(crate) fn inner_hash(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
 ) -> [u8; 64] {
+    #[cfg(all(test, feature = "sign"))]
+    crate::record::call(
+        crate::record::Role::First,
+        &[MESSAGE_LABEL, randomizer, public_key, message],
+    );
     Blake2b512::new()
         .chain_update(MESSAGE_LABEL)
         .chain_update(randomizer)
@@ -180,6 +203,8 @@ pub(crate) fn message_hash(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
 ) -> [u8; 64] {
+    #[cfg(all(test, feature = "sign"))]
+    crate::record::digest(randomizer, public_key, message);
     Blake2b512::new()
         .chain_update(DIGEST_LABEL)
         .chain_update(randomizer)

@@ -22,6 +22,7 @@ use std::{
     vec::Vec,
 };
 
+mod hash_inputs;
 mod params;
 mod reference_vectors;
 
