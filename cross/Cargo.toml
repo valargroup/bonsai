@@ -34,4 +34,10 @@ required-features = ["std"]
 name = "decide"
 path = "src/bin/decide.rs"
 
+# device-testing-27: the signer's heap high-water mark during setup and signing.
+[[bin]]
+name = "signer-heap"
+path = "src/bin/signer_heap.rs"
+required-features = ["sign"]
+
 [workspace]

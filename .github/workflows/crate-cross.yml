@@ -142,3 +142,16 @@ jobs:
       - name: The WebAssembly verifier's decisions
         working-directory: cross
         run: python3 check_wasm_verify.py
+
+  signer-heap:
+    name: Signer heap within the device budget (device-testing-27)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - name: Heap high-water marks
+        run: cargo run --locked --release --manifest-path "$CROSS" --features sign --bin signer-heap
