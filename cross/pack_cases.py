@@ -26,7 +26,7 @@ def main():
     parser.add_argument("out", type=Path, help="output prefix")
     parser.add_argument("--kat", type=Path)
     parser.add_argument("samples", nargs="*", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     labels = []
     with args.out.with_suffix(".bin").open("wb") as stream:
         for valid, *fields in cases(args.kat, args.samples):
