@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 import generate_vectors
+import generate_zip_vectors
 import reference as ref
 import verify as host_verify
 
@@ -262,12 +263,13 @@ class Provenance(unittest.TestCase):
 
 @unittest.skipUnless(SCHEDULED, "scheduled: set BONSAI_SCHEDULED=1")
 class Regeneration(unittest.TestCase):
-    """scheme-testing-2: the reference signer reproduces every file under vectors/ byte for
-    byte, high-volume keys included."""
+    """scheme-testing-2 and vector-testing-1: the reference signer reproduces every file under
+    vectors/ byte for byte, high-volume keys included."""
 
     def test_the_generator_reproduces_every_file(self):
         data = kat()
-        files = generate_vectors.generate(data["hash_table"]["name"], data["crate_version"], None)
+        files = generate_zip_vectors.generate(data["hash_table"]["name"], data["crate_version"],
+                                              None)
         self.assertEqual(sorted(files), sorted(path.name for path in VECTORS.iterdir()))
         for name, contents in files.items():
             with self.subTest(file=name):
