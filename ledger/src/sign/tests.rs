@@ -222,6 +222,38 @@ fn abandoning_a_signature_wipes_its_unsent_piece() {
     }
 }
 
+/// Dropping the signer mid-piece wipes the unsent rest of the piece and the cache key.
+#[test]
+fn dropping_the_signer_wipes_its_piece_and_cache_key() {
+    let [first, second, pk_seed] = [5, 6, 7].map(|role| fixture::seed(role, 0));
+    let reference = SigningKey::from_seeds(KeyMode::Regular, first, second, pk_seed).unwrap();
+    let message = vector("spend-main.msg");
+    let top_path = reference.sign(&message).unwrap()[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
+    let mut memory = Box::<Signer>::new_uninit();
+    let signer = memory.write(Signer::new());
+    setup(signer);
+    signer.start(&message).unwrap();
+    assert!(signer.top_path(&top_path[..240], true));
+    assert!(signer.top_path(&top_path[240..], false));
+    drain(signer, &mut Vec::new(), FORS_END + CHUNK_BYTES);
+    assert!(signer.piece[signer.sent..signer.piece_len]
+        .iter()
+        .any(|&byte| byte != 0));
+    assert!(signer.cache_secret.iter().any(|&byte| byte != 0));
+    let signer: *mut Signer = signer;
+    // SAFETY: the signer is initialized, and the memory does not drop it again. The drop writes
+    // the fields and frees nothing, so their bytes stay initialized.
+    let (piece, cache_secret) = unsafe {
+        signer.drop_in_place();
+        (
+            core::ptr::addr_of!((*signer).piece).read_volatile(),
+            core::ptr::addr_of!((*signer).cache_secret).read_volatile(),
+        )
+    };
+    assert!(piece == [0; MAX_PIECE_BYTES], "the unsent piece stayed");
+    assert_eq!(cache_secret, [0; 32], "the cache key stayed");
+}
+
 /// Once the host has read the whole of a piece, the piece buffer keeps none of it: at the end
 /// of each piece (see `drain`), and after the empty reply that ends the signature, however often
 /// the host asks again. The device computes the lower paths itself here, so every piece passes
