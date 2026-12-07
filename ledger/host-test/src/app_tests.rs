@@ -154,3 +154,75 @@ fn device_testing_6_an_oversized_start_wipes_the_unsent_piece() {
         "device-testing-6: {left} nonzero bytes stay in the piece buffer"
     );
 }
+
+/// device-testing-11 (zips#45 device-3, release-12): the device completes every one-time
+/// counter search of a signature before the first piece leaves it. A forced failure of the last
+/// search (layer 2) leaves zero released bytes, and on a success all three searches have run
+/// when the first byte leaves. The failing search comes from `crate::hooks`.
+///
+/// Expected to fail on main: `Stream::next_piece` sends the randomizer and the FORS proofs
+/// before `xmss_piece` runs any layer's search, and each layer's one-time signature before the
+/// next layer's search.
+#[test]
+fn device_testing_11_no_piece_leaves_before_the_last_search() {
+    use crate::hooks;
+    use zpq_blake2_160::SIGNATURE_BYTES;
+    let expected = reference(0).sign(&fixture::message(130));
+    let mut failures = Vec::new();
+
+    // Paired control: without the hook, the same commands release the whole signature.
+    hooks::reset();
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    host.setup(0).unwrap();
+    let searches_at_setup = hooks::searches();
+    host.start(&130u32.to_be_bytes(), top_path(&expected))
+        .unwrap();
+    let first = host.send(0x21, 0, &[]).unwrap();
+    assert!(!first.is_empty());
+    let searches_before_release = hooks::searches() - searches_at_setup;
+    if searches_before_release != 3 {
+        failures.push(format!(
+            "the first {} bytes left after {searches_before_release} of 3 searches",
+            first.len()
+        ));
+    }
+    let mut signature = first;
+    host.drain(&mut signature, FORS_END).unwrap();
+    for layer in 0..2 {
+        let end = signature.len() + WOTS_BYTES;
+        host.drain(&mut signature, end).unwrap();
+        let entry = host.send(0x29, layer, &[]).unwrap();
+        signature.extend_from_slice(&entry[..LOWER_PATH_BYTES]);
+    }
+    host.drain(&mut signature, SIGNATURE_BYTES).unwrap();
+    assert!(
+        signature == expected,
+        "the control signature equals the reference"
+    );
+    assert_eq!(hooks::searches() - searches_at_setup, 3);
+
+    // The last search finds nothing.
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    host.setup(0).unwrap();
+    hooks::fail_counter_search_after(2);
+    let refused = host
+        .sign(
+            &130u32.to_be_bytes(),
+            top_path(&expected),
+            &mut [None, None],
+        )
+        .unwrap_err();
+    if !refused.released.is_empty() {
+        failures.push(format!(
+            "with the layer-2 search failing, 0x21 released {} bytes before INS {:#04x} \
+             returned {:#06x}",
+            refused.released.len(),
+            refused.ins,
+            refused.status
+        ));
+    }
+    hooks::reset();
+    assert!(failures.is_empty(), "device-testing-11: {failures:#?}");
+}
