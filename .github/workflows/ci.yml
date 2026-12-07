@@ -46,6 +46,19 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE"
           python3 host/check_vector_change.py "$BASE"
 
+  trace:
+    name: Library tests with tracing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The timing helpers survive a clock that steps backwards
+        run: cargo test --locked --features trace --lib trace::tests
+
   firmware:
     name: ${{ matrix.name }}
     strategy:

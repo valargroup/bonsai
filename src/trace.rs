@@ -213,3 +213,36 @@ impl<'a> Stopwatch<'a> {
         }
     }
 }
+
+#[cfg(all(test, feature = "trace", feature = "sign"))]
+mod tests {
+    use super::{time_f, time_t, Stopwatch};
+
+    /// A clock that reads 100, then 40, then 100 again: it steps backwards on every second
+    /// reading, as a wall clock does when it is corrected.
+    fn stepping_back() -> impl FnMut() -> u64 {
+        let mut readings = [100, 40].into_iter().cycle();
+        move || readings.next().unwrap()
+    }
+
+    // scheme-testing-63: tracing changes nothing, so a clock that steps backwards must not
+    // make a timing helper panic. The stopwatch saturates at zero; the helpers must too.
+
+    #[test]
+    fn the_stopwatch_survives_a_clock_that_steps_backwards() {
+        let mut clock = stepping_back();
+        let mut stopwatch = Stopwatch::new(&mut clock);
+        assert_eq!(stopwatch.lap(), 0);
+    }
+
+    #[test]
+    fn time_f_survives_a_clock_that_steps_backwards() {
+        assert_eq!(time_f(3, &mut stepping_back()).0, 0);
+    }
+
+    #[test]
+    fn time_t_survives_a_clock_that_steps_backwards() {
+        assert_eq!(time_t(3, 2, &mut stepping_back()).0, 0);
+        assert_eq!(time_t(3, 53, &mut stepping_back()).0, 0);
+    }
+}
