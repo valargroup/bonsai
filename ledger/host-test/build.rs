@@ -35,7 +35,7 @@ fn main() {
     };
     let tests_mod = |cfg: &str, file: &str| {
         format!(
-            "\n#[cfg({cfg})]\n#[warn(clippy::all)]\n#[path = {:?}]\nmod host_tests;\n",
+            "\n#[cfg({cfg})]\n#[warn(clippy::all)]\n#[path = {:?}]\npub(crate) mod host_tests;\n",
             tests.join(file)
         )
     };
@@ -58,6 +58,21 @@ fn main() {
         &read("scheme.rs"),
         "        (0..=u32::MAX).find_map(|counter| {\n            let hash = prefix",
         "        crate::hooks::counter_range().find_map(|counter| {\n            let hash = prefix",
+    );
+    let scheme = replace_once(
+        &scheme,
+        "    fn f(&self, address: &impl Address, value: &Node) -> Node {\n        Array(self.short.hash(&address.compressed().0, &value.0))\n    }",
+        "    fn f(&self, address: &impl Address, value: &Node) -> Node {\n        let compressed = address.compressed();\n        let mut node = Array(self.short.hash(&compressed.0, &value.0));\n        crate::hooks::fault_tap(&compressed.0, &mut node.0);\n        node\n    }",
+    );
+    let scheme = replace_once(
+        &scheme,
+        "    fn h(&self, address: &impl Address, left: &Node, right: &Node) -> Node {\n        Array(\n            self.short\n                .hash(&address.compressed().0, [left.0, right.0].as_flattened()),\n        )\n    }",
+        "    fn h(&self, address: &impl Address, left: &Node, right: &Node) -> Node {\n        let compressed = address.compressed();\n        let mut node = Array(\n            self.short\n                .hash(&compressed.0, [left.0, right.0].as_flattened()),\n        );\n        crate::hooks::fault_tap(&compressed.0, &mut node.0);\n        node\n    }",
+    );
+    let scheme = replace_once(
+        &scheme,
+        "        Array(digest[..N].try_into().unwrap())\n    }\n    /// The secret start of chain",
+        "        let mut node = Array(digest[..N].try_into().unwrap());\n        crate::hooks::fault_tap(&address.compressed().0, &mut node.0);\n        node\n    }\n    /// The secret start of chain",
     );
     // The bench build signs with other fixture keys, so only the bench's own tests run in it.
     let fixture_tests = "all(test, not(feature = \"bench\"))";
