@@ -1,100 +1,172 @@
-"""Fails when a change alters vector bytes without changing a label, P or the version.
+"""Fails when a change alters a vector value without a new key label or parameter block, or
+changes a vector file's format without a new format version.
 
-    python3 host/check_vector_change.py BASE [HEAD]
+    python3 host/check_vector_change.py BASE [HEAD]     # HEAD defaults to the working tree
+    python3 host/check_vector_change.py --replay FROM   # each change to vectors/ after FROM
 
-BASE and HEAD are git revisions; HEAD defaults to the working tree. A vector change is a
-changed or removed file under vectors/ other than kat.json, or a kat.json case or signature
-entry whose bytes changed or that was removed. Added cases, added entries and new fields are
-not vector changes. A vector change is allowed when the parameter block or the key label in
-kat.json changed, the crate version in Cargo.toml changed, or the first version heading of
-CHANGELOG.md changed.
+The rule is the signature ZIP's: a revision that changes the construction changes keyLabel or
+the parameter block P (valargroup/zips ccab55b9, "Key generation"). A vector value is a field
+of a case that VALUE_FIELDS names, a field of a kat.json signature entry or of a hash_roles.json
+entry, or the bytes of a file under vectors/ that is not JSON. A change that alters or removes
+a value is allowed only when the key_label or the parameter_block of the vector files changes
+too. Added files, cases, entries and fields change no value. SHA256SUMS only lists the other
+files, so the guard compares those files instead.
+
+A file with format_version may rename or remove a field only with a larger format_version,
+and its format_version never falls. kat.json has no format_version. vector_files.py maps its
+layouts before and after bonsai#49 to the same values, so renaming its fields changes no value.
+
+--replay checks each first-parent commit after FROM that touches vectors/ against its parent.
 """
+import hashlib
 import json
-import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
+import vector_files
+
 ROOT = Path(__file__).resolve().parents[1]
-CASE_BYTES = ("valid", "public_key", "message", "signature")
-SIGNATURE_BYTES = ("public_key", "message", "signature_sha256")
+VALUE_FIELDS = ("valid", "public_key", "message", "signature", "secret", "pk_seed", "mode",
+                "derived_sk_seed", "derived_sk_prf")
+ENTRY_FIELDS = {
+    "signatures": ("public_key", "message", "signature_sha256", "secret", "pk_seed", "mode"),
+    "entries": ("role", "function", "input", "key", "output"),
+}
+IDENTITY = ("key_label", "parameter_block")
 
 
-def vector_changes(base, head):
-    """Names of the vector changes from `base` to `head`, each {path: bytes} of vectors/."""
-    changes = [f"vectors/{name}" for name, data in sorted(base.items())
-               if name != "kat.json" and head.get(name) != data]
-    if "kat.json" in base:
-        old = json.loads(base["kat.json"])
-        new = json.loads(head.get("kat.json", b"{}"))
-        for section, keys in (("cases", CASE_BYTES), ("signatures", SIGNATURE_BYTES)):
-            current = {entry["name"]: entry for entry in new.get(section, [])}
-            for entry in old.get(section, []):
-                now = current.get(entry["name"])
-                if now is None or any(now.get(key) != entry.get(key) for key in keys):
-                    changes.append(f"vectors/kat.json {section} {entry['name']}")
-    return changes
+def comparable(value):
+    """Bytes as their SHA-256, so that a long message compares cheaply."""
+    return hashlib.sha256(value).hexdigest() if isinstance(value, bytes) else value
 
 
-def first_version_heading(changelog):
-    match = re.search(r"^## (.+)$", changelog, re.MULTILINE)
-    return match.group(1) if match else None
-
-
-def identity(files):
-    """What a vector change must change: P, the key label, the crate version or the first
-    CHANGELOG heading."""
-    kat = json.loads(files.get("vectors/kat.json", b"{}"))
-    cargo = tomllib.loads(files.get("Cargo.toml", b"").decode())
-    return {
-        "parameter_block": kat.get("parameter_block"),
-        "key_label": kat.get("key_label"),
-        "crate_version": cargo.get("package", {}).get("version"),
-        "changelog": first_version_heading(files.get("CHANGELOG.md", b"").decode()),
-    }
-
-
-def check(base, head):
-    """None when the change is allowed, else the reason it is not. Each argument maps paths
-    relative to the repository root to bytes."""
-    vectors = lambda files: {path[len("vectors/"):]: data for path, data in files.items()
-                             if path.startswith("vectors/")}
-    changes = vector_changes(vectors(base), vectors(head))
-    if not changes:
-        return None
-    before, after = identity(base), identity(head)
-    if any(before[key] != after[key] for key in before):
-        return None
-    return ("vector bytes changed without a new label, parameter block, crate version or "
-            "CHANGELOG version: " + ", ".join(changes))
-
-
-def files_at(revision):
-    """{path: bytes} for vectors/, Cargo.toml and CHANGELOG.md at a revision, or on disk."""
-    if revision is None:
-        paths = [p for p in (ROOT / "vectors").iterdir()] + [ROOT / "Cargo.toml",
-                                                             ROOT / "CHANGELOG.md"]
-        return {str(p.relative_to(ROOT)): p.read_bytes() for p in paths if p.is_file()}
-    names = subprocess.run(["git", "-C", ROOT, "ls-tree", "--name-only", revision, "vectors/"],
-                           check=True, capture_output=True, text=True).stdout.split()
+def values(name, data):
+    """{value name: value} of one file under vectors/."""
+    if not name.endswith(".json"):
+        return {name: hashlib.sha256(data).hexdigest()}
+    contents = vector_files.read(data)
     out = {}
-    for path in names + ["Cargo.toml", "CHANGELOG.md"]:
-        shown = subprocess.run(["git", "-C", ROOT, "show", f"{revision}:{path}"],
-                               capture_output=True)
-        if shown.returncode == 0:
-            out[path] = shown.stdout
+    for case in contents["cases"]:
+        for field in VALUE_FIELDS:
+            if case.get(field) is not None:
+                out[f"{name} cases {case['name']} {field}"] = comparable(case[field])
+    for section, fields in ENTRY_FIELDS.items():
+        for entry in contents["document"].get(section, []):
+            for field in fields:
+                if field in entry:
+                    out[f"{name} {section} {entry['name']} {field}"] = entry[field]
     return out
 
 
+def layout(data):
+    """The field names of a JSON vector file: its header, and each named case or entry."""
+    document = json.loads(data)
+    fields = {("header", key) for key in document if key not in vector_files.LISTS}
+    for section in vector_files.LISTS:
+        for entry in document.get(section, []):
+            if isinstance(entry, dict) and "name" in entry:
+                fields |= {(f"{section} {entry['name']}", key) for key in entry}
+    return fields
+
+
+def format_problems(name, old, new):
+    """Why a JSON file's format change is not allowed, or an empty list."""
+    before, after = json.loads(old), json.loads(new)
+    version_before = vector_files.format_version(before)
+    version_after = vector_files.format_version(after)
+    if version_after < version_before:
+        return [f"vectors/{name}: format_version fell from {version_before} to {version_after}"]
+    if not version_before or version_after > version_before:
+        return []
+    named = {where for where, _ in layout(new)}
+    lost = sorted(f"{where}: {field}" for where, field in layout(old) - layout(new)
+                  if where in named)
+    if lost:
+        return [f"vectors/{name}: fields renamed or removed without a new format_version ("
+                + ", ".join(lost[:5]) + (", ..." if len(lost) > 5 else "") + ")"]
+    return []
+
+
+def identity(files):
+    """The key label and parameter block the vector files state, kat.json first."""
+    for name in ["kat.json"] + sorted(files):
+        if name.endswith(".json") and name in files:
+            document = json.loads(files[name])
+            if all(field in document for field in IDENTITY):
+                return tuple(document[field] for field in IDENTITY)
+    return None
+
+
+def check(base, head):
+    """Problems with the change from `base` to `head`, each {name: bytes} of vectors/; an empty
+    list when the change is allowed."""
+    return compare(base, head)[1]
+
+
+def compare(base, head):
+    """(the values the change alters or removes, the problems with the change)."""
+    problems, changed = [], []
+    for name in sorted(base):
+        if name == "SHA256SUMS":
+            continue
+        if name not in head:
+            changed.append(f"vectors/{name} removed")
+            continue
+        try:
+            old, new = values(name, base[name]), values(name, head[name])
+        except vector_files.FormatError as error:
+            problems.append(f"vectors/{name}: {error}")
+            continue
+        changed += [key for key, value in old.items() if new.get(key) != value]
+        if name.endswith(".json"):
+            problems += format_problems(name, base[name], head[name])
+    if changed and identity(base) == identity(head):
+        problems.append("vector values changed without a new key label or parameter block: "
+                        + ", ".join(changed[:10]) + (", ..." if len(changed) > 10 else ""))
+    return changed, problems
+
+
+def files_at(revision):
+    """{name: bytes} of vectors/ at a git revision, or on disk for None."""
+    if revision is None:
+        return {path.name: path.read_bytes() for path in (ROOT / "vectors").iterdir()
+                if path.is_file()}
+    names = subprocess.run(["git", "-C", ROOT, "ls-tree", "--name-only", f"{revision}:vectors"],
+                           capture_output=True, text=True).stdout.split()
+    return {name: subprocess.run(["git", "-C", ROOT, "show", f"{revision}:vectors/{name}"],
+                                 check=True, capture_output=True).stdout for name in names}
+
+
+def replay(start):
+    """(commit, changed values, problems) for each first-parent commit after `start` that
+    touches vectors/."""
+    commits = subprocess.run(["git", "-C", ROOT, "rev-list", "--first-parent", "--reverse",
+                              f"{start}..HEAD", "--", "vectors/"],
+                             check=True, capture_output=True, text=True).stdout.split()
+    return [(commit, *compare(files_at(f"{commit}^"), files_at(commit))) for commit in commits]
+
+
 def main():
-    if len(sys.argv) not in (2, 3):
+    arguments = sys.argv[1:]
+    if arguments[:1] == ["--replay"] and len(arguments) == 2:
+        results = replay(arguments[1])
+        for commit, changed, problems in results:
+            verdict = "; ".join(problems) or (
+                f"allowed: {len(changed)} values changed with a new key label or parameter block"
+                if changed else "allowed: no value changed")
+            print(commit[:10], verdict)
+        return 1 if any(problems for _, _, problems in results) else 0
+    if len(arguments) not in (1, 2) or arguments[0].startswith("-"):
         sys.exit(__doc__)
-    reason = check(files_at(sys.argv[1]), files_at(sys.argv[2] if len(sys.argv) == 3 else None))
-    if reason:
-        sys.exit(reason)
-    print("vector check passed")
+    problems = check(files_at(arguments[0]),
+                     files_at(arguments[1] if len(arguments) == 2 else None))
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if not problems:
+        print("vector check passed")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

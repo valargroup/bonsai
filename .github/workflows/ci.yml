@@ -17,29 +17,50 @@ jobs:
     name: Verifier, signer and vectors
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every step runs even when an earlier one fails, so that one failure hides no other.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The vector-change guard replays every change to vectors/ since 0.2.0.
+          fetch-depth: 0
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup toolchain install 1.87 --profile minimal
           rustup default stable
       - run: cargo fmt --check
+        if: ${{ !cancelled() }}
       - run: cargo clippy --locked --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
       - name: The verifier builds without the signer or an allocator
+        if: ${{ !cancelled() }}
         run: cargo clippy --locked --no-default-features --lib -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
+        if: ${{ !cancelled() }}
       - name: Check the verification hash counts
+        if: ${{ !cancelled() }}
         run: cargo test --locked --features trace --test verification_cost
       - name: The verifier rejects every input shape without allocating, without the signer
+        if: ${{ !cancelled() }}
         run: cargo test --locked --no-default-features --test totality
       - name: Minimum supported Rust version
+        if: ${{ !cancelled() }}
         run: cargo +1.87 check --locked --all-targets
+      - name: Three verifiers give every vector case its verdict, and SHA256SUMS lists every file
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --bin verify
+          python3 host/check_vectors.py --checks verdicts,sums --crate target/debug/verify
+          cd vectors && sha256sum --check --strict --quiet SHA256SUMS
+      - name: Every JSON vector file opens with the format header
+        if: ${{ !cancelled() }}
+        run: python3 host/check_vectors.py --checks headers
       - name: Python verifier agrees on every vector
+        if: ${{ !cancelled() }}
         working-directory: host
-        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers test_vector_files
-      - name: Vector bytes change only with a new label, parameter block or version
-        if: github.event_name == 'pull_request'
+        run: python3 -m unittest test_vectors test_transport test_fors_keys test_reference test_corpus test_model_checks test_hash_templates test_check_vector_change test_signers test_vector_files test_check_vectors
+      - name: Vector values change only with a new key label or parameter block
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |

@@ -33,7 +33,7 @@ jobs:
         working-directory: host
         env:
           BONSAI_SCHEDULED: "1"
-        run: python3 -m unittest test_vectors test_reference test_corpus test_signers
+        run: python3 -m unittest test_vectors test_reference test_corpus test_signers test_vector_files test_check_vectors
 
   qemu:
     name: ${{ matrix.name }}
