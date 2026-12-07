@@ -23,21 +23,15 @@ As a library, `zpq_blake2_160::verify(public_key, message, signature) -> bool` t
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
 
-let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
-let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
+let secret = [1; 40]; // Public example only.
+let key = SigningKey::from_secret(KeyMode::Regular, secret);
 let signature = key.sign(b"message");
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 ```
 
-`from_seed` uses the entire 40-byte `secret` to derive each of `SK.seed` and `SK.prf` for the selected mode. It uses `pk_seed` directly as the public seed.
+`from_secret` derives `SK.seed`, `SK.prf` and the public seed from the whole 40-byte secret and the selected mode. No caller supplies the public seed, and the same secret gives a different public seed in each mode.
 
-The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier.
-
-## Upgrading from 0.3.0
-
-Use `zpq-blake2-160 = "0.4"` for keys with BLAKE2s parents. All five scheme labels remain at v1. The new parameter block changes the signing secrets and public roots. The wire format carries no revision, so select the implementation before verification and restore older keys with their original inputs and implementation.
-
-For a new key, generate a fresh random `pk_seed` or derive it on a path unique to the revision, mode and key index. Reusing the same secret and public seed would reuse the public seed even though the signing secrets change.
+The reference signer and verifier use RustCrypto BLAKE2. The [Ledger test signer](docs/ledger.md) uses Thumb-2 BLAKE2s rounds for F and H. Disable default features to build just the verifier. Seed derivation, randomizers and pruned siblings use native keyed BLAKE2b-512 truncated to 20 bytes. The key label is at v2, because key generation now derives the public seed and the digit hash has its own address type; the other labels remain at v1. Switching from HMAC to native keyed mode changes restored keys and deterministic signatures. The type-7 digit hash changes verification, so signatures from key-label v1 do not verify under this version. Earlier SHA-2 keys and signatures are incompatible even though the byte lengths are unchanged.
 
 ## Parameters
 
@@ -52,7 +46,7 @@ For a new key, generate a fresh random `pk_seed` or derive it on a path unique t
 
 ## Ledger Nano S Plus
 
-The [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.56 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **8.38 s** and p90 was **9.46 s**, including USB transfers and host cache work.
+The earlier v1 [Thumb-2 streaming signer](docs/measurements.md#nano-s-plus-streaming-firmware) took a median of **9.56 s for fresh key setup** across three trials on a physical Nano S Plus. Across ten signatures, median signing time was **8.38 s** and p90 was **9.46 s**, including USB transfers and host cache work.
 
 [Raw setup times](docs/ledger-parents-blake2s-setups.csv) · [Raw signing times and checksums](docs/ledger-parents-blake2s-stream.csv)
 

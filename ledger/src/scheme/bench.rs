@@ -242,6 +242,8 @@ struct Signer {
     key: Key,
     counts: Counts,
     iteration: u32,
+    /// The short-hash implementation under test, kept for the secrets phase.
+    backend: u8,
     phase: Phase,
     /// Randomizers tried, then counters tried in each layer.
     tries: [u32; 4],
@@ -260,17 +262,19 @@ impl Signer {
     /// Starts key setup for one Keystone bench iteration in `slot`, replacing any earlier key.
     #[inline(never)]
     fn start(slot: &mut Option<Self>, iteration: u32, backend: u8) {
-        let pk_seed = fixture::public_seed(iteration);
+        // The secrets phase derives the public seed, then seeds both tree hashes with it.
+        let unseeded = [0; N];
         *slot = Some(Self {
             key: Key {
                 sk_seed: Node::default(),
                 sk_prf: Node::default(),
-                pk_seed: Array(pk_seed),
+                pk_seed: Node::default(),
                 root: Node::default(),
-                hash: TreeHash::for_bench(&pk_seed, backend),
+                hash: TreeHash::for_bench(&unseeded, backend),
             },
             counts: Counts::default(),
             iteration,
+            backend,
             phase: Phase::Secrets,
             tries: [0; 4],
             digest: [0; 31],
@@ -305,8 +309,9 @@ impl Signer {
         self.sent = 0;
         match phase {
             Phase::Secrets => {
-                (self.key.sk_seed, self.key.sk_prf) =
-                    regular_seeds(fixture::secret(self.iteration));
+                let (sk_seed, sk_prf, pk_seed) = regular_seeds(&fixture::secret(self.iteration));
+                self.key.hash = TreeHash::for_bench(&pk_seed.0, self.backend);
+                (self.key.sk_seed, self.key.sk_prf, self.key.pk_seed) = (sk_seed, sk_prf, pk_seed);
             }
             Phase::Leaves { layer, batch } => {
                 let mut address = self.wots_address(layer.into());

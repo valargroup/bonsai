@@ -213,9 +213,8 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | Counter per layer | 4 bytes, big-endian |
 | Message label | ASCII `ZPQ-B2SB-160/FORS/v1` |
 | Digest label | ASCII `ZPQ-B2SB-160/DGST/v1` |
-| Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
-| Key label | ASCII `ZPQ-B2SB-160/key/v1` |
+| Key label | ASCII `ZPQ-B2SB-160/key/v2` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -229,7 +228,7 @@ The padded public seed is a full nonfinal input block. An implementation may cac
 
 `||` concatenates bytes. `first20` keeps the first 20 bytes. `be32(x)` is x as four big-endian bytes. S is the public seed, the first half of the public key.
 
-An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with the same type numbers.
+An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number, a one-byte type, then three four-byte big-endian words (a, b, c). Unused words are zero. It is the compressed address of FIPS 205 with the same type numbers for types 0 to 6. FIPS 205 has no type 7.
 
 | Type | Used for | (a, b, c) |
 | --- | --- | --- |
@@ -240,6 +239,7 @@ An address A is 22 bytes: a one-byte layer, an eight-byte big-endian tree number
 | 4 | FORS roots to FORS public key | (hypertree leaf, 0, 0) |
 | 5 | One-time signature secret | (leaf, chain, 0) |
 | 6 | FORS secret | (hypertree leaf, 0, index) |
+| 7 | One-time signature digit hash | (leaf, 0, 0) |
 
 FORS node indices count across all eighteen trees: the node at height j and position i of tree t has index t·2^(10−j) + i.
 
@@ -247,7 +247,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **H**(A, L, R) = first20(BLAKE2s-256(S || 44 zero bytes || A || L || R)). Each FORS or XMSS parent takes its 20-byte left child first, then its 20-byte right child. A node with an even index is a left child.
 - **T**(A, X) = first20(BLAKE2b-512(S || 108 zero bytes || A || X)), for X of 18 FORS roots or 53 chain ends.
 - **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
-- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
+- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(S || 44 zero bytes || A || V || c)), where A has type 7 and words (leaf, 0, 0). G has F's layout with c appended. Its input is 110 bytes: the 64-byte seed block, then the address at bytes 64 to 85, V at bytes 86 to 105 and c at bytes 106 to 109. Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
 **Separate inputs for separate roles.** Input lengths below count message bytes only. |M| is the message length.
@@ -255,21 +255,21 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | Call | Hash | Input, in order | Bytes |
 | --- | --- | --- | ---: |
 | F: chain step, FORS leaf, one-time and FORS secret | BLAKE2s-256 | S, 44 zero bytes, A, one node | 106 |
-| Digit hash G | BLAKE2s-256 | digit label, S, A, signed node, counter | 86 |
+| Digit hash G | BLAKE2s-256 | S, 44 zero bytes, A, signed node, counter | 110 |
 | H: FORS and XMSS parents | BLAKE2s-256 | S, 44 zero bytes, A, left and right children | 126 |
 | T: FORS roots, one-time public key | BLAKE2b-512 | S, 108 zero bytes, A, 18 or 53 nodes | 510 or 1,210 |
 | First digest stage I | BLAKE2b-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | BLAKE2b-512 | digest label, R, S, I, four zero bytes | 128 |
-| Parameter hash | BLAKE2b-512 | P | 182 |
-| Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, mode, role, BLAKE2b-512(P) | 85 |
+| Parameter hash | BLAKE2b-512 | P | 158 |
+| Seeds SK.seed, SK.prf and S (section 4) | BLAKE2b-512 keyed by the secret K (40 bytes) | key label, mode, role, BLAKE2b-512(P) | 85 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
 The following distinctions separate the roles.
 
-- The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
+- F, G and H have inputs of 106, 110 and 126 bytes. G uses address type 7. Within F, G, H and T, the address distinguishes the operation and position. The two uses of T also differ in length.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
-- BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
+- BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the six seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
 - Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
 
 Within one key, I and T cannot share an input. In bytes 0–19, equality would require the public seed of T to equal the nonzero message label. In bytes 40–59, the same seed in I would have to be zero because T pads its seed with zeros through byte 127.
@@ -278,19 +278,19 @@ Across keys, equality requires the tree key's seed to equal the message label. T
 
 ## 4. Key generation
 
-Key generation takes a 40-byte secret K, a 20-byte public seed S and a mode. Encode regular as byte 0 and custody as byte 1. Generate K uniformly at random or derive it with a keyed pseudorandom function.
+Key generation takes a 40-byte secret K and a mode. Encode regular as byte 0 and custody as byte 1. It derives the public seed S from these inputs. No caller supplies S.
 
-**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same K and S in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
+K MUST be chosen uniformly at random for each key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. K replaces the two 20-byte secret inputs of earlier versions: their concatenation, first input first, is the same BLAKE2b key.
 
-The same uniqueness requirement applies across scheme revisions. The parameter block separates the two signing secrets across revisions, but S is used directly. When creating a new key alongside a 0.3.0 key, choose a fresh random S or use a distinct wallet derivation path that includes the revision, mode and key index. The shared v1 labels alone cannot distinguish these keys.
+For role bytes 0, 1 and 2, compute
 
-For role byte 0 and role byte 1, compute
+first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v2` || mode byte || role byte || BLAKE2b-512(P)))
 
-first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
+where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed, role 1 gives SK.prf and role 2 gives the public seed S. No derived seed is an input to another, so S does not depend on itself or on SK.seed or SK.prf. The mode must be retained for recovery.
 
-where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
+**The public seed.** S begins every input of F, G, H and T, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S would therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key would be a second-preimage target in the same function as the other key's: an attacker would attack all of them at once. A predictable S would let an attacker start that work before the key exists. The derivation gives every key its own unpredictable S. No one without K can choose, influence or predict it. The guarantee treats K as trusted key material: it does not cover a party that supplies K, which then also controls S, or a hash collision. The two modes of one K get different public seeds, and so does a retuned parameter set. Version 1 of the key label took S from the caller, who could reuse one S across keys or across the two modes of one key.
 
-P is 182 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 158 bytes. Every integer is be32, and every label is be32 of its length followed by its bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -312,20 +312,21 @@ P is 182 bytes. Encode each integer as be32 and each label and the parent hash n
 | 60 | 4 | Counter bytes | 4 |
 | 64 | 24 | Message label, length 20 | `ZPQ-B2SB-160/FORS/v1` |
 | 88 | 24 | Digest label, length 20 | `ZPQ-B2SB-160/DGST/v1` |
-| 112 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
-| 136 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
-| 167 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
+| 112 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
+| 143 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf`.
+BLAKE2b-512(P) is `392d65332d6b9ad7be438b9af97087c61c661cf5bb146e72551ae82ac47ae09330d50c93db60d197112753ce960d1423fc78235720b598bb0d4f2f9096682de3`.
 
-P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. All five scheme labels remain at v1. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
+P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. A change to the construction that P does not describe, such as the hash functions, the address layout or how digits are read, MUST change the key label. Version 2 of the key label derives S and gives the digit hash address type 7.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
 3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using H at (0, h+1, 0). The height-16 result is PK.root.
 4. The public key is S || PK.root.
 
-Both SK.seed and SK.prf depend on all 40 bytes of K. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each seed came from a separate half of K, changing only the second half would make those one-time keys sign two different roots. Here a change to either half gives unrelated SK.seed and SK.prf, so it makes a different key instead.
+All of K enters every seed. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each secret seed came from part of K alone, reusing that part with another remainder would make those one-time keys sign two different roots. Here a change to any byte of K gives unrelated SK.seed and SK.prf, so it makes a different key instead.
+
+**Where K lives.** K and the mode are the whole input of key generation. A wallet that moves a key to another signer moves K and the mode, and that signer derives SK.seed, SK.prf and S itself. The reference signer erases its copy of K once it has derived the three seeds, and keeps SK.seed, SK.prf, the public key and the mode.
 
 ## 5. Signing
 
@@ -396,4 +397,4 @@ The construction retains address-separated tree hashing, chain steps and FORS pr
 
 ## 9. Test vectors
 
-The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its BLAKE2b-512 hash. In `kat.json`, `secret` encodes the 40-byte K and `pk_seed` encodes the 20-byte S in hexadecimal. Honest cases record both inputs, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.
+The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its BLAKE2b-512 hash. Honest cases record the secret K, the derived SK.seed, SK.prf and public seed, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds, every public key from its K and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.

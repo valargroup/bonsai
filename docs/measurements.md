@@ -2,6 +2,8 @@
 
 ## Nano S Plus streaming firmware
 
+Every run below predates version 2 of the key label, which derives the public seed and gives the digit hash address type 7. Version 2 changes every key and signature. Key setup does one more keyed BLAKE2b-512, which derives the public seed. Each one-time counter trial still costs one BLAKE2s compression. A verifier does three fewer BLAKE2s compressions per signature.
+
 ### BLAKE2s parents in FORS and XMSS
 
 On December 6, 2026, one physical Ledger Nano S Plus ran the streaming signer with BLAKE2b parents and then with BLAKE2s parents over USB HID. For each revision the host set up public regular fixture key zero, requested messages 130–139 in order, then repeated setup twice. The host checked every public key and signature against the corresponding Rust vectors and independently verified the signatures in Python.
@@ -18,7 +20,7 @@ The timer includes USB transfer and host cache work through the final device res
 The signer hashes 18 × 1,023 FORS parents per signature. Its Thumb-2 BLAKE2s path now handles those parents and the XMSS parents. Both builds use v1 labels. The new parent hash name in the parameter block changes the derived secrets, randomizers and digit searches, so this comparison measures the complete revision. Individual messages can require different numbers of attempts.
 
 - [BLAKE2b setup](ledger-parents-blake2b-setups.csv) and [signing](ledger-parents-blake2b-stream.csv) with [the prior vectors](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f/vectors)
-- [BLAKE2s setup](ledger-parents-blake2s-setups.csv) and [signing](ledger-parents-blake2s-stream.csv) with [the revised vectors](../vectors/)
+- [BLAKE2s setup](ledger-parents-blake2s-setups.csv) and [signing](ledger-parents-blake2s-stream.csv) with [the v1 BLAKE2s parent vectors](https://github.com/valargroup/bonsai/tree/6e6450d/vectors)
 
 ### Thumb-2 BLAKE2s with native keyed BLAKE2 and v1 labels
 
@@ -130,7 +132,7 @@ Each trial started a fresh process on a Linux x86-64 KVM host reporting DO-Premi
 
 ## Why this layout
 
-The selected construction saves 240 bytes per signature compared with the previous 8,100-byte profile. It removes one 220-byte FORS proof and one 20-byte chain value from each of three layers, and adds two 20-byte authentication siblings. Dropping the 48-byte binding later brought the signature to 7,812 bytes. Modeled verifier work is 0.870× the historical 9,6,7,7 baseline, compared with 0.896× for the previous profile. This is a weighted hash-block count. A verifier performs 139 chain steps and one digit hash per layer. [Parameter study and measured profiles](https://bonsai.valargroup.dev/#profiles)
+The selected construction saves 240 bytes per signature compared with the previous 8,100-byte profile. It removes one 220-byte FORS proof and one 20-byte chain value from each of three layers, and adds two 20-byte authentication siblings. Dropping the 48-byte binding later brought the signature to 7,812 bytes. Modeled verifier work is 0.870× the historical 9,6,7,7 baseline, compared with 0.896× for the previous profile. This is a weighted hash-block count. A verifier performs 139 chain steps and one digit hash per layer. The count predates the digit hash's address type 7, which makes each digit hash one compression after the key's seed block instead of two from the initial state, three fewer per signature. [Parameter study and measured profiles](https://bonsai.valargroup.dev/#profiles)
 
 The smaller signature costs signing time. The previous physical Ledger run had a 22.81 s p90. In interleaved custody trials on the same host, the 8,100-byte control took 3.176 s for median setup and 99.281 ms for signing p90. The modeled regular FORS lifetime decreases from 2^22.29 to 2^21.48 signatures at 160 bits, and the custody lifetime increases from 2^28.21 to 2^28.78. Both still meet their respective floors. [Earlier device measurement](https://github.com/valargroup/bonsai/blob/81eae72e4e5d87b24aa9a31623c21b15b8c20d9e/docs/measurements.md) · [Security model](security.md)
 

@@ -54,10 +54,7 @@ impl Signer {
         self.piece_len = 0;
         self.public_leaves_len = 0;
         self.session = None;
-        self.setup = Some(KeySetup::new(
-            fixture::secret(iteration),
-            fixture::public_seed(iteration),
-        ));
+        self.setup = Some(KeySetup::new(fixture::secret(iteration)));
     }
 
     /// Writes the next page of the top tree's public leaves and returns its length. The page

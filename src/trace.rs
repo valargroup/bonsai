@@ -2,7 +2,7 @@
 //! the `trace` feature.
 //!
 //! [`SigningKey::sign_traced`](crate::SigningKey::sign_traced) and
-//! [`SigningKey::from_seed_traced`](crate::SigningKey::from_seed_traced) produce the same keys
+//! [`SigningKey::from_secret_traced`](crate::SigningKey::from_secret_traced) produce the same keys
 //! and signatures as the untraced calls, and also report how long each phase took by a clock
 //! the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.
@@ -25,8 +25,7 @@ pub struct Counts {
     /// one-time public key nine.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
-    /// Each is two BLAKE2s-256 compressions, but the signer compresses the first block once per
-    /// signed node, so each of its tries is one.
+    /// Each uses one BLAKE2s-256 compression after the shared public seed block.
     pub digits: u32,
     /// Message digests, two BLAKE2b-512 compressions each for a 32-byte message. The signer runs
     /// one per randomizer it tries.

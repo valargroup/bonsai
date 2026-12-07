@@ -6,7 +6,6 @@ NODE_BYTES = 20
 HEIGHTS = (16, 8, 8)  # Top first.
 MESSAGE_LABEL = b"ZPQ-B2SB-160/FORS/v1"
 DIGEST_LABEL = b"ZPQ-B2SB-160/DGST/v1"
-WOTS_LABEL = b"ZPQ-B2SB-160/WOTS/v1"
 WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.
 WOTS_DIGIT_SUM = 232    # Required sum of those digits, which replaces a checksum.
 WOTS_COUNTER_BYTES = 4
@@ -55,10 +54,11 @@ def chain(hash256, layer, tree, leaf, chain_index, value, start, end):
     return value
 
 
-def wots_digits(pk_seed, layer, tree, leaf, node, counter):
-    """Base-8 digits, most significant first, of the hash of a signed node and a counter."""
-    data = WOTS_LABEL + pk_seed + address(layer, tree, 0, leaf) + node + counter
-    value = int.from_bytes(hashlib.blake2s(data).digest()[:NODE_BYTES], "big")
+def wots_digits(hash256, layer, tree, leaf, node, counter):
+    """Base-8 digits, most significant first, of the hash of a signed node and a counter. The
+    hash is the seeded BLAKE2s of the chain steps, at address type 7: 110 bytes of input where a
+    chain step has 106."""
+    value = int.from_bytes(hash256(address(layer, tree, 7, leaf), node + counter), "big")
     if value >> (3 * WOTS_CHAINS):
         return None
     return [(value >> (i * 3)) & 7 for i in reversed(range(WOTS_CHAINS))]
@@ -99,7 +99,7 @@ def verify(public_key, message, signature):
         tree, leaf = divmod(index, 1 << tree_height)
         counter = signature[at:at + WOTS_COUNTER_BYTES]
         at += WOTS_COUNTER_BYTES
-        digits = wots_digits(pk_seed, layer, tree, leaf, value, counter)
+        digits = wots_digits(hash256, layer, tree, leaf, value, counter)
         if digits is None or sum(digits) != WOTS_DIGIT_SUM:
             return False
         endpoints = []

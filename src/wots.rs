@@ -6,10 +6,12 @@
 //! digit then also forces another down, with no checksum chains and a 4-byte counter.
 use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
 use crate::params::{
-    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LABEL,
-    WOTS_LEADING_ZERO_BITS, WOTS_MAX_DIGIT,
+    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+    WOTS_MAX_DIGIT,
 };
-use blake2::{Blake2s256, Digest};
+#[cfg(feature = "sign")]
+use blake2::Blake2s256;
+use blake2::Digest;
 
 pub(crate) type Digits = [u32; WOTS_CHAINS];
 
@@ -23,7 +25,8 @@ pub(crate) fn digits(
 ) -> (bool, Digits) {
     #[cfg(feature = "trace")]
     crate::trace::count_digits();
-    let digest = digit_prefix(&hashes.pk_seed, key, message)
+    let digest = hashes
+        .digit_prefix(key, message)
         .chain_update(counter)
         .finalize();
     let digits = core::array::from_fn(|chain| {
@@ -40,28 +43,21 @@ pub(crate) fn digit_sum(digits: &Digits) -> u32 {
     digits.iter().sum()
 }
 
-fn digit_prefix(seed: &Node, key: Position, message: &Node) -> Blake2s256 {
-    Blake2s256::new()
-        .chain_update(WOTS_LABEL)
-        .chain_update(seed)
-        .chain_update(key.address(Kind::WotsChain, [key.leaf, 0, 0]))
-        .chain_update(message)
-}
-
 // The mask-based search reads three-bit digits from five big-endian words.
 #[cfg(feature = "sign")]
 const _: () = assert!(
     WOTS_DIGIT_BITS == 3 && WOTS_LEADING_ZERO_BITS + WOTS_CHAINS * WOTS_DIGIT_BITS <= 5 * 32
 );
 
-/// The 82-byte prefix includes the first full block and part of the final one.
+/// The digit hash of one signed node, up to its counter: the key's seed-block state followed by
+/// the address and the node. Each try adds only the counter and compresses one final block.
 #[cfg(feature = "sign")]
 pub(crate) struct DigitSearch(Blake2s256);
 
 #[cfg(feature = "sign")]
 impl DigitSearch {
-    pub(crate) fn new(pk_seed: &Node, key: Position, message: &Node) -> Self {
-        Self(digit_prefix(pk_seed, key, message))
+    pub(crate) fn new(hashes: &Hashes, key: Position, message: &Node) -> Self {
+        Self(hashes.digit_prefix(key, message))
     }
 
     pub(crate) fn try_counter(&self, counter: &[u8; WOTS_COUNTER_BYTES]) -> (bool, u32, [u32; 5]) {

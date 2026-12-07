@@ -43,11 +43,10 @@ const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
-const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
 const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
-/// Label of the secret seed derivation. After release, change its version for changes to the
-/// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
+/// Label of the seed derivation, which gives SK.seed, SK.prf and the public seed. Change its
+/// version for changes to the construction that [`PARAMETER_BLOCK`] does not describe.
+const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v2";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -78,10 +77,9 @@ const _: () = {
 };
 
 /// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
+const PARAMETER_LABELS: [&[u8]; 4] = [
     MESSAGE_LABEL,
     DIGEST_LABEL,
-    WOTS_LABEL,
     PRUNED_NODE_LABEL,
     b"BLAKE2s-256",
 ];
@@ -154,7 +152,6 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x04\
     \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 
@@ -339,34 +336,35 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// Both regular-mode seeds use the full 40-byte secret. The role byte separates
-/// tree secrets from randomizers and pruned siblings.
-fn regular_seeds(mut key: [u8; 2 * N]) -> (Node, Node) {
+/// SK.seed, SK.prf and the public seed of a regular key. The BLAKE2b key is the whole 40-byte
+/// secret, so changing any byte changes all three. The message is the key label, regular mode
+/// (0), the role (0 for tree secrets, 1 for randomizers, 2 for the public seed), then the
+/// BLAKE2b-512 hash of the parameter block. The host cannot choose the public seed.
+fn regular_seeds(secret: &[u8; 2 * N]) -> (Node, Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
+        let mut h = Blake2bMac512::new_from_slice(secret).unwrap();
         h.update(KEY_LABEL);
         h.update(&[0, role]);
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())
     };
-    let seeds = (derive(0), derive(1));
-    // Best effort: the firmware does not otherwise wipe key material.
-    key.fill(0);
-    core::hint::black_box(&key);
-    seeds
+    (derive(0), derive(1), derive(2))
 }
 
 impl KeySetup {
-    pub fn new(secret: [u8; 2 * N], pk_seed: [u8; N]) -> Self {
-        let (sk_seed, sk_prf) = regular_seeds(secret);
+    pub fn new(mut secret: [u8; 2 * N]) -> Self {
+        let (sk_seed, sk_prf, pk_seed) = regular_seeds(&secret);
+        // Best effort: the firmware does not otherwise wipe key material.
+        secret.fill(0);
+        core::hint::black_box(&secret);
         Self {
             key: Key {
                 sk_seed,
                 sk_prf,
-                pk_seed: Array(pk_seed),
+                pk_seed,
                 root: Node::default(),
-                hash: TreeHash::new(&pk_seed),
+                hash: TreeHash::new(&pk_seed.0),
             },
             waiting: Default::default(),
             next_leaf: 0,
@@ -517,10 +515,12 @@ impl Key {
         address: &WotsHash,
         message: &Node,
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
+        // G has F's layout at address type 7: the padded public seed, then the address, the node
+        // and the counter in one final block.
         let prefix = Blake2s256::new()
-            .chain_update(WOTS_LABEL)
             .chain_update(&self.pk_seed)
-            .chain_update(address.compressed())
+            .chain_update([0; 64 - N])
+            .chain_update(address.digits_adrs().compressed())
             .chain_update(message);
         (0..=u32::MAX).find_map(|counter| {
             let hash = prefix

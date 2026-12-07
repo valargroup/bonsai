@@ -14,9 +14,8 @@ use blake2::{
 pub(crate) type Node = [u8; N];
 pub(crate) type Address = [u8; 22];
 
-/// What a hash call computes, stored in the address. Every tree hash and chain step has its own
-/// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
-/// it is kept apart from chain steps by its label prefix and its input length, not its address.
+/// What a hash call computes, stored in the address. Every tree hash, chain step and digit hash
+/// has its own address. Kinds 0 to 6 are the address types of FIPS 205.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     WotsChain = 0,
@@ -28,6 +27,8 @@ pub(crate) enum Kind {
     WotsSecret = 5,
     #[cfg_attr(not(feature = "sign"), allow(dead_code))]
     ForsSecret = 6,
+    /// The digit hash of a one-time key, with words (leaf, 0, 0). FIPS 205 has no type 7.
+    WotsDigits = 7,
 }
 
 /// One leaf of one hypertree tree: a one-time key, or at the bottom layer also a FORS key.
@@ -70,11 +71,15 @@ impl Position {
     pub(crate) fn fors_node(self, height: u32, index: u32) -> Address {
         self.address(Kind::Fors, [self.leaf, height, index])
     }
+
+    /// Address of the digit hash of the one-time key at this position.
+    pub(crate) fn digits_address(self) -> Address {
+        self.address(Kind::WotsDigits, [self.leaf, 0, 0])
+    }
 }
 
 /// The two tree hashes, each started from the public seed padded to one hash block.
 pub(crate) struct Hashes {
-    pub pk_seed: Node,
     short: Blake2sCore<U32>,
     long: Blake2bCore<U64>,
 }
@@ -89,11 +94,17 @@ impl Hashes {
         let mut long = Blake2bCore::<U64>::default();
         short.update_blocks(core::slice::from_ref((&padded[..64]).into()));
         long.update_blocks(&[padded.into()]);
-        Self {
-            pk_seed: *pk_seed,
-            short,
-            long,
-        }
+        Self { short, long }
+    }
+
+    /// The digit hash G of a signed node, up to its counter: BLAKE2s-256 in F's layout, with the
+    /// address of type 7. The address, the node and the four-byte counter fill one final block
+    /// after the seed block. The address type, which F never takes, and the input length, four
+    /// bytes longer than F's, each keep G and F apart.
+    pub(crate) fn digit_prefix(&self, key: Position, message: &Node) -> Blake2s256 {
+        Blake2s256::from_core(self.short.clone())
+            .chain_update(key.digits_address())
+            .chain_update(message)
     }
 
     /// F: one node to one node, with BLAKE2s-256. Used for chain steps, FORS leaves and secrets.
