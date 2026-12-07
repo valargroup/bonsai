@@ -26,6 +26,7 @@ mod digest_digits;
 mod hash_inputs;
 mod params;
 mod reference_vectors;
+mod signer_rules;
 mod verifier;
 
 #[derive(Clone, Copy)]
@@ -65,6 +66,12 @@ fn counting_inputs() -> KeyInputs {
         secret: core::array::from_fn(|i| i as u8),
         pk_seed: core::array::from_fn(|i| (2 * N + i) as u8),
     }
+}
+
+/// The regular key of the counting inputs, built once for every test that needs it.
+fn counting_regular_key() -> &'static SigningKey {
+    static KEY: std::sync::OnceLock<SigningKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| key(counting_inputs()))
 }
 
 /// The high-volume key of the counting inputs, built once for every test that needs it.

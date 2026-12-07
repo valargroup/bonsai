@@ -12,7 +12,6 @@ use crate::record::{self, Role};
 use crate::{verify, wots, KeyMode, SigningKey};
 use blake2::{Blake2b512, Digest};
 use std::collections::BTreeSet;
-use std::sync::OnceLock;
 use std::{string::String, vec::Vec};
 
 /// The 52-byte shape Zcash signs.
@@ -21,11 +20,7 @@ fn message() -> Vec<u8> {
 }
 
 fn regular_key() -> &'static SigningKey {
-    static KEY: OnceLock<SigningKey> = OnceLock::new();
-    KEY.get_or_init(|| {
-        let inputs = counting_inputs();
-        SigningKey::from_seed(KeyMode::Regular, inputs.secret, inputs.pk_seed)
-    })
+    super::counting_regular_key()
 }
 
 fn keys() -> [(&'static str, &'static SigningKey); 2] {

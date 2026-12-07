@@ -25,10 +25,10 @@ jobs:
         env:
           RUSTFLAGS: --cfg bonsai_scheduled
         run: cargo test --locked --all-features -- scheduled_
-      - name: The crate's verify binary for the Python corpus
-        run: cargo build --locked --bin verify
+      - name: The crate's verify binary and signing samples for the Python tests
+        run: cargo build --locked --release --bin verify --example signing_samples
       - name: Python tests, the slow ones included
         working-directory: host
         env:
           BONSAI_SCHEDULED: "1"
-        run: python3 -m unittest test_vectors test_reference test_corpus
+        run: python3 -m unittest test_vectors test_reference test_corpus test_signers

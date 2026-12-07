@@ -170,6 +170,22 @@ impl SigningKey {
         (signature, trace)
     }
 
+    /// This key's secrets under another public key with the same public seed: the forger of
+    /// the escalation test (scheme-testing-39) signs its own lower layers this way.
+    #[cfg(all(test, bonsai_scheduled))]
+    pub(crate) fn claiming(mut self, public_key: [u8; PUBLIC_KEY_BYTES]) -> Self {
+        assert_eq!(public_key[..N], self.public_key[..N]);
+        self.public_key = public_key;
+        self
+    }
+
+    /// The hypertree position the signer selects for `message`, and the randomizer.
+    #[cfg(test)]
+    pub(crate) fn chosen(&self, message: &[u8]) -> (Node, u32) {
+        let (randomizer, digest, _) = self.randomizer(message);
+        (randomizer, digest.index)
+    }
+
     /// Every level of the prepared top tree, leaves first.
     #[cfg(test)]
     pub(crate) fn top_levels(&self) -> &[Vec<Node>] {
@@ -253,9 +269,10 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
+            let live = self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0;
+            #[cfg(test)]
+            let live = live || ANY_POSITION.with(core::cell::Cell::get);
+            if digest.grind == 0 && live {
                 return (randomizer, digest, counter.saturating_add(1));
             }
         }
@@ -425,6 +442,13 @@ impl SigningKey {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// Lets a test force a regular key to take the first randomizer candidate at any position
+    /// (scheme-testing-36). An honest signer never does.
+    pub(crate) static ANY_POSITION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
 /// The rule an honest signer applies in every layer: the leading bit clear and the digits at
 /// the required sum.
 fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
@@ -524,5 +548,84 @@ mod counter_rule_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod randomizer_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn key() -> SigningKey {
+        let secret = core::array::from_fn(|i| i as u8);
+        SigningKey::from_seed(
+            KeyMode::Regular,
+            secret,
+            core::array::from_fn(|i| (40 + i) as u8),
+        )
+    }
+
+    /// scheme-testing-34: every bit of a 52-byte message changes the randomizer, and nine
+    /// framings of one message give nine distinct randomizers.
+    #[test]
+    fn every_message_bit_and_framing_changes_the_randomizer() {
+        let key = key();
+        let message: Vec<u8> = (0..52u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
+        let honest = key.randomizer(&message).0;
+        for bit in 0..8 * message.len() {
+            let mut changed = message.clone();
+            changed[bit / 8] ^= 0x80 >> (bit % 8);
+            assert_ne!(key.randomizer(&changed).0, honest, "bit {bit}");
+        }
+        let framings: [Vec<u8>; 9] = [
+            message.clone(),
+            [&message[..], &[0]].concat(),
+            [&[0], &message[..]].concat(),
+            message[..6].to_vec(),
+            message[1..].to_vec(),
+            Vec::new(),
+            vec![0],
+            vec![0, 0],
+            [&message[..], &message[..]].concat(),
+        ];
+        let randomizers: BTreeSet<Node> = framings
+            .iter()
+            .map(|framing| key.randomizer(framing).0)
+            .collect();
+        assert_eq!(randomizers.len(), 9);
+    }
+
+    /// scheme-testing-34: every bit of the 40-byte secret and of the public seed changes the
+    /// randomizer and the root. Each changed key rebuilds a top tree.
+    #[cfg(bonsai_scheduled)]
+    #[test]
+    fn scheduled_every_key_input_bit_changes_the_randomizer_and_root() {
+        let base = key();
+        let message = b"metamorphic";
+        let secret: [u8; 2 * N] = core::array::from_fn(|i| i as u8);
+        let seed: Node = core::array::from_fn(|i| (40 + i) as u8);
+        let inputs: Vec<([u8; 2 * N], Node)> = (0..8 * (3 * N))
+            .map(|bit| {
+                let (mut secret, mut seed) = (secret, seed);
+                if bit < 16 * N {
+                    secret[bit / 8] ^= 0x80 >> (bit % 8);
+                } else {
+                    seed[bit / 8 - 2 * N] ^= 0x80 >> (bit % 8);
+                }
+                (secret, seed)
+            })
+            .collect();
+        std::thread::scope(|scope| {
+            for chunk in inputs.chunks(20) {
+                let base = &base;
+                scope.spawn(move || {
+                    for &(secret, seed) in chunk {
+                        let other = SigningKey::from_seed(KeyMode::Regular, secret, seed);
+                        assert_ne!(other.public_key[N..], base.public_key[N..]);
+                        assert_ne!(other.randomizer(message).0, base.randomizer(message).0);
+                    }
+                });
+            }
+        });
     }
 }

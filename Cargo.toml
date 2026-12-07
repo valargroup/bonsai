@@ -41,3 +41,7 @@ opt-level = 3
 [[example]]
 name = "custody_timing"
 required-features = ["std"]
+
+[[example]]
+name = "signing_samples"
+required-features = ["std"]
