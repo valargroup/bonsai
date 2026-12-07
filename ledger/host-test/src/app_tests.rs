@@ -345,7 +345,145 @@ const BOTTOM_WOTS_END: usize = FORS_END + WOTS_BYTES;
 const BOTTOM_LAYER_END: usize = BOTTOM_WOTS_END + LOWER_PATH_BYTES;
 const MIDDLE_WOTS_END: usize = BOTTOM_LAYER_END + WOTS_BYTES;
 const MIDDLE_LAYER_END: usize = MIDDLE_WOTS_END + LOWER_PATH_BYTES;
+const TOP_WOTS_END: usize = MIDDLE_LAYER_END + WOTS_BYTES;
 const WOTS_CHUNKS: [usize; 5] = [255, 255, 255, 255, 44];
+
+/// Runs the exact APDU command handler until `completed_lower_layers` paths and, optionally, the
+/// top WOTS have left the device. The returned bytes are the signature prefix the host can retain.
+fn apdu_layer_prefix(
+    host: &mut Host,
+    iteration: u32,
+    expected: &[u8],
+    completed_lower_layers: usize,
+    include_top_wots: bool,
+) -> Vec<u8> {
+    assert!(completed_lower_layers <= 2);
+    host.start(&iteration.to_be_bytes(), top_path(expected))
+        .unwrap();
+    let mut prefix = Vec::new();
+    host.drain(&mut prefix, FORS_END).unwrap();
+    for layer in 0..completed_lower_layers {
+        let wots_end = prefix.len() + WOTS_BYTES;
+        host.drain(&mut prefix, wots_end).unwrap();
+        let entry = host.send(0x29, layer as u8, &[]).unwrap();
+        assert_eq!(entry.len(), LOWER_PATH_BYTES + 32);
+        prefix.extend_from_slice(&entry[..LOWER_PATH_BYTES]);
+    }
+    if include_top_wots {
+        assert_eq!(completed_lower_layers, 2);
+        host.drain(&mut prefix, TOP_WOTS_END).unwrap();
+    }
+    prefix
+}
+
+/// Runs through complete lower layers and reads `chunks` APDU chunks of the next WOTS.
+fn apdu_wots_prefix(
+    host: &mut Host,
+    iteration: u32,
+    expected: &[u8],
+    completed_lower_layers: usize,
+    chunks: usize,
+) -> Vec<u8> {
+    assert!(completed_lower_layers <= 2);
+    assert!((1..=WOTS_CHUNKS.len()).contains(&chunks));
+    let mut prefix = apdu_layer_prefix(
+        host,
+        iteration,
+        expected,
+        completed_lower_layers,
+        false,
+    );
+    for &expected_len in WOTS_CHUNKS.iter().take(chunks) {
+        let chunk = host.send(0x21, 0, &[]).unwrap();
+        assert_eq!(chunk.len(), expected_len);
+        prefix.extend_from_slice(&chunk);
+    }
+    prefix
+}
+
+/// CA-02: the complete prototype APDU handler releases target prefixes that the host can join to
+/// an earlier suffix. Each assembled signature verifies for the target message even though the
+/// device never releases that target's suffix.
+#[test]
+fn ca_02_the_apdu_handler_releases_every_layer_boundary_splice() {
+    use zpq_blake2_160::verify;
+
+    // These are the first deterministic fixture pairs found by the position-screening harness.
+    // Each pair has the address equality needed at its cut.
+    let cases = [
+        (4364, 4973, 0, false, FORS_END),
+        (32, 218, 1, false, BOTTOM_LAYER_END),
+        (6, 17, 2, false, MIDDLE_LAYER_END),
+        (6, 17, 2, true, TOP_WOTS_END),
+    ];
+    let reference = reference(0);
+    let public_key = reference.public_key();
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    assert_eq!(host.setup(0).unwrap(), public_key);
+
+    for (base_iteration, target_iteration, layers, top_wots, cut) in cases {
+        let base_message = fixture::message(base_iteration);
+        let target_message = fixture::message(target_iteration);
+        let base = reference.sign(&base_message);
+        let target = reference.sign(&target_message);
+        let prefix = apdu_layer_prefix(
+            &mut host,
+            target_iteration,
+            &target,
+            layers,
+            top_wots,
+        );
+        assert_eq!(prefix.len(), cut);
+        assert_eq!(prefix, target[..cut]);
+        assert_eq!(base[cut..], target[cut..]);
+
+        let mut splice = prefix;
+        splice.extend_from_slice(&base[cut..]);
+        assert_eq!(splice.len(), target.len());
+        assert!(verify(&public_key, &target_message, &splice));
+        assert_eq!(splice, target);
+    }
+}
+
+/// CA-02: short APDU framing does not isolate WOTS output. Every chunk boundary that retains an
+/// equal earlier suffix produces the exact target signature.
+#[test]
+fn ca_02_the_apdu_handler_releases_wots_chunk_splices() {
+    use zpq_blake2_160::verify;
+
+    let cases = [(4364, 4973, 0), (32, 218, 1), (6, 17, 2)];
+    let expected_counts = [WOTS_CHUNKS.len(); 3];
+    let reference = reference(0);
+    let public_key = reference.public_key();
+    let mut signer = Signer::new();
+    let mut host = Host::new(&mut signer);
+    assert_eq!(host.setup(0).unwrap(), public_key);
+
+    for ((base_iteration, target_iteration, layers), expected_count) in
+        cases.into_iter().zip(expected_counts)
+    {
+        let base = reference.sign(&fixture::message(base_iteration));
+        let target_message = fixture::message(target_iteration);
+        let target = reference.sign(&target_message);
+        let mut verified = 0;
+        for chunks in 1..=WOTS_CHUNKS.len() {
+            let prefix =
+                apdu_wots_prefix(&mut host, target_iteration, &target, layers, chunks);
+            let cut = prefix.len();
+            assert_eq!(prefix, target[..cut]);
+            if base[cut..] != target[cut..] {
+                continue;
+            }
+            let mut splice = prefix;
+            splice.extend_from_slice(&base[cut..]);
+            assert!(verify(&public_key, &target_message, &splice));
+            assert_eq!(splice, target);
+            verified += 1;
+        }
+        assert_eq!(verified, expected_count);
+    }
+}
 
 /// The states of the command table, in the order the protocol reaches them.
 #[derive(Clone, Copy, Debug, PartialEq)]
