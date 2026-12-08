@@ -4,13 +4,13 @@ The security notes quote a signing budget as the number of signatures at which a
 chance per guess, averaged over all keys, reaches 2^-160. This script also reports how that
 chance spreads across keys: the median key and the unluckiest 1% and 0.1% of keys.
 
-Model. Every signature selects one of `positions` FORS keys uniformly at random (2^(b + 14) live
-positions for a key of pruning size b below 16, 2^32 at 16) and reveals one of 1,024 secrets in each of 18
+Model. Every signature selects one of `positions` FORS keys uniformly at random (2^(b + 15) live
+positions for a key of pruning size b below 16, 2^34 at 16) and reveals one of 2,048 secrets in each of 15
 trees. The number of signatures is Poisson-distributed with the given mean, so the number of
 times each position is used is an independent Poisson count. A forger's guess is a fresh digest:
-a uniform position among all 2^32 and a uniform leaf in each tree. It succeeds when that
-position was used and every one of its 18 leaves has been revealed there. A position used r
-times is counted with its expected coverage, (1 - (1 - 2^-10)^r)^18; the spread between
+a uniform position among all 2^34 and a uniform leaf in each tree. It succeeds when that
+position was used and every one of its 15 leaves has been revealed there. A position used r
+times is counted with its expected coverage, (1 - (1 - 2^-11)^r)^15; the spread between
 positions with the same r is left out. The result for a key is -log2 of its success chance per
 guess, in bits.
 
@@ -22,14 +22,14 @@ import argparse
 import math
 import random
 
-FORS_TREES = 18
-FORS_HEIGHT = 10
-POSITION_BITS = 32
+FORS_TREES = 15
+FORS_HEIGHT = 11
+POSITION_BITS = 34
 
 PRUNING_SIZES = {  # Pruning size: live positions as a power of two, and the signature counts to report.
-    9: (23, (21, 21.48, 22, 24, 26, 28)),
-    12: (26, (23, 23.96, 24, 26)),
-    16: (32, (28, 28.78, 30, 32)),
+    9: (24, (21, 21.12, 22, 24, 26, 28)),
+    12: (27, (23, 23.38, 24, 26)),
+    16: (34, (28, 28.34, 30, 32)),
 }
 
 

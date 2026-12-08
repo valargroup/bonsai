@@ -31,7 +31,7 @@ pub(crate) fn digits(
             &digest,
             WOTS_LEADING_ZERO_BITS + chain * WOTS_DIGIT_BITS,
             WOTS_DIGIT_BITS,
-        )
+        ) as u32
     });
     (bits(&digest, 0, WOTS_LEADING_ZERO_BITS) == 0, digits)
 }

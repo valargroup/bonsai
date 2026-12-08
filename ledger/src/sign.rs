@@ -1,16 +1,21 @@
 //! Stream a public test signature over short APDUs.
 use crate::{
     fixture,
-    scheme::{Key, KeySetup, Stream, MAX_PIECE_BYTES, N},
+    scheme::{
+        Key, KeySetup, Stream, CACHE_ENTRY_BYTES, MAX_LOWER_LEAVES, MAX_PIECE_BYTES, N,
+        UPPER_SIBLINGS_BYTES,
+    },
 };
 pub const CHUNK_BYTES: usize = 255;
 /// Public leaves per reply, for the top tree at setup and for cached bottom trees.
 pub const LEAF_PAGE_BYTES: usize = 12 * N;
+/// Pages that hold the live leaves of the largest lower tree.
+pub const LEAF_PAGES: usize = (MAX_LOWER_LEAVES * N).div_ceil(LEAF_PAGE_BYTES);
 pub struct Signer {
     setup: Option<KeySetup>,
     session: Option<(Key, Option<Stream>)>,
     cache_secret: [u8; 32],
-    public_leaves: [u8; 128 * N],
+    public_leaves: [u8; MAX_LOWER_LEAVES * N],
     public_leaves_len: usize,
     piece: [u8; MAX_PIECE_BYTES],
     piece_len: usize,
@@ -23,7 +28,7 @@ impl Signer {
             setup: None,
             session: None,
             cache_secret: [0; 32],
-            public_leaves: [0; 128 * N],
+            public_leaves: [0; MAX_LOWER_LEAVES * N],
             public_leaves_len: 0,
             piece: [0; MAX_PIECE_BYTES],
             piece_len: 0,
@@ -77,7 +82,7 @@ impl Signer {
         self.session.as_ref().map(|(key, _)| key.public_key())
     }
 
-    pub fn upper_siblings(&self) -> Option<[u8; 7 * N]> {
+    pub fn upper_siblings(&self) -> Option<[u8; UPPER_SIBLINGS_BYTES]> {
         Some(self.session.as_ref()?.0.upper_siblings())
     }
 
@@ -93,7 +98,7 @@ impl Signer {
         Some(index)
     }
 
-    pub fn fill_cache(&mut self, layer: u8) -> Option<([u8; 8 * N + 32], usize)> {
+    pub fn fill_cache(&mut self, layer: u8) -> Option<([u8; CACHE_ENTRY_BYTES], usize)> {
         if self.sent != self.piece_len {
             return None;
         }

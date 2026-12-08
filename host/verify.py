@@ -3,7 +3,7 @@ import hashlib
 import struct
 
 NODE_BYTES = 20
-HEIGHTS = (16, 8, 8)  # Top first.
+HEIGHTS = (16, 9, 9)  # Top first.
 MESSAGE_LABEL = b"ZPQ-B2SB-160/FORS/v1"
 DIGEST_LABEL = b"ZPQ-B2SB-160/DGST/v1"
 WOTS_LABEL = b"ZPQ-B2SB-160/WOTS/v1"
@@ -11,9 +11,9 @@ WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required le
 WOTS_DIGIT_SUM = 232    # Required sum of those digits, which replaces a checksum.
 WOTS_COUNTER_BYTES = 4
 WOTS_BYTES = WOTS_COUNTER_BYTES + WOTS_CHAINS * NODE_BYTES
-SIGNATURE_BYTES = 7812
-FORS_HEIGHT = 10
-FORS_TREES = 18
+SIGNATURE_BYTES = 7492
+FORS_HEIGHT = 11
+FORS_TREES = 15
 
 def address(layer, tree, kind, first=0, second=0, third=0):
     return struct.pack(">BQBIII", layer, tree, kind, first, second, third)

@@ -2,7 +2,7 @@
 
 <img src="docs/bonsai.svg" alt="Bonsai tree" width="96">
 
-Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. Each key declares a pruning size from 9 to 16: the height of the slice of the top tree its signer prepares. A regular key (size 9) prepares 512 one-time keys; a high-volume key (size 16) prepares 65,536 for a longer signing lifetime. Every pruning size uses the same verifier.
+Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,492 bytes**. Each key declares a pruning size from 9 to 16: the height of the slice of the top tree its signer prepares. A regular key (size 9) prepares 512 one-time keys; a high-volume key (size 16) prepares 65,536 for a longer signing lifetime. Every pruning size uses the same verifier.
 
 **Security status.** The BLAKE2s parent hash and revised parameter block require review.
 

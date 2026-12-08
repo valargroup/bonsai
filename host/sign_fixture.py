@@ -7,9 +7,12 @@ from verify import (FORS_HEIGHT, FORS_TREES, HEIGHTS, NODE_BYTES, SIGNATURE_BYTE
 
 FORS_END = NODE_BYTES + FORS_TREES * (1 + FORS_HEIGHT) * NODE_BYTES
 TOP_LAYER = len(HEIGHTS) - 1
-LIVE_HEIGHT = 9
+# Height of the part of each tree the device builds for a regular key, top first like HEIGHTS.
+LIVE_HEIGHTS = (9, 8, 7)
+LIVE_HEIGHT = LIVE_HEIGHTS[0]
 TOP_LEAVES = 1 << LIVE_HEIGHT
 LEAVES_PER_PAGE = 12
+CACHE_TAG_BYTES = 32
 
 
 def fixture_message(number):
@@ -30,6 +33,16 @@ def tree_levels(pk_seed, layer, tree, leaves, height=None):
     return levels
 
 
+def add_derived_siblings(pk_seed, layer, tree, levels, siblings):
+    """Complete a tree built up to its live height with its derived right siblings, lowest first."""
+    parent, _ = tree_hashes(pk_seed)
+    for offset in range(0, len(siblings), NODE_BYTES):
+        levels[-1].append(siblings[offset:offset + NODE_BYTES])
+        height = len(levels)
+        levels.append([parent(address(layer, tree, 2, 0, height, 0), b"".join(levels[-1]))])
+    return levels
+
+
 def setup_key(app, key_number):
     """Set up a test key on the device. Returns its public key and its top tree.
 
@@ -46,11 +59,7 @@ def setup_key(app, key_number):
     upper = app.send(0x2c)
     if len(upper) != (HEIGHTS[0] - LIVE_HEIGHT) * NODE_BYTES:
         raise ValueError("invalid upper sibling response")
-    parent, _ = tree_hashes(pk[:NODE_BYTES])
-    for offset in range(0, len(upper), NODE_BYTES):
-        levels[-1].append(upper[offset:offset + NODE_BYTES])
-        height = len(levels)
-        levels.append([parent(address(TOP_LAYER, 0, 2, 0, height, 0), b"".join(levels[-1]))])
+    add_derived_siblings(pk[:NODE_BYTES], TOP_LAYER, 0, levels, upper)
     if levels[-1][0] != pk[NODE_BYTES:]:
         raise ValueError("top leaves do not hash to the device's public key")
     return pk, levels
@@ -88,7 +97,8 @@ def sign(app, pk, top, cache, number):
     drain(FORS_END)
     for layer in (0, 1):
         drain(len(signature) + WOTS_BYTES)
-        tree, leaf = divmod(index, 256)
+        height, live = HEIGHTS[-1 - layer], LIVE_HEIGHTS[-1 - layer]
+        tree, leaf = divmod(index, 1 << height)
         index = tree
         key = (pk, layer, tree)
         if key in cache:
@@ -101,19 +111,20 @@ def sign(app, pk, top, cache, number):
                     raise
                 del cache[key]
         if key not in cache:
+            path_bytes = height * NODE_BYTES
             proof = app.send(0x29, p1=layer)
-            if len(proof) != 160 + 32:
+            if len(proof) != path_bytes + CACHE_TAG_BYTES:
                 raise ValueError("invalid cache certificate length")
-            raw = b"".join(app.send(0x2b, p1=page) for page in range(11))
-            leaves = [raw[i:i+20] for i in range(0, len(raw), 20)]
-            levels = tree_levels(pk[:20], layer, tree, leaves, 7)
-            levels[-1].append(proof[140:160])
-            parent, _ = tree_hashes(pk[:NODE_BYTES])
-            levels.append([parent(address(layer, tree, 2, 0, 8, 0), b"".join(levels[-1]))])
+            pages = -(-(1 << live) // LEAVES_PER_PAGE)
+            raw = b"".join(app.send(0x2b, p1=page) for page in range(pages))
+            leaves = [raw[i:i+NODE_BYTES] for i in range(0, len(raw), NODE_BYTES)]
+            levels = tree_levels(pk[:NODE_BYTES], layer, tree, leaves, live)
+            add_derived_siblings(pk[:NODE_BYTES], layer, tree, levels,
+                                 proof[live * NODE_BYTES:path_bytes])
             path = path_for(levels, leaf)
-            if path != proof[:160]:
+            if path != proof[:path_bytes]:
                 raise ValueError("public leaves differ from certified path")
-            cache[key] = levels, proof[160:]
+            cache[key] = levels, proof[path_bytes:]
         signature.extend(path)
     drain(SIGNATURE_BYTES)
     if app.send(0x21) or not verify(pk, message, bytes(signature)):

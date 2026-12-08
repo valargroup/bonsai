@@ -275,7 +275,7 @@ impl SigningKey {
         unreachable!("randomizer counter exhausted")
     }
 
-    /// Appends eighteen FORS proofs and returns the FORS public key.
+    /// Appends fifteen FORS proofs and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
         let key = SigningKey::from_seed(PruningSize::REGULAR, [1; 2 * N], [3; N]);
-        for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
+        for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0x3_ffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);
             let leaves = (0..1 << FORS_HEIGHT)

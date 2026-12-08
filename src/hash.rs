@@ -34,18 +34,18 @@ pub(crate) enum Kind {
 #[derive(Clone, Copy)]
 pub(crate) struct Position {
     pub layer: usize,
-    pub tree: u32,
+    pub tree: u64,
     pub leaf: u32,
 }
 
 impl Position {
     /// Splits the index of a node within `layer` into its tree and its leaf in that tree.
-    pub(crate) fn new(layer: usize, index: u32) -> Self {
+    pub(crate) fn new(layer: usize, index: u64) -> Self {
         let height = HEIGHTS[layer];
         Self {
             layer,
             tree: index >> height,
-            leaf: index & ((1 << height) - 1),
+            leaf: (index & ((1 << height) - 1)) as u32,
         }
     }
 
@@ -53,7 +53,7 @@ impl Position {
     pub(crate) fn address(self, kind: Kind, words: [u32; 3]) -> Address {
         let mut out = [0; 22];
         out[0] = self.layer as u8;
-        out[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
+        out[1..9].copy_from_slice(&self.tree.to_be_bytes());
         out[9] = kind as u8;
         for (slot, word) in out[10..].chunks_exact_mut(4).zip(words) {
             slot.copy_from_slice(&word.to_be_bytes());
@@ -140,10 +140,12 @@ fn truncate(digest: &[u8]) -> Node {
     node
 }
 
-/// Reads `count` bits starting at bit `start`, most significant bit of each byte first.
-pub(crate) fn bits(data: &[u8], start: usize, count: usize) -> u32 {
+/// Reads `count` bits, at most 64, starting at bit `start`, most significant bit of each byte
+/// first.
+pub(crate) fn bits(data: &[u8], start: usize, count: usize) -> u64 {
+    debug_assert!(count <= 64);
     (start..start + count).fold(0, |value, bit| {
-        (value << 1) | u32::from(data[bit / 8] >> (7 - bit % 8) & 1)
+        (value << 1) | u64::from(data[bit / 8] >> (7 - bit % 8) & 1)
     })
 }
 
@@ -151,9 +153,9 @@ pub(crate) fn bits(data: &[u8], start: usize, count: usize) -> u32 {
 pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
     /// A signature is valid only if these bits are zero.
-    pub grind: u32,
-    /// Index of the FORS key among the `2^32` bottom leaves.
-    pub index: u32,
+    pub grind: u64,
+    /// Index of the FORS key among the `2^34` bottom leaves.
+    pub index: u64,
 }
 
 /// The first stage of the message digest: BLAKE2b-512 over the message label, the randomizer, the
@@ -201,7 +203,9 @@ pub(crate) fn message_digest(
     let digest = message_hash(randomizer, public_key, message);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
-        fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),
+        fors_leaves: core::array::from_fn(|tree| {
+            bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT) as u32
+        }),
         grind: bits(&digest, fors_bits + TOTAL_HEIGHT, GRIND_BITS),
         index: bits(&digest, fors_bits, TOTAL_HEIGHT),
     }

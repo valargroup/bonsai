@@ -7,7 +7,7 @@ use blake2::{
 };
 use core::ops::Range;
 use hybrid_array::Array;
-use typenum::{U18, U20};
+use typenum::{U15, U20};
 #[cfg(feature = "bench")]
 pub mod bench;
 mod cache_tag;
@@ -15,23 +15,41 @@ mod fast;
 mod lower_cache;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
-const HEIGHTS: [u8; 3] = [8, 8, 16];
+const HEIGHTS: [u8; 3] = [9, 9, 16];
 /// Height of each layer's live subtree, bottom layer first, for the one pruning size the device
-/// supports: 9, the regular key.
-const LIVE_HEIGHTS: [u8; 3] = [7, 7, 9];
+/// supports: 9, the regular key. The parameter block binds these, as `PRUNED_LIVE_HEIGHTS` in the
+/// reference signer.
+const LIVE_HEIGHTS: [u8; 3] = [7, 8, 9];
 /// The pruning size key derivation hashes: the top live height.
 const PRUNING_SIZE: u8 = LIVE_HEIGHTS[HEIGHTS.len() - 1];
-const TOTAL_HEIGHT: u32 = 32;
+const TOTAL_HEIGHT: u32 = {
+    let mut total = 0;
+    let mut layer = 0;
+    while layer < HEIGHTS.len() {
+        total += HEIGHTS[layer] as u32;
+        layer += 1;
+    }
+    total
+};
 const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1] as usize;
-/// Live height of both lower trees. Each has one derived right sibling, at this height.
-const LOWER_LIVE_HEIGHT: u32 = LIVE_HEIGHTS[0] as u32;
-const FORS_TREES: usize = 18;
-const FORS_HEIGHT: u32 = 10;
+/// The layers below the top, which the signer rebuilds for each signature.
+const LOWER_LAYERS: usize = HEIGHTS.len() - 1;
+/// The tallest lower tree, and the most live leaves in a lower tree.
+const MAX_LOWER_HEIGHT: usize = max_lower(&HEIGHTS);
+pub const MAX_LOWER_LEAVES: usize = 1 << max_lower(&LIVE_HEIGHTS);
+/// Bytes of a lower tree's certified path and its tag.
+pub const CACHE_ENTRY_BYTES: usize = MAX_LOWER_HEIGHT * N + 32;
+const FORS_TREES: usize = 15;
+const FORS_HEIGHT: u32 = 11;
+/// Leading message-digest bytes that hold the FORS indices and the position.
+const DIGEST_BYTES: usize = (FORS_TREES * FORS_HEIGHT as usize + TOTAL_HEIGHT as usize).div_ceil(8);
 /// The device does not grind: every randomizer it accepts needs no zero digest bits.
 const GRIND_BITS: u32 = 0;
 const TOP_HEIGHT: usize = HEIGHTS[HEIGHTS.len() - 1] as usize;
 const TOP_LEAVES: u32 = 1 << LIVE_HEIGHT;
 const TOP_PATH_BYTES: usize = TOP_HEIGHT * N;
+/// Bytes of the derived right siblings above the live top tree.
+pub const UPPER_SIBLINGS_BYTES: usize = (TOP_HEIGHT - LIVE_HEIGHT) * N;
 /// 53 base-8 digits and no checksum chains: the digits must add up to a fixed sum.
 const WOTS_CHAINS: usize = 53;
 const WOTS_DIGIT_BITS: u32 = 3;
@@ -52,10 +70,23 @@ const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// construction that [`PARAMETER_BLOCK`] does not describe.
 const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
+/// The largest of the lower layers' values in `values`.
+const fn max_lower(values: &[u8; 3]) -> usize {
+    let mut max = 0;
+    let mut layer = 0;
+    while layer < LOWER_LAYERS {
+        if values[layer] as usize > max {
+            max = values[layer] as usize;
+        }
+        layer += 1;
+    }
+    max
+}
+
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
-const PRUNED_POSITION_BITS: u32 = {
-    let mut mask = 0u32;
+const PRUNED_POSITION_BITS: u64 = {
+    let mut mask = 0u64;
     let (mut layer, mut shift) = (0, 0);
     while layer < HEIGHTS.len() {
         let mut bit = LIVE_HEIGHTS[layer] as u32;
@@ -75,9 +106,18 @@ const _: () = {
     assert!(WOTS_LEADING_ZERO_BITS == 1 && WOTS_DIGIT_BITS == 3);
     assert!(WOTS_STEPS == (1 << WOTS_DIGIT_BITS) - 1);
     assert!(WOTS_CHAINS as u32 == (8 * N as u32 - WOTS_LEADING_ZERO_BITS) / WOTS_DIGIT_BITS);
-    assert!(HEIGHTS[0] == HEIGHTS[1] && LIVE_HEIGHTS[0] == LIVE_HEIGHTS[1]);
-    assert!(LIVE_HEIGHTS[0] + 1 == HEIGHTS[0]);
-    assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
+    // Positions fit in 64 bits, and the cache tag's four-byte tree number holds every lower tree.
+    assert!(TOTAL_HEIGHT <= 64 && TOTAL_HEIGHT - HEIGHTS[0] as u32 <= 32);
+    // Every layer keeps a live subtree, and each lower tree's live leaves fit in a leaf index.
+    let mut layer = 0;
+    while layer < HEIGHTS.len() {
+        assert!(LIVE_HEIGHTS[layer] <= HEIGHTS[layer]);
+        layer += 1;
+    }
+    assert!(MAX_LOWER_HEIGHT < 32);
+    // The device returns the selected top leaf in two bytes.
+    assert!(HEIGHTS[HEIGHTS.len() - 1] <= 16);
+    assert!(PRUNED_POSITION_BITS == 0x3_F802_0180);
 };
 
 /// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
@@ -140,14 +180,14 @@ const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
 /// compile, the device would derive different keys from the reference vectors.
 const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x14\
-    \x00\x00\x00\x12\
-    \x00\x00\x00\x0a\
+    \x00\x00\x00\x0f\
+    \x00\x00\x00\x0b\
     \x00\x00\x00\x00\
     \x00\x00\x00\x03\
-    \x00\x00\x00\x08\
+    \x00\x00\x00\x09\
     \x00\x00\x00\x07\
+    \x00\x00\x00\x09\
     \x00\x00\x00\x08\
-    \x00\x00\x00\x07\
     \x00\x00\x00\x10\
     \x00\x00\x00\x09\
     \x00\x00\x00\x03\
@@ -273,7 +313,7 @@ fn find_randomizer(
     pk_seed: &[u8; N],
     root: &[u8; N],
     message: &[u8],
-) -> Option<([u8; N], [u8; 31], u32)> {
+) -> Option<([u8; N], [u8; DIGEST_BYTES], u32)> {
     let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
     mac.update(pk_seed);
     mac.update(MESSAGE_LABEL);
@@ -300,7 +340,7 @@ fn find_randomizer(
         (position & PRUNED_POSITION_BITS == 0).then(|| {
             (
                 randomizer,
-                digest[..31].try_into().unwrap(),
+                digest[..DIGEST_BYTES].try_into().unwrap(),
                 counter.saturating_add(1),
             )
         })
@@ -320,9 +360,10 @@ pub struct Key {
 /// A signature in progress that must receive the selected top authentication path.
 pub struct Stream {
     randomizer: Node,
-    digest: [u8; 31],
-    address: u32,
-    roots: Array<Node, U18>,
+    digest: [u8; DIGEST_BYTES],
+    /// The position: the FORS key and the path through every layer.
+    address: u64,
+    roots: Array<Node, U15>,
     message: Node,
     top_path: [u8; TOP_PATH_BYTES],
     top_path_received: usize,
@@ -447,8 +488,8 @@ impl Key {
         Array(mac.finalize().into_bytes()[..N].try_into().unwrap())
     }
 
-    pub fn upper_siblings(&self) -> [u8; (TOP_HEIGHT - LIVE_HEIGHT) * N] {
-        let mut out = [0; (TOP_HEIGHT - LIVE_HEIGHT) * N];
+    pub fn upper_siblings(&self) -> [u8; UPPER_SIBLINGS_BYTES] {
+        let mut out = [0; UPPER_SIBLINGS_BYTES];
         for (i, slot) in out.chunks_exact_mut(N).enumerate() {
             slot.copy_from_slice(
                 &self.surrogate(&tree_address(self.top_layer(), 0), LIVE_HEIGHT + i),
@@ -536,9 +577,13 @@ impl Key {
         })
     }
 
+    /// The node at `height` and `index` in the lower tree of `address`, which must lie in the live
+    /// subtree or be a right sibling on its path to the root. Those siblings, at index 1 from the
+    /// live height up, are derived; every other node is built from its leaves.
     fn xmss_node(&self, address: &WotsHash, height: u32, index: u32) -> Node {
-        if height == LOWER_LIVE_HEIGHT && index == 1 {
-            return self.surrogate(address, LOWER_LIVE_HEIGHT as usize);
+        let live = u32::from(LIVE_HEIGHTS[address.layer_adrs.get() as usize]);
+        if height >= live && index == 1 {
+            return self.surrogate(address, height as usize);
         }
         if height == 0 {
             let mut leaf = address.clone();
@@ -646,18 +691,18 @@ impl Stream {
     }
 
     /// Writes FORS tree `tree`'s secret for the signed leaf and that leaf's path. The tree's
-    /// 1,024 leaves are hashed into a stack of subtree roots as they are made, keeping each path
+    /// 2,048 leaves are hashed into a stack of subtree roots as they are made, keeping each path
     /// node as it appears. After the last tree, compresses the roots into the node the bottom
     /// layer signs.
     fn fors_piece(&mut self, key: &Key, tree: usize, out: &mut [u8]) {
         let height = FORS_HEIGHT as usize;
-        let leaf = bits(&self.digest, tree * height, height);
+        let leaf = bits(&self.digest, tree * height, height) as u32;
         // FORS nodes are numbered across all FORS trees.
         let first = (tree as u32) << FORS_HEIGHT;
         let bottom_height = HEIGHTS[0];
         let tree_index = self.address >> bottom_height;
-        let leaf_index = self.address & ((1 << bottom_height) - 1);
-        let address = ForsTree::new(tree_index.into(), leaf_index);
+        let leaf_index = (self.address & ((1 << bottom_height) - 1)) as u32;
+        let address = ForsTree::new(tree_index, leaf_index);
         let hash = &key.hash;
         let mut secrets = address.prf_adrs();
         let mut leaves = address.clone();
@@ -708,7 +753,7 @@ impl Stream {
         let height = u32::from(*HEIGHTS.get(layer)?);
         let shift: u32 = HEIGHTS[..layer].iter().copied().map(u32::from).sum();
         let index = self.address >> shift;
-        let leaf = index & ((1 << height) - 1);
+        let leaf = (index & ((1 << height) - 1)) as u32;
         let mut address = tree_address(layer as u32, index >> height);
         address.key_pair_adrs.set(leaf);
         if !path_piece {
@@ -732,15 +777,17 @@ impl Stream {
     }
 }
 
-fn bits(bytes: &[u8], start: usize, count: usize) -> u32 {
+/// Reads `count` bits, at most 64, starting at bit `start`, most significant bit of each byte
+/// first.
+fn bits(bytes: &[u8], start: usize, count: usize) -> u64 {
     (start..start + count).fold(0, |acc, i| {
-        (acc << 1) | u32::from((bytes[i / 8] >> (7 - i % 8)) & 1)
+        (acc << 1) | u64::from((bytes[i / 8] >> (7 - i % 8)) & 1)
     })
 }
 
-fn tree_address(layer: u32, tree: u32) -> WotsHash {
+fn tree_address(layer: u32, tree: u64) -> WotsHash {
     let mut address = WotsHash::default();
     address.layer_adrs.set(layer);
-    address.tree_adrs_low.set(tree.into());
+    address.tree_adrs_low.set(tree);
     address
 }

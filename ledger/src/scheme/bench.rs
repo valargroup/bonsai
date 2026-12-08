@@ -2,9 +2,10 @@
 //! then regular key setup and signing, one phase per command so the host can time each. See
 //! "Bench" in `docs/ledger.md`.
 use super::{
-    bits, find_randomizer, regular_seeds, tree_address, Key, Node, TreeHash, FORS_HEIGHT,
-    FORS_TREES, HEIGHTS, LIVE_HEIGHT, LOWER_LIVE_HEIGHT, N, TOP_HEIGHT, TOTAL_HEIGHT, WOTS_BYTES,
-    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_STEPS,
+    bits, find_randomizer, regular_seeds, tree_address, Key, Node, TreeHash, DIGEST_BYTES,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHT, LIVE_HEIGHTS, MAX_LOWER_HEIGHT,
+    MAX_LOWER_LEAVES, N, TOP_HEIGHT, TOTAL_HEIGHT, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES,
+    WOTS_DIGIT_SUM, WOTS_STEPS,
 };
 use crate::address::{ForsTree, HashTree, WotsHash};
 use crate::{fixture, AppSW};
@@ -22,8 +23,6 @@ const T53_CALLS: u32 = 1_000;
 /// One-time public keys per command, so no command runs for more than a few seconds.
 const LEAF_BATCH: usize = 32;
 const TOP_LEAVES: usize = 1 << LIVE_HEIGHT;
-const LOWER_LEAVES: usize = 1 << LOWER_LIVE_HEIGHT;
-const LOWER_HEIGHT: usize = HEIGHTS[0] as usize;
 
 /// The address of the node at `height` and `index` in the tree of `address`.
 fn tree_node(address: &WotsHash, height: u32, index: u32) -> HashTree {
@@ -130,10 +129,7 @@ impl Phase {
     /// ends with the top layer's path.
     fn next(self) -> Self {
         use Phase::*;
-        let batches = |layer: u8| {
-            let leaves = if layer == 2 { TOP_LEAVES } else { LOWER_LEAVES };
-            (leaves / LEAF_BATCH) as u8
-        };
+        let batches = |layer: u8| ((1usize << LIVE_HEIGHTS[usize::from(layer)]) / LEAF_BATCH) as u8;
         match self {
             Secrets => Leaves { layer: 2, batch: 0 },
             Leaves { layer, batch } if batch + 1 < batches(layer) => Leaves {
@@ -181,9 +177,9 @@ struct Buffers {
     top_pruned: [Node; TOP_HEIGHT - LIVE_HEIGHT],
     roots: [Node; FORS_TREES],
     /// The lower tree being rebuilt: its live leaves, then each level in place.
-    tree: [Node; LOWER_LEAVES],
+    tree: [Node; MAX_LOWER_LEAVES],
     /// The lower tree's path, lowest sibling first.
-    path: [Node; LOWER_HEIGHT],
+    path: [Node; MAX_LOWER_HEIGHT],
     /// What the last STEP added to the signature.
     out: [u8; WOTS_BYTES],
 }
@@ -192,8 +188,8 @@ static mut BUFFERS: Buffers = Buffers {
     top: [Array([0; N]); 2 * TOP_LEAVES - 1],
     top_pruned: [Array([0; N]); TOP_HEIGHT - LIVE_HEIGHT],
     roots: [Array([0; N]); FORS_TREES],
-    tree: [Array([0; N]); LOWER_LEAVES],
-    path: [Array([0; N]); LOWER_HEIGHT],
+    tree: [Array([0; N]); MAX_LOWER_LEAVES],
+    path: [Array([0; N]); MAX_LOWER_HEIGHT],
     out: [0; WOTS_BYTES],
 };
 
@@ -202,7 +198,7 @@ fn top_level(height: usize) -> usize {
     2 * TOP_LEAVES - (2 * TOP_LEAVES >> height)
 }
 
-/// Hashes the 1,024 leaves of a FORS tree into a stack of subtree roots, writes the siblings of
+/// Hashes the 2,048 leaves of a FORS tree into a stack of subtree roots, writes the siblings of
 /// leaf `chosen` to `path`, lowest first, and returns the root. `leaf` makes leaf `i`, `parent`
 /// joins two nodes into the node at a height and an index, and `bytes` encodes a node.
 fn fors_root<V: Copy + Default>(
@@ -245,9 +241,9 @@ struct Signer {
     phase: Phase,
     /// Randomizers tried, then counters tried in each layer.
     tries: [u32; 4],
-    digest: [u8; 31],
+    digest: [u8; DIGEST_BYTES],
     /// Position of the one-time key that signs next, and the node it signs.
-    index: u32,
+    index: u64,
     signed: Node,
     counter: u32,
     digits: [u8; WOTS_CHAINS],
@@ -273,7 +269,7 @@ impl Signer {
             iteration,
             phase: Phase::Secrets,
             tries: [0; 4],
-            digest: [0; 31],
+            digest: [0; DIGEST_BYTES],
             index: 0,
             signed: Node::default(),
             counter: 0,
@@ -334,9 +330,10 @@ impl Signer {
             Phase::Merkle(layer) => {
                 let address = self.wots_address(layer.into());
                 let leaf = address.key_pair_adrs.get() as usize;
-                for height in 0..LOWER_LIVE_HEIGHT as usize {
+                let live = usize::from(LIVE_HEIGHTS[usize::from(layer)]);
+                for height in 0..live {
                     b.path[height] = b.tree[(leaf >> height) ^ 1];
-                    for i in 0..LOWER_LEAVES >> (height + 1) {
+                    for i in 0..1 << (live - height - 1) {
                         let pair = (&b.tree[2 * i], &b.tree[2 * i + 1]);
                         b.tree[i] = self.parent(&address, height + 1, i, pair.0, pair.1);
                     }
@@ -353,10 +350,17 @@ impl Signer {
             }
             Phase::Pruned(layer) => {
                 let address = self.wots_address(layer.into());
-                let live = LOWER_LIVE_HEIGHT as usize;
-                b.path[live] = self.key.surrogate(&address, live);
+                let (live, full) = (
+                    LIVE_HEIGHTS[usize::from(layer)],
+                    HEIGHTS[usize::from(layer)],
+                );
+                let mut node = b.tree[0];
+                for height in usize::from(live)..usize::from(full) {
+                    b.path[height] = self.key.surrogate(&address, height);
+                    node = self.parent(&address, height + 1, 0, &node, &b.path[height]);
+                }
                 // The layer's signature is done, so the root is what the next layer signs.
-                self.signed = self.parent(&address, live + 1, 0, &b.tree[0], &b.path[live]);
+                self.signed = node;
             }
             Phase::Randomizer => {
                 let (randomizer, digest, tries) = self.randomizer();
@@ -390,10 +394,11 @@ impl Signer {
                     }
                     self.out_len = TOP_HEIGHT * N;
                 } else {
-                    for (slot, sibling) in siblings.zip(&b.path) {
+                    let height = usize::from(HEIGHTS[usize::from(layer)]);
+                    for (slot, sibling) in siblings.zip(&b.path[..height]) {
                         slot.copy_from_slice(sibling);
                     }
-                    self.out_len = LOWER_HEIGHT * N;
+                    self.out_len = height * N;
                 }
                 self.index = tree;
             }
@@ -405,9 +410,12 @@ impl Signer {
     }
 
     /// The tree and the leaf in it of the one-time key that signs in `layer`.
-    fn position(&self, layer: usize) -> (u32, u32) {
+    fn position(&self, layer: usize) -> (u64, u32) {
         let height = HEIGHTS[layer];
-        (self.index >> height, self.index & ((1 << height) - 1))
+        (
+            self.index >> height,
+            (self.index & ((1 << height) - 1)) as u32,
+        )
     }
 
     /// The address of the one-time key that signs in `layer`.
@@ -444,7 +452,7 @@ impl Signer {
     /// Tries randomizers from counter zero until the position lies in the live subtrees.
     /// Returns the randomizer, the start of its digest and how many were tried.
     #[inline(never)]
-    fn randomizer(&self) -> ([u8; N], [u8; 31], u32) {
+    fn randomizer(&self) -> ([u8; N], [u8; DIGEST_BYTES], u32) {
         let (sk_prf, pk_seed, root) = (&self.key.sk_prf.0, &self.key.pk_seed.0, &self.key.root.0);
         let mut message = MESSAGE;
         message[28..].copy_from_slice(&self.iteration.to_be_bytes());
@@ -460,11 +468,11 @@ impl Signer {
     #[inline(never)]
     fn fors(&mut self, number: usize, b: &mut Buffers) {
         let height = FORS_HEIGHT as usize;
-        let chosen = bits(&self.digest, number * height, height);
+        let chosen = bits(&self.digest, number * height, height) as u32;
         // FORS nodes are numbered across all FORS trees.
         let first = (number as u32) << FORS_HEIGHT;
         let (tree, leaf) = self.position(0);
-        let address = ForsTree::new(tree.into(), leaf);
+        let address = ForsTree::new(tree, leaf);
         let (secret_out, path) = b.out.split_at_mut(N);
         self.counts.add(F, (2 << FORS_HEIGHT) + 1);
         self.counts.add(H, (1 << FORS_HEIGHT) - 1);

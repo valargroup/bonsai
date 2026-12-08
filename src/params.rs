@@ -4,28 +4,34 @@
 pub const N: usize = 20;
 
 /// Number of FORS trees opened by one signature.
-pub const FORS_TREES: usize = 18;
+pub const FORS_TREES: usize = 15;
 /// Height of each FORS tree.
-pub const FORS_HEIGHT: usize = 10;
+pub const FORS_HEIGHT: usize = 11;
 /// Message-digest bits that must be zero. The signer searches for a randomizer that meets this.
 pub const GRIND_BITS: usize = 0;
 
 /// Height of each hypertree layer, bottom layer first.
-pub const HEIGHTS: [usize; 3] = [8, 8, 16];
-/// Height of the whole hypertree: a signature selects one of `2^32` FORS keys.
-pub const TOTAL_HEIGHT: usize = 32;
+pub const HEIGHTS: [usize; 3] = [9, 9, 16];
+/// Height of the whole hypertree: a signature selects one of `2^34` FORS keys.
+pub const TOTAL_HEIGHT: usize = 34;
 /// Live heights that [`PARAMETER_BLOCK`] binds, bottom layer first: the live height of each lower
 /// layer in a key that prunes, and the smallest top live height a key may declare
 /// ([`PruningSize::REGULAR`]).
-pub(crate) const PRUNED_LIVE_HEIGHTS: [usize; 3] = [7, 7, 9];
+///
+/// This is the one definition of a pruned key's shape. The bottom layer prunes two bits and the
+/// middle layer one, so a regular key signs at `2^(7 + 8 + 9)` positions. Every other value here,
+/// the position mask and the published parameter block follow from it.
+pub(crate) const PRUNED_LIVE_HEIGHTS: [usize; 3] = [7, 8, 9];
 
 const TOP: usize = HEIGHTS.len() - 1;
 
 /// How much of each hypertree layer a key builds. The value `b` is the height of the slice of
 /// the top tree that the signer builds: leaves `0` to `2^b - 1`. Above that slice the signer
 /// derives each omitted right sibling from `SK.prf`. A key with `b < 16` also builds only the
-/// left half of each lower tree it signs through, and searches randomizers until the signed
-/// position falls inside the built parts. Key derivation hashes `b`, so each value gives an
+/// leftmost `2^7` leaves of each bottom tree and `2^8` of each middle tree it signs through
+/// ([`PRUNED_LIVE_HEIGHTS`]), and searches randomizers until the signed position falls inside the
+/// built parts. Whether the lower layers prune depends only on `b`, and key derivation hashes both
+/// `b` and the parameter block, so one top key never signs lower roots pruned two ways. Key derivation hashes `b`, so each value gives an
 /// unrelated key. Verification does not depend on it.
 ///
 /// Valid values are 9 to 16. [`Self::REGULAR`] (9) suits hardware wallets and phones;
@@ -74,9 +80,9 @@ impl PruningSize {
     /// Position bits the signer's randomizer must leave zero: in each layer, the bits that would
     /// select a leaf outside the built part.
     #[must_use]
-    pub const fn position_mask(self) -> u32 {
+    pub const fn position_mask(self) -> u64 {
         let live = self.live_heights();
-        let mut mask = 0u32;
+        let mut mask = 0u64;
         let (mut layer, mut shift) = (0, 0);
         while layer < HEIGHTS.len() {
             let mut bit = live[layer];
@@ -203,14 +209,14 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
 /// the specification and the vectors together.
 const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x14\
-    \x00\x00\x00\x12\
-    \x00\x00\x00\x0a\
+    \x00\x00\x00\x0f\
+    \x00\x00\x00\x0b\
     \x00\x00\x00\x00\
     \x00\x00\x00\x03\
-    \x00\x00\x00\x08\
+    \x00\x00\x00\x09\
     \x00\x00\x00\x07\
+    \x00\x00\x00\x09\
     \x00\x00\x00\x08\
-    \x00\x00\x00\x07\
     \x00\x00\x00\x10\
     \x00\x00\x00\x09\
     \x00\x00\x00\x03\
@@ -261,11 +267,21 @@ const _: () = {
     }
     assert!(total == TOTAL_HEIGHT);
     assert!(WOTS_CHAINS == 53);
-    assert!(PruningSize::REGULAR.position_mask() == 0xFE00_8080);
+    // A pruned key keeps at least one leaf in each lower tree and builds no more than the full
+    // tree, and the smallest pruning size fits the top tree.
+    let mut layer = 0;
+    while layer < TOP {
+        assert!(PRUNED_LIVE_HEIGHTS[layer] <= HEIGHTS[layer]);
+        layer += 1;
+    }
+    assert!(PRUNED_LIVE_HEIGHTS[TOP] < HEIGHTS[TOP]);
+    // Positions are read into 64 bits.
+    assert!(TOTAL_HEIGHT <= 64);
+    assert!(PruningSize::REGULAR.position_mask() == 0x3_F802_0180);
     assert!(PruningSize::HIGH_VOLUME.position_mask() == 0);
-    assert!(PruningSize::new(15).unwrap().position_mask() == 0x8000_8080);
+    assert!(PruningSize::new(15).unwrap().position_mask() == 0x2_0002_0180);
     assert!(WOTS_DIGIT_SUM <= WOTS_CHAINS as u32 * WOTS_MAX_DIGIT);
-    assert!(SIGNATURE_BYTES == 7812);
+    assert!(SIGNATURE_BYTES == 7492);
     // The message digest is one BLAKE2b-512 output.
     assert!(FORS_TREES * FORS_HEIGHT + GRIND_BITS + TOTAL_HEIGHT <= 512);
 };

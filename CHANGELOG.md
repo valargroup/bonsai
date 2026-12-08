@@ -4,6 +4,15 @@
 
 ### Breaking changes
 
+- New parameter set: hypertree heights 16, 9 and 9 (34 levels), fifteen FORS trees of height 11,
+  and the same one-time signatures (53 chains, digit sum 232, no grinding). Signatures shrink
+  from 7,812 to 7,492 bytes, and verifying a 32-byte message takes 638 BLAKE2s compressions
+  instead of 654 (BLAKE2b stays at 33). A key that prunes now
+  builds 2^7 leaves of each bottom tree and 2^8 of each middle tree, so a regular key signs at
+  2^24 positions and keeps its budget of 2^21 signatures; a high-volume key keeps 2^28. The
+  parameter block, and with it every key, public key and signature, changes. Positions are 34
+  bits, so `PruningSize::position_mask` returns `u64`. The Ledger fixture app is renamed
+  `ZPQ 7492 Test` and returns 180-byte lower paths and up to 22 leaf pages per lower tree.
 - Keys declare a pruning size instead of a mode. `PruningSize` replaces `KeyMode`: pass
   `PruningSize::REGULAR` (9) where you passed `KeyMode::Regular` and
   `PruningSize::HIGH_VOLUME` (16) where you passed `KeyMode::Custody`. `PruningSize::new`

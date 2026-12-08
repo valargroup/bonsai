@@ -20,10 +20,15 @@ def check(port):
     _, signature, signing_pk, counts, tries = run_phases(bench, keygen=False)
     if signing_pk != pk or (pk.hex(), hashlib.sha256(signature).hexdigest()) != REFERENCE[0]:
         raise ValueError("benchmark key or signature differs from the Rust fixture")
-    # Each lower XMSS tree has 127 live parents and one pruned parent.
-    parents = 18 * (1024 - 1) + 2 * (127 + 1)
-    signing = dict(F=146281, T=257, Tblk=2307, dig=3877, msg=908, H=parents)
-    if counts != signing or tries != (908, 1870, 1414, 593):
+    # The bottom tree has 127 live parents and two pruned parents, the middle tree 255 and one.
+    parents = 15 * (2048 - 1) + (127 + 2) + (255 + 1)
+    # F: fifteen FORS trees of 2,048 secrets and leaves plus the chosen secret again, three
+    # one-time signatures, and the 128 + 256 live lower one-time keys.
+    fors = 15 * (2 * 2048 + 1)
+    lower_keys = 128 + 256
+    signing = dict(F=fors + 3 * (53 + 232) + lower_keys * 53 * 8, T=lower_keys + 1,
+                   Tblk=lower_keys * 9 + 3, dig=21278, msg=1230, H=parents)
+    if counts != signing or tries != (1230, 7846, 13396, 36):
         raise ValueError(f"unexpected signing counters {counts}, tries {tries}")
     print("Benchmark key, signature, six hash counts and four try counts matched.")
 

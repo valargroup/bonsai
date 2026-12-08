@@ -4,6 +4,8 @@
 
 ### BLAKE2s parents in FORS and XMSS
 
+These runs measured the previous parameter set: heights 16, 8 and 8, eighteen FORS trees of height 10 and 7,812-byte signatures, with one pruned bit in each lower layer. The current set (heights 16, 9 and 9, fifteen FORS trees of height 11, 7,492 bytes) has not been timed on a device yet. Its key setup builds the same 512 top one-time keys, while each signature builds 30,720 FORS leaves instead of 18,432, 384 lower one-time keys instead of 256, and tries about 1,024 randomizers instead of 512.
+
 On December 6, 2026, one physical Ledger Nano S Plus ran the streaming signer with BLAKE2b parents and then with BLAKE2s parents over USB HID. For each revision the host set up public regular fixture key zero, requested messages 130–139 in order, then repeated setup twice. The host checked every public key and signature against the corresponding Rust vectors and independently verified the signatures in Python.
 
 | Operation | BLAKE2b parents | BLAKE2s parents | Reduction |
@@ -18,7 +20,7 @@ The timer includes USB transfer and host cache work through the final device res
 The signer hashes 18 × 1,023 FORS parents per signature. Its Thumb-2 BLAKE2s path now handles those parents and the XMSS parents. Both builds use v1 labels. The new parent hash name in the parameter block changes the derived secrets, randomizers and digit searches, so this comparison measures the complete revision. Individual messages can require different numbers of attempts.
 
 - [BLAKE2b setup](ledger-parents-blake2b-setups.csv) and [signing](ledger-parents-blake2b-stream.csv) with [the prior vectors](https://github.com/valargroup/bonsai/tree/a0d7ec57a30cb14848a924ff50327aeedf23703f/vectors)
-- [BLAKE2s setup](ledger-parents-blake2s-setups.csv) and [signing](ledger-parents-blake2s-stream.csv) with [the revised vectors](../vectors/)
+- [BLAKE2s setup](ledger-parents-blake2s-setups.csv) and [signing](ledger-parents-blake2s-stream.csv) with [the vectors of that revision](https://github.com/valargroup/bonsai/tree/bf0cd61/vectors)
 
 ## Reproduction
 

@@ -85,7 +85,7 @@ struct Case {
 /// Computing them enforces neither the grinding rule nor the digit sum.
 struct Trace {
     fors_leaves: [u32; FORS_TREES],
-    hypertree_index: u32,
+    hypertree_index: u64,
     fors_public_key: [u8; N],
     /// The counter of each layer's one-time signature, bottom layer first.
     counters: [u32; HEIGHTS.len()],
@@ -443,7 +443,7 @@ fn sized_case(
     pruning: PruningSize,
     name: &'static str,
     comment: &'static str,
-    wanted: impl Fn(u32) -> bool,
+    wanted: impl Fn(u64) -> bool,
 ) -> Case {
     let inputs = counting_inputs();
     let signer = SigningKey::from_seed(pruning, inputs.secret, inputs.pk_seed);
@@ -478,17 +478,17 @@ fn sized_case(
     }
 }
 
-/// A high-volume key's signature at a position with bit 31 set.
+/// A high-volume key's signature at a position with its highest bit, 33, set.
 fn high_volume_case() -> Case {
     sized_case(
         PruningSize::HIGH_VOLUME,
         HIGH_VOLUME_CASE,
-        "Full trees, position bit 31 set.",
-        |index| index >= 1 << 31,
+        "Full trees, position bit 33 set.",
+        |index| index >= 1 << 33,
     )
 }
 
-/// A key of pruning size 12: 4,096 top leaves, position bits 28 to 31 clear.
+/// A key of pruning size 12: 4,096 top leaves, position bits 30 to 33 clear.
 fn intermediate_case() -> Case {
     sized_case(
         PruningSize::new(12).unwrap(),
@@ -792,7 +792,7 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
     // Both lower trees rebuild their live one-time keys.
-    assert!(counts.f >= 2 * (1 << live[0]) * one_time_key);
+    assert!(counts.f >= ((1 << live[0]) + (1 << live[1])) * one_time_key);
     assert!(sign.randomizer_tries >= 1 && sign.wots_tries.iter().all(|&tries| tries >= 1));
     assert_eq!((sign.randomizer_ns, sign.fors_ns, sign.paths_ns), (1, 1, 3));
     assert_eq!(sign.wots_search_ns, [1; 3]);
@@ -830,7 +830,7 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf"
+        "1c0a85be35650570f15c74a0960ce688e7dd7a061d76c8036159dbba0ccde54457767e2576d219c32f3b52969ba21f251ae107c5970045acd31cd1b2b7d00075"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -1033,7 +1033,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, PruningSize::REGULAR);
-    assert_eq!(hex(&seed[..]), "1233089551262bd02fc50747f9be02ff76d58e14");
+    assert_eq!(hex(&seed[..]), "81bed034567c02ba3d021c8655ca6d68d510462e");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

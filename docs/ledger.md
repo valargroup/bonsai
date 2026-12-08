@@ -1,6 +1,6 @@
 # Ledger Nano S Plus test signer
 
-The fixture app for regular keys (pruning size 9), `ZPQ 7812 Test`, signs numbered messages with publicly derivable test keys. It asks the device for no curve or derivation path. The streaming example uses test key zero.
+The fixture app for regular keys (pruning size 9), `ZPQ 7492 Test`, signs numbered messages with publicly derivable test keys. It asks the device for no curve or derivation path. The streaming example uses test key zero.
 
 ## Build and run
 
@@ -103,13 +103,13 @@ All commands use class 0xE0 and short APDUs.
 | 0x25 | Message number, four bytes big-endian | Start a signature and return the selected top-tree leaf |
 | 0x26 | Sibling path of that leaf (P1 = 1 when more follows) | The device checks the path against its own root before releasing anything |
 | 0x21 | None | Read the next piece of the signature; an empty reply ends it |
-| 0x29 | None (P1 = layer 0 or 1) | Compute this bottom tree's path and a tag over its root |
-| 0x2B | None (P1 = page) | Read the lower tree’s 128 live leaves, twelve per page and eight on the final page |
+| 0x29 | None (P1 = layer 0 or 1) | Compute this lower tree's path and a tag over its root |
+| 0x2B | None (P1 = page) | Read the lower tree’s live leaves, twelve per page: 128 in eleven pages for layer 0, 256 in 22 pages for layer 1 |
 | 0x2A | Path and tag (P1 = layer) | Reuse a path the device certified earlier in this key setup |
 
 The device does not keep the top tree. During setup it computes the 512 public leaves one at a time, sends each to the host, and derives seven more sibling nodes to reach the height-16 root. The host rebuilds the tree from those leaves and siblings, checks that its root is the one in the public key, and from then on supplies the 320-byte sibling path in two fragments of 240 and 80 bytes. The device checks that path against its own root before it releases any part of a signature. Only public setup nodes leave the device, and commands that need a key fail with status 0x6985 until every leaf has been read.
 
-Each lower tree has 128 live leaves. Its 160-byte path contains seven ordinary siblings and one derived right sibling. The host may cache the live leaves, the derived sibling and the device's 32-byte tag over the full root. The device draws a fresh 32-byte secret at each setup. The tag is the full native keyed BLAKE2s-256 digest under this secret, with default sequential parameters, no salt and no personalization, over `ZPQ-B2SB-160/cache-root/v1`, the 40-byte public key, one-byte layer, four-byte big-endian tree number and 20-byte root. The device verifies the full tag in constant time. A new setup invalidates all previous tags. On a later signature in the same tree the host sends the path and tag back, and the device recomputes the root from its own leaf and checks the tag before it signs that root. A rejected tag makes the host drop the entry and ask for a fresh path. The host verifies the complete signature before writing it to a new file.
+A bottom tree has 128 live leaves and a middle tree 256. Each 180-byte path contains the ordinary siblings within the live leaves, seven or eight, then the derived right siblings above them, two or one. The host may cache the live leaves, the derived siblings and the device's 32-byte tag over the full root. The device draws a fresh 32-byte secret at each setup. The tag is the full native keyed BLAKE2s-256 digest under this secret, with default sequential parameters, no salt and no personalization, over `ZPQ-B2SB-160/cache-root/v1`, the 40-byte public key, one-byte layer, four-byte big-endian tree number and 20-byte root. The device verifies the full tag in constant time. A new setup invalidates all previous tags. On a later signature in the same tree the host sends the path and tag back, and the device recomputes the root from its own leaf and checks the tag before it signs that root. A rejected tag makes the host drop the entry and ask for a fresh path. The host verifies the complete signature before writing it to a new file.
 
 ## Key buffering
 
@@ -118,5 +118,5 @@ The reference signer compresses the padded key immediately and wipes the tempora
 ## Limits of the test signer
 
 - **The host must keep the top leaves.** They are public, about 10 KB per key, and the device cannot sign without a path built from them. A host that loses them has to run key setup again.
-- **The cache rarely helps.** A regular signature selects one of 2^16 bottom trees and one of 512 trees in the layer above. Tags expire at the next setup.
+- **The cache rarely helps.** A regular signature selects one of 2^17 bottom trees and one of 512 trees in the layer above. Tags expire at the next setup.
 - It asks for no confirmation, does not wipe key material, and has no defence against fault injection. See the [security notes](security.md).

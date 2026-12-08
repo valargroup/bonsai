@@ -17,7 +17,7 @@ blake2 = { version = "0.10.6", default-features = false }
 bench = []
 
 [package.metadata.ledger]
-name = "ZPQ 7812 Test"
+name = "ZPQ 7492 Test"
 # The app derives no keys from the device seed, so it asks for no curve and no path.
 curve = []
 flags = "0"

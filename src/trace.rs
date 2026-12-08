@@ -121,7 +121,7 @@ pub struct SignTrace {
     pub randomizer_ns: u64,
     /// Randomizers tried, the last one accepted.
     pub randomizer_tries: u32,
-    /// Building the eighteen FORS trees and their proofs.
+    /// Building the fifteen FORS trees and their proofs.
     pub fors_ns: u64,
     /// Searching for each layer's one-time counter, bottom layer first.
     pub wots_search_ns: [u64; 3],

@@ -13,7 +13,7 @@ mod sign;
 use ledger_device_sdk::include_gif;
 use ledger_device_sdk::io::{self, init_comm, ApduHeader, Command, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{NbglGlyph, NbglHomeAndSettings};
-use sign::{Signer, CHUNK_BYTES, LEAF_PAGE_BYTES};
+use sign::{Signer, CHUNK_BYTES, LEAF_PAGES, LEAF_PAGE_BYTES};
 
 ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
@@ -69,7 +69,7 @@ impl TryFrom<ApduHeader> for Instruction {
         match (value.ins, value.p1, value.p2) {
             (0x29, layer @ 0..=1, 0) => Ok(Instruction::Fill(layer)),
             (0x2a, layer @ 0..=1, 0) => Ok(Instruction::CachedPath(layer)),
-            (0x2b, page @ 0..=10, 0) => Ok(Instruction::LeafPage(page)),
+            (0x2b, page, 0) if usize::from(page) < LEAF_PAGES => Ok(Instruction::LeafPage(page)),
             (0x03, 0, 0) => Ok(Instruction::Nop),
             (0x21, 0, 0) => Ok(Instruction::Next),
             (0x24, 0, 0) => Ok(Instruction::Setup),
@@ -92,7 +92,7 @@ fn home() -> NbglHomeAndSettings {
     const GLYPH: NbglGlyph = NbglGlyph::from_include(include_gif!("glyphs/crab_64x64.gif", NBGL));
 
     let home = NbglHomeAndSettings::new().glyph(&GLYPH).infos(
-        "ZPQ 7812 Test",
+        "ZPQ 7492 Test",
         env!("CARGO_PKG_VERSION"),
         "Valar Group",
     );

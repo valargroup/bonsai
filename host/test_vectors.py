@@ -14,7 +14,7 @@ VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 GRIND_BITS = 0
 # Live heights the parameter block binds, top first like HEIGHTS: the smallest top live height and the
 # live height of each lower layer in a key that prunes.
-PRUNED_LIVE_HEIGHTS = (9, 7, 7)
+PRUNED_LIVE_HEIGHTS = (9, 8, 7)
 PRUNING_SIZES = range(9, 17)
 HIGH_VOLUME = 16
 WOTS_DIGIT_BITS = 3
@@ -30,7 +30,7 @@ def live_heights(b):
 
 def position_mask(b):
     """Position bits a key of pruning size b leaves zero, as the specification writes the mask."""
-    return (((1 << (16 - b)) - 1) << (16 + b)) | (0x00008080 if b < HIGH_VOLUME else 0)
+    return (((1 << (16 - b)) - 1) << (18 + b)) | (0x0_0002_0180 if b < HIGH_VOLUME else 0)
 
 
 def parameter_block():
@@ -167,7 +167,7 @@ class Vectors(unittest.TestCase):
                 return hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
 
             def position(counter):
-                return message_digest(randomizer(counter), pk, message) & 0xFFFFFFFF
+                return message_digest(randomizer(counter), pk, message) & ((1 << sum(HEIGHTS)) - 1)
 
             counter = case["randomizer_counter"]
             with self.subTest(case=case["name"]):
@@ -179,10 +179,19 @@ class Vectors(unittest.TestCase):
                     self.assertEqual(counter, 0)
 
     def test_position_masks(self):
-        """The mask formula against the bit layout: 7 top bits and one bit per lower layer at size 9."""
-        self.assertEqual(position_mask(9), 0xFE008080)
-        self.assertEqual(position_mask(12), 0xF0008080)
-        self.assertEqual(position_mask(15), 0x80008080)
+        """The mask formula against the bit layout of the live heights: at each layer, the leaf bits from its
+        live height up to its full height."""
+        for b in PRUNING_SIZES:
+            expected, shift = 0, 0
+            for live, full in zip(reversed(live_heights(b)), reversed(HEIGHTS)):
+                expected |= ((1 << (full - live)) - 1) << (shift + live)
+                shift += full
+            with self.subTest(b=b):
+                self.assertEqual(position_mask(b), expected)
+        # Seven top bits, the middle layer's top bit and the bottom layer's top two bits at size 9.
+        self.assertEqual(position_mask(9), 0x3_F802_0180)
+        self.assertEqual(position_mask(12), 0x3_C002_0180)
+        self.assertEqual(position_mask(15), 0x2_0002_0180)
         self.assertEqual(position_mask(16), 0)
 
     def test_empty_message_digest_layout(self):

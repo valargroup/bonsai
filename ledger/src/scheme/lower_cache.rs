@@ -1,15 +1,13 @@
-//! Authenticated companion cache for the two pruned lower trees.
+//! Authenticated companion cache for the pruned lower trees.
 use super::cache_tag::cache_tag;
 use super::*;
-
-const MAX_HEIGHT: usize = 8;
-const LIVE_LOWER_HEIGHT: usize = LOWER_LIVE_HEIGHT as usize;
-const MAX_LEAVES: usize = 1 << LIVE_LOWER_HEIGHT;
 
 impl Stream {
     fn cache_position(&self, layer: u8) -> Option<(u32, u32, WotsHash)> {
         // At this point the signed child has been converted to its public leaf locally.
-        if !self.path_accepted || layer > 1 || self.piece != FORS_TREES + 2 + 2 * usize::from(layer)
+        if !self.path_accepted
+            || usize::from(layer) >= LOWER_LAYERS
+            || self.piece != FORS_TREES + 2 + 2 * usize::from(layer)
         {
             return None;
         }
@@ -20,57 +18,71 @@ impl Stream {
             .sum();
         let height = HEIGHTS[usize::from(layer)];
         let index = self.address >> shift;
-        let tree = index >> height;
-        let leaf = index & ((1 << height) - 1);
-        let mut address = tree_address(u32::from(layer), tree);
+        // A lower tree number fits in 32 bits: the constants in `scheme.rs` check it.
+        let tree = (index >> height) as u32;
+        let leaf = (index & ((1 << height) - 1)) as u32;
+        let mut address = tree_address(u32::from(layer), tree.into());
         address.key_pair_adrs.set(leaf);
         Some((tree, leaf, address))
     }
 
-    /// Generates all public leaves locally and certifies only their computed root.
+    /// Generates all live public leaves locally, writes them to `leaves`, and certifies only the
+    /// root they give with the derived siblings above them. Returns the path and its tag, the
+    /// length of both, and the bytes of `leaves` written.
+    ///
+    /// The leaves are folded into a stack of subtree roots as they are made, as for a FORS tree,
+    /// so no second copy of them is kept.
     pub fn fill_cache(
         &mut self,
         key: &Key,
         secret: &[u8; 32],
         layer: u8,
-        leaves: &mut [u8; MAX_LEAVES * N],
-    ) -> Option<([u8; MAX_HEIGHT * N + 32], usize, usize)> {
+        leaves: &mut [u8; MAX_LOWER_LEAVES * N],
+    ) -> Option<([u8; CACHE_ENTRY_BYTES], usize, usize)> {
         let (tree, leaf, address) = self.cache_position(layer)?;
         let height = usize::from(HEIGHTS[usize::from(layer)]);
-        let count = MAX_LEAVES;
+        let live = usize::from(LIVE_HEIGHTS[usize::from(layer)]);
+        let count = 1usize << live;
         let path_bytes = height * N;
-        let mut nodes: [Node; MAX_LEAVES] = core::array::from_fn(|_| Node::default());
-        for i in 0..count {
-            let node = if i as u32 == leaf {
+        let mut entry = [0; CACHE_ENTRY_BYTES];
+        let mut stack: [Node; MAX_LOWER_HEIGHT + 1] = Default::default();
+        let mut depth = 0;
+        for (i, slot) in (0..count as u32).zip(leaves.chunks_exact_mut(N)) {
+            let mut node = if i == leaf {
                 self.message.clone()
             } else {
-                key.xmss_node(&address, 0, i as u32)
+                key.xmss_node(&address, 0, i)
             };
-            leaves[i * N..(i + 1) * N].copy_from_slice(&node);
-            nodes[i] = node;
-        }
-        let mut entry = [0; MAX_HEIGHT * N + 32];
-        for h in 0..LIVE_LOWER_HEIGHT {
-            entry[h * N..(h + 1) * N].copy_from_slice(&nodes[(leaf as usize >> h) ^ 1]);
-            for i in 0..(count >> (h + 1)) {
-                nodes[i] = key.parent(
-                    &address,
-                    (h + 1) as u32,
-                    i as u32,
-                    &nodes[2 * i],
-                    &nodes[2 * i + 1],
-                );
+            slot.copy_from_slice(&node);
+            // While the node is a right child, join it with the subtree root on its left.
+            let (mut z, mut index) = (0, i);
+            loop {
+                if index == (leaf >> z) ^ 1 {
+                    entry[z * N..(z + 1) * N].copy_from_slice(&node);
+                }
+                if index & 1 == 0 {
+                    break;
+                }
+                depth -= 1;
+                z += 1;
+                index >>= 1;
+                node = key.parent(&address, z as u32, index, &stack[depth], &node);
             }
+            stack[depth] = node;
+            depth += 1;
         }
-        let right = key.surrogate(&address, LIVE_LOWER_HEIGHT);
-        entry[LIVE_LOWER_HEIGHT * N..path_bytes].copy_from_slice(&right);
-        nodes[0] = key.parent(&address, height as u32, 0, &nodes[0], &right);
+        let mut root = stack[0].clone();
+        for h in live..height {
+            let right = key.surrogate(&address, h);
+            entry[h * N..(h + 1) * N].copy_from_slice(&right);
+            root = key.parent(&address, h as u32 + 1, 0, &root, &right);
+        }
         entry[path_bytes..path_bytes + 32].copy_from_slice(
-            &cache_tag(secret, &key.public_key(), layer, tree, &nodes[0].0)
+            &cache_tag(secret, &key.public_key(), layer, tree, &root.0)
                 .finalize()
                 .into_bytes(),
         );
-        self.message = nodes[0].clone();
+        self.message = root;
         self.piece += 1;
         Some((entry, path_bytes + 32, count * N))
     }
