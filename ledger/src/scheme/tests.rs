@@ -3,17 +3,9 @@ use super::*;
 use crate::fixture;
 use zpq_blake2_160::{KeyMode, SigningKey};
 
-impl Key {
-    /// SK.seed and SK.prf, for tests that look for them in memory.
-    pub(crate) fn secret_seeds(&self) -> [[u8; N]; 2] {
-        [self.sk_seed.0, self.sk_prf.0]
-    }
-}
-
 impl KeySetup {
-    /// SK.seed and SK.prf of the key being set up, for tests that look for them in memory.
-    pub(crate) fn secret_seeds(&self) -> [[u8; N]; 2] {
-        self.key.secret_seeds()
+    pub(crate) fn secret_seeds(&self) -> [&[u8; N]; 2] {
+        [&self.key.sk_seed.0, &self.key.sk_prf.0]
     }
 }
 

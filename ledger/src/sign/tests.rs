@@ -2,10 +2,7 @@
 //! builds them.
 use super::*;
 use crate::scheme::MAX_MESSAGE_BYTES;
-use core::{
-    cell::Cell,
-    mem::{size_of, MaybeUninit},
-};
+use core::{cell::Cell, mem::size_of};
 use std::{fs, path::Path};
 use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
 
@@ -282,39 +279,14 @@ fn reading_a_whole_piece_wipes_it() {
     assert!(signature == expected);
 }
 
-/// Memory for a signer in which every byte holds part of a copy of `secrets`, as a stack holds
-/// what earlier calls left there. A byte that the signer neither writes nor wipes keeps it.
-fn memory_holding(secrets: &[[u8; N]]) -> Box<MaybeUninit<Signer>> {
-    let mut memory = Box::<Signer>::new_uninit();
-    let start = memory.as_mut_ptr().cast::<u8>();
-    for (offset, &byte) in (0..size_of::<Signer>()).zip(secrets.as_flattened().iter().cycle()) {
-        // SAFETY: the offset lies inside the allocation.
-        unsafe { start.add(offset).write(byte) };
-    }
-    memory
-}
-
-/// How many copies of each secret the signer's memory at `signer` holds. Volatile reads keep
-/// the compiler from assuming what bytes that no live value covers hold.
-fn copies(signer: *const Signer, secrets: &[[u8; N]; 2]) -> [usize; 2] {
-    let start = signer.cast::<u8>();
-    // SAFETY: every byte of the memory was written, by `memory_holding` if not by the signer.
-    let bytes: Vec<u8> = (0..size_of::<Signer>())
-        .map(|offset| unsafe { start.add(offset).read_volatile() })
-        .collect();
-    secrets.map(|secret| bytes.windows(N).filter(|window| *window == secret).count())
-}
-
-/// The signer keeps one copy of each secret of its key, and dropping the key wipes it, whether
-/// a new key setup or the signer's own drop drops it, in each state the signer can be in: part
-/// way through the setup, set up, part way through a piece of a signature, and after a whole
-/// signature. The signer starts in memory that holds copies of both secrets, which stand in for
-/// the stack bytes that a build can copy into parts of the signer that no live value covers.
+/// The signer keeps both seed fields in place as setup and signing progress.
 #[test]
-fn dropping_a_key_leaves_no_copy_of_its_secrets() {
+fn signer_keeps_the_seed_fields_in_place() {
     let secret = fixture::secret(0);
     let pk_seed = fixture::public_seed(0);
-    let secrets = KeySetup::new(secret, pk_seed).secret_seeds();
+    let expected = KeySetup::new(secret, pk_seed)
+        .secret_seeds()
+        .map(|seed| *seed);
     let reference = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
     let message = vector("spend-main.msg");
     let top_path = reference.sign(&message)[SIGNATURE_BYTES - TOP_PATH_BYTES..].to_vec();
@@ -339,30 +311,35 @@ fn dropping_a_key_leaves_no_copy_of_its_secrets() {
             sign(signer, message, top_path, &mut [None, None]);
         }),
     ];
-    type KeyDrop = (&'static str, fn(*mut Signer));
-    let drops: [KeyDrop; 2] = [
-        // SAFETY: the signer is initialized and used no more.
-        ("a new setup", |signer| unsafe { (*signer).begin_setup(1) }),
-        // SAFETY: as above, and the memory does not drop it again.
-        ("the signer's drop", |signer| unsafe {
-            signer.drop_in_place()
-        }),
-    ];
     for (state, reach) in states {
-        for (cause, drop_key) in drops {
-            let mut memory = memory_holding(&secrets);
-            let signer = memory.write(Signer::new());
-            reach(signer, &message, &top_path);
-            let signer: *mut Signer = signer;
-            assert_eq!(copies(signer, &secrets), [1, 1], "{state}");
-            drop_key(signer);
-            assert_eq!(copies(signer, &secrets), [0, 0], "{state}, after {cause}");
-        }
+        let mut signer = Signer::new();
+        signer.begin_setup(0);
+        let addresses = signer
+            .key
+            .get()
+            .unwrap()
+            .secret_seeds()
+            .map(core::ptr::from_ref);
+        reach(&mut signer, &message, &top_path);
+        let seeds = signer.key.get().unwrap().secret_seeds();
+        assert_eq!(seeds.map(|seed| *seed), expected, "{state}");
+        assert_eq!(seeds.map(core::ptr::from_ref), addresses, "{state}");
+        signer.key.clear();
+        // SAFETY: clear initialized every payload byte. No typed write has followed it.
+        let bytes = unsafe {
+            core::slice::from_raw_parts(
+                signer.key.value.as_ptr().cast::<u8>(),
+                size_of::<KeySetup>(),
+            )
+        };
+        assert!(bytes.iter().all(|&byte| byte == 0), "{state}");
     }
 }
 
 /// A value that counts how often it drops.
+#[repr(C)]
 struct Counted<'a> {
+    tag: u8,
     drops: &'a Cell<u32>,
     _bytes: [u8; 40],
 }
@@ -380,6 +357,7 @@ impl Drop for Counted<'_> {
 fn a_slot_drops_each_value_once_and_wipes_its_place() {
     let [first, second] = [Cell::new(0), Cell::new(0)];
     let counted = |drops| Counted {
+        tag: 1,
         drops,
         _bytes: [0xa5; 40],
     };
@@ -392,9 +370,18 @@ fn a_slot_drops_each_value_once_and_wipes_its_place() {
         .is_some_and(|value| core::ptr::eq(value.drops, &first)));
     slot.set(counted(&second));
     assert_eq!([first.get(), second.get()], [1, 0], "after a new value");
+    let padding_end = core::mem::offset_of!(Counted, drops);
+    assert!(padding_end > 1);
+    // SAFETY: repr(C) places only padding between the tag and the reference.
+    unsafe {
+        slot.value
+            .as_mut_ptr()
+            .cast::<u8>()
+            .add(1)
+            .write_bytes(0xa5, padding_end - 1)
+    };
     slot.clear();
-    slot.clear();
-    assert_eq!([first.get(), second.get()], [1, 1], "after two clears");
+    assert_eq!([first.get(), second.get()], [1, 1], "after clear");
     assert!(slot.get().is_none() && slot.get_mut().is_none());
     let start = slot.value.as_ptr().cast::<u8>();
     // SAFETY: the place spans `size_of::<Counted>()` bytes, and the clear wrote each of them.

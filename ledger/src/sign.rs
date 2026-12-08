@@ -213,7 +213,7 @@ impl<T> Slot<T> {
             // SAFETY: `value` held a value, and with `full` false nothing reads it again.
             unsafe { self.value.assume_init_drop() };
         }
-        self.value.zeroize();
+        core::slice::from_mut(&mut self.value).zeroize();
     }
 }
 
