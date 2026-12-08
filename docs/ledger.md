@@ -50,7 +50,7 @@ The two stream rows hash 10,000 blocks including finalization. The remaining row
 
 The benchmark retains the live top tree on the device. The streaming protocol below sends its leaves to the host.
 
-### Check the full BLAKE2s state
+### Check the full BLAKE2s state and BLAKE2b digests
 
 With the bench app running in Speculos, run `python3 host/check_compression.py`.
 The benchmark-only command `0x47` takes a public seed, compressed address and
@@ -61,6 +61,13 @@ RustCrypto final digests. Each state contains eight little-endian words.
 The host compares the seed states and checks all three digests against Python's
 `hashlib.blake2s` before F or H discards the last 12 bytes. Inputs include repeated
 byte patterns, every single-bit input and reproducible pseudorandom cases.
+
+The same script then sends command `0x48`: a key length byte (0 to 64), the key, and a
+message, up to 255 bytes in all. It returns three 64-byte BLAKE2b-512 digests from the
+Thumb-2 rounds, the portable Rust rounds and RustCrypto, keyed when the key is nonempty.
+The host checks each against `hashlib.blake2b` for every message length that fits with
+keys of 0, 20, 40 and 64 bytes, which covers every final-block length, and for every
+single-bit input of 129 bytes.
 
 ### Compare short hashes on the Nano S Plus
 
@@ -81,8 +88,12 @@ KEYGEN fixes it for that key, including signing. The choices are RustCrypto's
 digest API (0), RustCrypto's final block API (1), compact Rust (2), and Thumb-2
 rounds (3). The last two use their respective rounds for both the seed and final
 blocks. The Thumb-2 choice uses the same short hash as the streaming app. All four use BLAKE2s-256 with a 64-byte seed block, 22-byte address
-and a 20-byte or 40-byte input, then take the first 20 digest bytes. Digit hashing and
-BLAKE2b use RustCrypto throughout. The Ledger app uses public test keys only.
+and a 20-byte or 40-byte input, then take the first 20 digest bytes. Digit hashing uses
+RustCrypto throughout. For BLAKE2b, choices 0 and 1 compute T with RustCrypto and
+search randomizers with the portable rounds, while choices 2 and 3 use the portable and
+Thumb-2 rounds for both, so only choice 3 matches the streaming app. The BLAKE2b block and
+T rows also run once through the Thumb-2 rounds, reported with a `thumb` suffix. The Ledger
+app uses public test keys only.
 The custom implementations have not been audited for secret handling or side channels.
 
 For a separate library-wide comparison, rebuild with
@@ -113,7 +124,7 @@ Each lower tree has 128 live leaves. Its 160-byte path contains seven ordinary s
 
 ## Key buffering
 
-The reference signer compresses the padded key immediately and wipes the temporary block. The firmware uses RustCrypto’s native MAC types, which buffer the padded key until the first nonempty update. Only the randomizer clones a prepared state. It first supplies the entire 20-byte public seed, which consumes the key block and overwrites all 20 key bytes in the buffer before cloning. Keep this ordering when changing the search. The compressed state remains secret. The other keyed calls finish without cloning.
+The reference signer compresses the padded key immediately and wipes the temporary block. The firmware's own BLAKE2b, used for the randomizer, and RustCrypto’s native MAC types, used for the other keyed calls, both buffer the padded key until the first nonempty update. Only the randomizer clones a prepared state. It first supplies the entire 20-byte public seed, which consumes the key block and overwrites all 20 key bytes in the buffer before cloning. Keep this ordering when changing the search. The compressed state remains secret. The other keyed calls finish without cloning.
 
 ## Limits of the test signer
 

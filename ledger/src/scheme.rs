@@ -1,10 +1,7 @@
 //! ZPQ-B2SB-160 streaming signature generation for the public Ledger fixture.
 use crate::address::{Address, ForsTree, WotsHash};
 use blake2::{digest::Mac, Blake2bMac512};
-use blake2::{
-    digest::{consts::U64, core_api::UpdateCore},
-    Blake2b512, Blake2bCore, Blake2s256, Digest,
-};
+use blake2::{Blake2b512, Blake2s256, Digest};
 use core::ops::Range;
 use hybrid_array::Array;
 use typenum::{U18, U20};
@@ -13,6 +10,7 @@ pub mod bench;
 mod cache_tag;
 mod fast;
 mod lower_cache;
+mod wide;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
 const HEIGHTS: [u8; 3] = [8, 8, 16];
@@ -203,19 +201,14 @@ fn wots_digits(digest: &[u8]) -> [u32; WOTS_CHAINS] {
 /// The seed is never the final block because every call appends an address.
 struct TreeHash {
     short: fast::Short,
-    long: Blake2bCore<U64>,
+    long: wide::Long,
 }
 impl TreeHash {
     fn new(pk_seed: &[u8; N]) -> Self {
-        Self::with_short(pk_seed, fast::Short::thumb(pk_seed))
-    }
-
-    fn with_short(pk_seed: &[u8; N], short: fast::Short) -> Self {
-        let mut padded = [0; 128];
-        padded[..N].copy_from_slice(pk_seed);
-        let mut long = Blake2bCore::<U64>::default();
-        long.update_blocks(&[padded.into()]);
-        Self { short, long }
+        Self {
+            short: fast::Short::thumb(pk_seed),
+            long: wide::Long::seeded(pk_seed, wide::thumb_rounds),
+        }
     }
 
     fn f(&self, address: &impl Address, value: &Node) -> Node {
@@ -229,11 +222,7 @@ impl TreeHash {
     }
 
     fn t(&self, address: &impl Address, nodes: &[u8]) -> Node {
-        let digest = Blake2b512::from_core(self.long.clone())
-            .chain_update(address.compressed())
-            .chain_update(nodes)
-            .finalize();
-        Array(digest[..N].try_into().unwrap())
+        Array(self.long.hash(&address.compressed().0, nodes))
     }
     /// The secret start of chain `chain` of the one-time key at `address`.
     fn wots_secret(&self, address: &WotsHash, chain: u32, sk_seed: &Node) -> Node {
@@ -264,34 +253,38 @@ impl TreeHash {
     }
 }
 
-/// Search from zero for a position in the live subtrees.
+/// Search from zero for a position in the live subtrees. Each candidate costs three
+/// compressions through `mix`: the randomizer, the first digest stage and the digest.
 fn find_randomizer(
     sk_prf: &[u8; N],
     pk_seed: &[u8; N],
     root: &[u8; N],
     message: &[u8],
+    mix: wide::Mix,
 ) -> Option<([u8; N], [u8; 31], u32)> {
-    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
-    mac.update(pk_seed);
-    mac.update(MESSAGE_LABEL);
-    mac.update(message);
+    // Supplying the public seed compresses the key block and overwrites the key bytes in the
+    // buffer, so the state each candidate clones holds no copy of SK.prf.
+    let mac = wide::Blake2b::keyed(sk_prf, mix)
+        .chain_update(pk_seed)
+        .chain_update(MESSAGE_LABEL)
+        .chain_update(message);
     let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
     (0..=u32::MAX).find_map(|counter| {
-        let tag = mac.clone().chain_update(counter.to_be_bytes()).finalize();
-        let randomizer: [u8; N] = tag.into_bytes()[..N].try_into().unwrap();
-        let inner = Blake2b512::new()
+        let tag = mac.clone().chain_update(&counter.to_be_bytes()).finalize();
+        let randomizer: [u8; N] = tag[..N].try_into().unwrap();
+        let inner = wide::Blake2b::new(mix)
             .chain_update(MESSAGE_LABEL)
-            .chain_update(randomizer)
+            .chain_update(&randomizer)
             .chain_update(pk_seed)
             .chain_update(root)
             .chain_update(message)
             .finalize();
-        let digest = Blake2b512::new()
+        let digest = wide::Blake2b::new(mix)
             .chain_update(DIGEST_LABEL)
-            .chain_update(randomizer)
+            .chain_update(&randomizer)
             .chain_update(pk_seed)
-            .chain_update(inner)
-            .chain_update([0; 4])
+            .chain_update(&inner)
+            .chain_update(&[0; 4])
             .finalize();
         let position = bits(&digest, fors_bits, TOTAL_HEIGHT as usize);
         (position & PRUNED_POSITION_BITS == 0).then(|| {
@@ -464,8 +457,13 @@ impl Key {
 
     /// Searches randomizers from counter zero for a position in the live subtree.
     pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
-        let (randomizer, digest, _) =
-            find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, message)?;
+        let (randomizer, digest, _) = find_randomizer(
+            &self.sk_prf.0,
+            &self.pk_seed.0,
+            &self.root.0,
+            message,
+            self.hash.long.mix(),
+        )?;
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
         Some(Stream {
             randomizer: Array(randomizer),

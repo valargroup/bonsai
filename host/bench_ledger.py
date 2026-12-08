@@ -32,6 +32,8 @@ HASH_ROWS = (
 
 
 BACKENDS = ("reference", "fixed", "compact", "thumb")
+# BLAKE2b rows that also run through the Thumb-2 rounds.
+WIDE_ROWS = (1, 4)
 
 
 class Bench:
@@ -90,6 +92,15 @@ def hash_rows(bench):
         print(f"PQRESULT {name} n=1 keygen_us=0 sign_us={us(ns)} verify_us=0 sig=0 pk=0",
               flush=True)
         summary[name] = ns / 1000 / blocks
+    # The same BLAKE2b rows through the Thumb-2 rounds. These rows are not in the Keystone set.
+    for row in WIDE_ROWS:
+        name, blocks = HASH_ROWS[row]
+        output, ns = bench.timed(HASH, row, BACKENDS.index("thumb"))
+        if output != expected_row(row):
+            raise ValueError(f"{name}, Thumb-2: wrong output")
+        print(f"PQRESULT {name} thumb n=1 keygen_us=0 sign_us={us(ns)} verify_us=0 sig=0 pk=0",
+              flush=True)
+        summary[f"{name} thumb"] = ns / 1000 / blocks
     return summary
 
 

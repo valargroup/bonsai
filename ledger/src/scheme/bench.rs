@@ -2,7 +2,7 @@
 //! then regular key setup and signing, one phase per command so the host can time each. See
 //! "Bench" in `docs/ledger.md`.
 use super::{
-    bits, find_randomizer, regular_seeds, tree_address, Key, Node, TreeHash, FORS_HEIGHT,
+    bits, find_randomizer, regular_seeds, tree_address, wide, Key, Node, TreeHash, FORS_HEIGHT,
     FORS_TREES, HEIGHTS, LIVE_HEIGHT, LOWER_LIVE_HEIGHT, N, TOP_HEIGHT, TOTAL_HEIGHT, WOTS_BYTES,
     WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_STEPS,
 };
@@ -58,7 +58,8 @@ impl Counts {
     }
 }
 
-/// Stream rows include finalization. Tree rows feed each result into the next input.
+/// Stream rows include finalization. Tree rows feed each result into the next input. The
+/// BLAKE2b stream row uses RustCrypto, except the portable (2) and Thumb-2 (3) rounds.
 fn hash_row(row: u8, backend: u8, out: &mut [u8; 64]) -> usize {
     if row == 0 {
         let mut h = Blake2s256::new();
@@ -68,9 +69,20 @@ fn hash_row(row: u8, backend: u8, out: &mut [u8; 64]) -> usize {
         return words(out, &h.finalize());
     }
     if row == 1 {
-        let mut h = Blake2b512::new();
+        let mix: wide::Mix = match backend {
+            2 => wide::rounds,
+            3 => wide::thumb_rounds,
+            _ => {
+                let mut h = Blake2b512::new();
+                for _ in 0..HASH_CALLS {
+                    h.update([0x5a; 128]);
+                }
+                return words(out, &h.finalize());
+            }
+        };
+        let mut h = wide::Blake2b::new(mix);
         for _ in 0..HASH_CALLS {
-            h.update([0x5a; 128]);
+            h.update(&[0x5a; 128]);
         }
         return words(out, &h.finalize());
     }
@@ -448,7 +460,8 @@ impl Signer {
         let (sk_prf, pk_seed, root) = (&self.key.sk_prf.0, &self.key.pk_seed.0, &self.key.root.0);
         let mut message = MESSAGE;
         message[28..].copy_from_slice(&self.iteration.to_be_bytes());
-        let found = find_randomizer(sk_prf, pk_seed, root, &message);
+        let mix = self.key.hash.long.mix();
+        let found = find_randomizer(sk_prf, pk_seed, root, &message, mix);
         let found = found.expect("randomizer counter exhausted");
         self.counts.add(MESSAGE_DIGESTS, found.2);
         found
@@ -552,6 +565,9 @@ enum Instruction {
     Info,
     /// Compare both full chaining values on caller-supplied public F and H inputs.
     Compression,
+    /// Compare BLAKE2b-512 digests of caller-supplied public input. The first byte is the key
+    /// length, then the key, then the message.
+    WideCompression,
 }
 
 impl TryFrom<ApduHeader> for Instruction {
@@ -567,7 +583,8 @@ impl TryFrom<ApduHeader> for Instruction {
             (0x45, 0, 0) => Ok(Instruction::Read),
             (0x46, 0, 0) => Ok(Instruction::Info),
             (0x47, 0, 0) => Ok(Instruction::Compression),
-            (0x40..=0x47, _, _) => Err(AppSW::WrongP1P2),
+            (0x48, 0, 0) => Ok(Instruction::WideCompression),
+            (0x40..=0x48, _, _) => Err(AppSW::WrongP1P2),
             _ => Err(AppSW::InsNotSupported),
         }
     }
@@ -621,12 +638,24 @@ fn handle<'a>(
             response.append(states.as_flattened())?;
             return Ok(response);
         }
+        Instruction::WideCompression => {
+            let (&key_len, rest) = data.split_first().ok_or(AppSW::WrongApduLength)?;
+            let key_len = usize::from(key_len);
+            if key_len > 64 || key_len > rest.len() {
+                return Err(AppSW::WrongApduLength);
+            }
+            let (key, message) = rest.split_at(key_len);
+            let digests = wide::digests(key, message);
+            let mut response = command.into_response();
+            response.append(digests.as_flattened())?;
+            return Ok(response);
+        }
         _ if !data.is_empty() => return Err(AppSW::WrongApduLength),
         _ => 0,
     };
     let mut response = command.into_response();
     match ins {
-        Instruction::Compression => unreachable!(),
+        Instruction::Compression | Instruction::WideCompression => unreachable!(),
         Instruction::Nop => {}
         Instruction::Hash { row, backend } => {
             let mut out = [0; 64];
@@ -666,7 +695,18 @@ fn handle<'a>(
 }
 
 impl TreeHash {
+    /// The backend selects BLAKE2s for F and H as before. For BLAKE2b, RustCrypto (0 and 1)
+    /// computes T while the randomizer search uses the portable rounds, then the portable
+    /// rounds (2) and the Thumb-2 rounds (3) compute both.
     fn for_bench(seed: &[u8; N], backend: u8) -> Self {
-        Self::with_short(seed, super::fast::Short::for_bench(backend, seed))
+        let long = match backend {
+            0 | 1 => wide::Long::reference(seed),
+            2 => wide::Long::seeded(seed, wide::rounds),
+            _ => wide::Long::seeded(seed, wide::thumb_rounds),
+        };
+        Self {
+            short: super::fast::Short::for_bench(backend, seed),
+            long,
+        }
     }
 }
