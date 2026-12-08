@@ -522,8 +522,13 @@ impl SigningKey {
             index = key.tree;
             trace.paths_ns += stopwatch.lap();
         }
-        assert!(out.is_empty(), "incomplete signature");
-        Ok(candidate.as_slice().try_into().unwrap())
+        if !out.is_empty() {
+            return Err(SignError::DoesNotVerify);
+        }
+        candidate
+            .as_slice()
+            .try_into()
+            .map_err(|_| SignError::DoesNotVerify)
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
