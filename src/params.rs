@@ -14,28 +14,83 @@ pub const GRIND_BITS: usize = 0;
 pub const HEIGHTS: [usize; 3] = [8, 8, 16];
 /// Height of the whole hypertree: a signature selects one of `2^32` FORS keys.
 pub const TOTAL_HEIGHT: usize = 32;
-/// Height of the live subtree of each layer in a regular key, bottom layer first. A regular key
-/// builds only these leaves and derives the omitted right sibling at every height above them.
-pub const LIVE_HEIGHTS: [usize; 3] = [7, 7, 9];
-/// Height of the live subtree of the top layer in a regular key.
-pub const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1];
-/// Position bits a regular key's randomizer must leave zero: in each layer, the bits that would
-/// select a leaf outside the live subtree.
-#[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const PRUNED_POSITION_BITS: u32 = {
-    let mut mask = 0u32;
-    let (mut layer, mut shift) = (0, 0);
-    while layer < HEIGHTS.len() {
-        let mut bit = LIVE_HEIGHTS[layer];
-        while bit < HEIGHTS[layer] {
-            mask |= 1 << (shift + bit);
-            bit += 1;
+/// Live heights that [`PARAMETER_BLOCK`] binds, bottom layer first: the live height of each lower
+/// layer in a key that prunes, and the smallest top live height a key may declare
+/// ([`PruningSize::REGULAR`]).
+pub(crate) const PRUNED_LIVE_HEIGHTS: [usize; 3] = [7, 7, 9];
+
+const TOP: usize = HEIGHTS.len() - 1;
+
+/// How much of each hypertree layer a key builds. The value `b` is the height of the slice of
+/// the top tree that the signer builds: leaves `0` to `2^b - 1`. Above that slice the signer
+/// derives each omitted right sibling from `SK.prf`. A key with `b < 16` also builds only the
+/// left half of each lower tree it signs through, and searches randomizers until the signed
+/// position falls inside the built parts. Key derivation hashes `b`, so each value gives an
+/// unrelated key. Verification does not depend on it.
+///
+/// Valid values are 9 to 16. [`Self::REGULAR`] (9) suits hardware wallets and phones;
+/// [`Self::HIGH_VOLUME`] (16) builds every tree in full. Values between them trade setup time
+/// for a larger signing budget, for signers that cannot build the full top tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PruningSize(u8);
+
+impl PruningSize {
+    /// Builds 512 top leaves: about ten seconds of setup on a hardware wallet. Budget 2^21
+    /// signatures.
+    pub const REGULAR: Self = Self(PRUNED_LIVE_HEIGHTS[TOP] as u8);
+    /// Builds every tree in full. Budget 2^28 signatures.
+    pub const HIGH_VOLUME: Self = Self(HEIGHTS[TOP] as u8);
+
+    /// The pruning size `b`, or `None` outside 9 to 16.
+    #[must_use]
+    pub const fn new(b: u8) -> Option<Self> {
+        if b >= Self::REGULAR.0 && b <= Self::HIGH_VOLUME.0 {
+            Some(Self(b))
+        } else {
+            None
         }
-        shift += HEIGHTS[layer];
-        layer += 1;
     }
-    mask
-};
+
+    /// The pruning size `b`: the byte that key derivation hashes.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    /// Height of the built part of each layer, bottom layer first.
+    #[must_use]
+    pub const fn live_heights(self) -> [usize; 3] {
+        if self.0 == Self::HIGH_VOLUME.0 {
+            HEIGHTS
+        } else {
+            [
+                PRUNED_LIVE_HEIGHTS[0],
+                PRUNED_LIVE_HEIGHTS[1],
+                self.0 as usize,
+            ]
+        }
+    }
+
+    /// Position bits the signer's randomizer must leave zero: in each layer, the bits that would
+    /// select a leaf outside the built part.
+    #[must_use]
+    pub const fn position_mask(self) -> u32 {
+        let live = self.live_heights();
+        let mut mask = 0u32;
+        let (mut layer, mut shift) = (0, 0);
+        while layer < HEIGHTS.len() {
+            let mut bit = live[layer];
+            while bit < HEIGHTS[layer] {
+                mask |= 1 << (shift + bit);
+                bit += 1;
+            }
+            shift += HEIGHTS[layer];
+            layer += 1;
+        }
+        mask
+    }
+}
+
 /// Bits per one-time-signature digit. Chains have `2^3 - 1 = 7` steps.
 pub const WOTS_DIGIT_BITS: usize = 3;
 /// Largest digit, and the number of hash steps in a full chain.
@@ -68,7 +123,7 @@ pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
 pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
 /// Label hashed when deriving one-time-signature digits.
 pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
-/// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
+/// Label of the derived right siblings that stand in for a pruned key's omitted subtrees.
 pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
@@ -118,7 +173,7 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     let mut layer = 0;
     while layer < HEIGHTS.len() {
         block.integer(HEIGHTS[layer]);
-        block.integer(LIVE_HEIGHTS[layer]);
+        block.integer(PRUNED_LIVE_HEIGHTS[layer]);
         layer += 1;
     }
     block.integer(WOTS_DIGIT_BITS);
@@ -206,7 +261,9 @@ const _: () = {
     }
     assert!(total == TOTAL_HEIGHT);
     assert!(WOTS_CHAINS == 53);
-    assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
+    assert!(PruningSize::REGULAR.position_mask() == 0xFE00_8080);
+    assert!(PruningSize::HIGH_VOLUME.position_mask() == 0);
+    assert!(PruningSize::new(15).unwrap().position_mask() == 0x8000_8080);
     assert!(WOTS_DIGIT_SUM <= WOTS_CHAINS as u32 * WOTS_MAX_DIGIT);
     assert!(SIGNATURE_BYTES == 7812);
     // The message digest is one BLAKE2b-512 output.

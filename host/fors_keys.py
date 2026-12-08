@@ -4,8 +4,8 @@ The security notes quote a signing budget as the number of signatures at which a
 chance per guess, averaged over all keys, reaches 2^-160. This script also reports how that
 chance spreads across keys: the median key and the unluckiest 1% and 0.1% of keys.
 
-Model. Every signature selects one of `positions` FORS keys uniformly at random (2^23 live
-positions for a regular key, 2^32 for custody) and reveals one of 1,024 secrets in each of 18
+Model. Every signature selects one of `positions` FORS keys uniformly at random (2^(b + 14) live
+positions for a key of pruning size b below 16, 2^32 at 16) and reveals one of 1,024 secrets in each of 18
 trees. The number of signatures is Poisson-distributed with the given mean, so the number of
 times each position is used is an independent Poisson count. A forger's guess is a fresh digest:
 a uniform position among all 2^32 and a uniform leaf in each tree. It succeeds when that
@@ -26,9 +26,10 @@ FORS_TREES = 18
 FORS_HEIGHT = 10
 POSITION_BITS = 32
 
-MODES = {  # Live positions as a power of two, and the signature counts to report.
-    "regular": (23, (21, 21.48, 22, 24, 26, 28)),
-    "custody": (32, (28, 28.78, 30, 32)),
+PRUNING_SIZES = {  # Pruning size: live positions as a power of two, and the signature counts to report.
+    9: (23, (21, 21.48, 22, 24, 26, 28)),
+    12: (26, (23, 23.96, 24, 26)),
+    16: (32, (28, 28.78, 30, 32)),
 }
 
 
@@ -77,10 +78,10 @@ def key_bits(log2_positions, log2_signatures, keys, rng):
 def table(keys, seed):
     rng = random.Random(seed)
     rows = []
-    for mode, (log2_positions, counts) in MODES.items():
+    for size, (log2_positions, counts) in PRUNING_SIZES.items():
         for log2_signatures in counts:
             bits = key_bits(log2_positions, log2_signatures, keys, rng)
-            rows.append((mode, log2_signatures, average_bits(log2_positions, log2_signatures),
+            rows.append((size, log2_signatures, average_bits(log2_positions, log2_signatures),
                          bits[keys // 2], bits[keys // 100], bits[keys // 1000]))
     return rows
 
@@ -90,10 +91,10 @@ def main():
     parser.add_argument("--keys", type=int, default=100_000, help="signing histories per row")
     parser.add_argument("--seed", type=int, default=2635)
     args = parser.parse_args()
-    print("| Signer | Signatures | Average over keys | Median key | Worst 1% | Worst 0.1% |")
+    print("| Pruning size | Signatures | Average over keys | Median key | Worst 1% | Worst 0.1% |")
     print("| --- | ---: | ---: | ---: | ---: | ---: |")
-    for mode, log2_signatures, average, median, worst1, worst01 in table(args.keys, args.seed):
-        print(f"| {mode.capitalize()} | 2^{log2_signatures:g} | {average:.1f} | {median:.1f} | "
+    for size, log2_signatures, average, median, worst1, worst01 in table(args.keys, args.seed):
+        print(f"| {size} | 2^{log2_signatures:g} | {average:.1f} | {median:.1f} | "
               f"{worst1:.1f} | {worst01:.1f} |")
 
 

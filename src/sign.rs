@@ -6,9 +6,9 @@
 use crate::backend::KeyedBlake2b;
 use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, MESSAGE_LABEL, N, PARAMETER_BLOCK,
+    PRUNED_NODE_LABEL, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM,
+    WOTS_MAX_DIGIT,
 };
 use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
@@ -21,27 +21,21 @@ type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
-/// Selects the top tree built during key generation. Both modes share a verifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum KeyMode {
-    Regular = 0,
-    Custody = 1,
-}
+use crate::params::PruningSize;
 
-/// Derives SK.seed (role 0) and SK.prf (role 1) from the entire 40-byte secret. Mode, role and
-/// the parameter hash separate their outputs.
+/// Derives SK.seed (role 0) and SK.prf (role 1) from the entire 40-byte secret. The pruning
+/// size, the role and the parameter hash separate their outputs.
 ///
 /// The keyed BLAKE2b states and tags and both returned secrets are wiped when they go out of
 /// scope.
 pub(crate) fn derive_secrets(
     key: &[u8; 2 * N],
-    mode: KeyMode,
+    pruning: PruningSize,
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
-        mac.update(&[mode as u8, role]);
+        mac.update(&[pruning.get(), role]);
         mac.update(&parameters);
         let mut tag = Zeroizing::new([0; 64]);
         mac.finalize_into(&mut tag);
@@ -61,7 +55,7 @@ fn append(out: &mut &mut [u8], field: &[u8]) {
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
 pub struct SigningKey {
-    mode: KeyMode,
+    pruning: PruningSize,
     sk_seed: Box<Node>,
     sk_prf: Box<Node>,
     public_key: [u8; PUBLIC_KEY_BYTES],
@@ -80,21 +74,29 @@ impl Drop for SecretInput<'_> {
 }
 
 impl SigningKey {
-    /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode.
+    /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the pruning size.
     /// Generate the secret uniformly at random or derive it with a keyed pseudorandom function.
-    /// Retain the mode for recovery. Choose a fresh uniform public seed `pk_seed` for each
-    /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
-    /// Use separate paths across modes and scheme revisions. Key derivation uses
+    /// Retain the pruning size for recovery. Choose a fresh uniform public seed `pk_seed` for
+    /// each key, or derive it with a keyed pseudorandom function on a path unique to that key.
+    /// Use separate paths across pruning sizes and scheme revisions. Key derivation uses
     /// `pk_seed` unchanged, even when the signing secrets change.
     ///
-    /// Regular setup builds 512 leaves. Custody setup distributes the full top
-    /// tree across available CPUs when built with the default standard-library support.
+    /// Setup builds `2^b` top leaves for pruning size `b`: 512 for
+    /// [`PruningSize::REGULAR`], all 65,536 for [`PruningSize::HIGH_VOLUME`]. It spreads them
+    /// across available CPUs when built with the default standard-library support.
     ///
     /// The signer wipes its copy of `secret` even if key generation unwinds. The caller
     /// remains responsible for wiping its own copy. The key wipes both seeds on drop.
     #[must_use]
-    pub fn from_seed(mode: KeyMode, mut secret: [u8; 2 * N], pk_seed: Node) -> Self {
-        Self::build(mode, &mut secret, pk_seed, default_workers, Stopwatch::off).0
+    pub fn from_seed(pruning: PruningSize, mut secret: [u8; 2 * N], pk_seed: Node) -> Self {
+        Self::build(
+            pruning,
+            &mut secret,
+            pk_seed,
+            default_workers,
+            Stopwatch::off,
+        )
+        .0
     }
 
     /// [`Self::from_seed`], also timing each phase of the key setup with `clock`, which
@@ -102,18 +104,18 @@ impl SigningKey {
     #[cfg(feature = "trace")]
     #[must_use]
     pub fn from_seed_traced(
-        mode: KeyMode,
+        pruning: PruningSize,
         mut secret: [u8; 2 * N],
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
-        Self::build(mode, &mut secret, pk_seed, default_workers, || {
+        Self::build(pruning, &mut secret, pk_seed, default_workers, || {
             Stopwatch::new(clock)
         })
     }
 
     pub(crate) fn build<'a>(
-        mode: KeyMode,
+        pruning: PruningSize,
         secret: &mut [u8; 2 * N],
         pk_seed: Node,
         workers: impl FnOnce() -> usize,
@@ -124,11 +126,11 @@ impl SigningKey {
         let stopwatch = &mut start();
         let secrets_ns;
         let mut key = {
-            let (seed, prf) = derive_secrets(input.0, mode);
+            let (seed, prf) = derive_secrets(input.0, pruning);
             drop(input);
             secrets_ns = stopwatch.lap();
             Self {
-                mode,
+                pruning,
                 hashes: Hashes::new(&pk_seed),
                 sk_seed: boxed(&seed),
                 sk_prf: boxed(&prf),
@@ -138,7 +140,6 @@ impl SigningKey {
         };
         let top = Position::new(TOP_LAYER, 0);
         key.public_key[..N].copy_from_slice(&pk_seed);
-        let workers = if mode == KeyMode::Custody { workers } else { 1 };
         let (levels, top) = key.tree(top, workers, stopwatch);
         key.top = levels;
         key.public_key[N..].copy_from_slice(root(&key.top));
@@ -152,7 +153,8 @@ impl SigningKey {
     }
 
     /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
-    /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
+    /// copies and restores of this key: 2^21 signatures at [`PruningSize::REGULAR`], 2^28 at
+    /// [`PruningSize::HIGH_VOLUME`], and the budget `docs/spec.md` gives for sizes between.
     #[must_use]
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
         let mut trace = SignTrace::default();
@@ -266,9 +268,7 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
+            if digest.grind == 0 && digest.index & self.pruning.position_mask() == 0 {
                 return (randomizer, digest, counter.saturating_add(1));
             }
         }
@@ -394,10 +394,7 @@ impl SigningKey {
         stopwatch: &mut Stopwatch,
     ) -> (Levels, TreeTrace) {
         let full = HEIGHTS[key.layer];
-        let live = match self.mode {
-            KeyMode::Regular => LIVE_HEIGHTS[key.layer],
-            KeyMode::Custody => full,
-        };
+        let live = self.pruning.live_heights()[key.layer];
         let leaves = self.leaves(key, live, workers);
         let leaves_ns = stopwatch.lap();
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
@@ -455,13 +452,13 @@ fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM
 }
 
-/// The threads a custody build uses: every available CPU.
+/// The threads a key setup uses: every available CPU.
 #[cfg(feature = "std")]
 fn default_workers() -> usize {
     std::thread::available_parallelism().map_or(1, usize::from)
 }
 
-/// The threads a custody build uses: one, without the standard library.
+/// The threads a key setup uses: one, without the standard library.
 #[cfg(not(feature = "std"))]
 fn default_workers() -> usize {
     1
@@ -538,7 +535,7 @@ mod tests {
         let mut secret = [0x55; 2 * N];
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             SigningKey::build(
-                KeyMode::Regular,
+                PruningSize::REGULAR,
                 &mut secret,
                 [0; N],
                 default_workers,
@@ -553,7 +550,7 @@ mod tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seed(KeyMode::Regular, [1; 2 * N], [3; N]);
+        let key = SigningKey::from_seed(PruningSize::REGULAR, [1; 2 * N], [3; N]);
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

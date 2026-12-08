@@ -7,7 +7,7 @@ Bonsai keeps the basic SPHINCS architecture (FORS + XMSS hypertree), but makes t
 
 - **WOTS+C**: replaces WOTS+ checksum chains with fixed-sum digit constraint, enforced through counter grinding.
 - **Blockchain-aware parameter and hash function choices**: retunes the security parameters, including the FORS configuration and signing budget, to target a shorter key lifetime, smaller signature, and cheaper verification.
-- **Hypertree pruning**: (optionally) allows regular wallets to store only a fraction of the one-time keys, reducing key-generation time and storage requirements at the cost of additional signing-time randomizer grinding.
+- **Hypertree pruning**: each key declares a pruning size, the height of the slice of the top tree it builds. A pruned key stores only a fraction of the one-time keys, reducing key-generation time and storage requirements at the cost of additional signing-time randomizer grinding.
 
 The [parameter study](https://bonsai.zakura.com/#why) gives the reasoning and data behind each change, and [section 8](#8-relationship-to-fips-205) summarizes the differences from FIPS 205. The [security notes](security.md) describe the assumptions and modeled signing budgets.
 
@@ -49,7 +49,7 @@ This section describes Bonsai as a set of changes to SLH-DSA. It assumes that yo
   /______\  /______\  /______\         /______\   FORS     3,960 B
   |<------------- k = 18 trees -------------->|
 
-  # leaves that a regular key builds      o one-time key on the signing path
+  # leaves that a regular key (pruning size 9) builds      o one-time key on the signing path
 ```
 
 Each triangle shows its height. The right column gives the bytes that each part adds to a signature. With the randomizer `R`, the parts sum to 7,812 bytes:
@@ -75,7 +75,7 @@ Each triangle shows its height. The right column gives the bytes that each part 
 
 The public key `PK` has two parts: the public seed `S` and the root `PK.root` of the top tree. Each hash output is truncated to $n = 20$ bytes.
 
-The randomizer `R` is a hash of the message `M`, keyed by the secret `SK.prf`. It is deterministic. A regular signer increments the counter `c` to get a different `R` ([section 1.4](#14-pruned-regular-keys)).
+The randomizer `R` is a hash of the message `M`, keyed by the secret `SK.prf`. It is deterministic. A signer whose key prunes increments the counter `c` to get a different `R` ([section 1.4](#14-pruned-keys)).
 
 The digest `D` follows `H_msg` of FIPS 205. It has two stages: `R`, `PK` and `M` go into `I`, then `I` goes into `D`. Each stage starts with its own label. There is no pre-hash of `M`.
 
@@ -175,30 +175,34 @@ With three or more nodes, the input spans several blocks, and the intermediate s
 
 FIPS 205 uses SHA-512 for parents at categories 3 and 5. Under the rule, Bonsai uses BLAKE2s-256 for parents.
 
-### 1.4 Pruned regular keys
+### 1.4 Pruned keys
 
 ```
      31         25 24             16   14          8   6           0
     +-------------+-----------------+-+-------------+-+-------------+
     |0 0 0 0 0 0 0|      9 bits     |0|    7 bits   |0|    7 bits   |
     +-------------+-----------------+-+-------------+-+-------------+
-      bits 31-25, 15 and 7 must be zero: (J & 0xFE008080) == 0
+      pruning size 9: bits 31-25, 15 and 7 must be zero: (J & 0xFE008080) == 0
 ```
 
 Key generation must compute `PK.root`. For a full top tree, it must build all $2^{16}$ one-time public keys. On a Nano S Plus, this would take about 20 minutes, and the leaves would use 1.3 MB of storage.
 
-Bonsai has two key modes. A custody key builds the full trees. A regular key builds only a slice of each tree:
+Every key has a pruning size $b$ from 9 to 16: the height of the slice of the top tree that it builds. Key derivation hashes $b$, so each value gives a different key ([section 4](#4-key-generation)). A key with $b < 16$ builds only a slice of each tree:
 
-- In the top tree, it builds leaves 0 to 511, which is $2^9$ of $2^{16}$. It derives the 7 right siblings above them from `SK.prf`.
+- In the top tree, it builds leaves 0 to $2^b - 1$ and derives the $16 - b$ right siblings above them from `SK.prf`.
 - In each lower tree, it builds leaves 0 to 127, which is $2^7$ of $2^8$. It derives 1 right sibling.
 
-[Section 4](#4-key-generation) gives the derivation. A position is usable only if its leaf is in the built slice at each layer. Thus bits 31 to 25, 15 and 7 of `J` must be zero.
+A key with $b = 16$ builds every tree in full. Two sizes are recommended: 9, the *regular* key for hardware wallets and phones, and 16, the *high-volume* key for signers that make many signatures. The sizes between them suit signers that need more signatures than a regular key allows but cannot build the full top tree, such as custodians that sign through multi-party computation.
 
-A regular signer increments the randomizer counter `c` ([section 1.1](#11-keys-randomizer-and-digest)) until `J` is usable. The expected number of tries is $2^{16-9} \cdot 2 \cdot 2 = 2^9 = 512$.
+[Section 4](#4-key-generation) gives the derivation. A position is usable only if its leaf is in the built slice at each layer. For $b < 16$, bits 31 to $16 + b$, 15 and 7 of `J` must be zero:
 
-In exchange, key generation builds $2^7 = 128$ times fewer top keys. It takes about 9.6 s on a Nano S Plus ([measurements](measurements.md#blake2s-parents-in-fors-and-xmss)), and the top leaves use 10 KB. Derived siblings look like all other path nodes, so pruning does not change the verifier.
+$$\mathrm{mask}(b) = \big((2^{16-b} - 1) \ll (16 + b)\big) \mid \begin{cases} \texttt{0x00008080} & b < 16 \\ 0 & b = 16 \end{cases}$$
 
-The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, and its budget is $2^{21}$ signatures. A custody key accepts the first `R`, and its budget is $2^{28}$ signatures.
+so $\mathrm{mask}(9) = \texttt{0xFE008080}$ and $\mathrm{mask}(16) = 0$. A signer increments the randomizer counter `c` ([section 1.1](#11-keys-randomizer-and-digest)) until `J & mask(b) == 0`. The expected number of tries is $2^{16-b} \cdot 2 \cdot 2$ for $b < 16$, which is 512 at $b = 9$, and 1 at $b = 16$.
+
+In exchange, key generation builds $2^{16-b}$ times fewer top keys. A regular key takes about 9.6 s on a Nano S Plus ([measurements](measurements.md#blake2s-parents-in-fors-and-xmss)), and its top leaves use 10 KB. Each step up in $b$ doubles both. Derived siblings look like all other path nodes, so pruning does not change the verifier.
+
+The cost is lifetime. A key with $b < 16$ signs at $2^{b+14}$ positions, not $2^{32}$. The [signing budget](#5-signing) is $2^{21}$ signatures at $b = 9$ and $2^{28}$ at $b = 16$, with the sizes between in section 5.
 
 ## 2. Parameters
 
@@ -207,7 +211,8 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | Node, secret and seed size | 20 bytes |
 | FORS | 18 trees of height 10 |
 | XMSS heights | 16, 8, 8 from the top, 32 levels in all |
-| Regular live heights | 9, 7, 7 from the top (512, 128, 128 leaves per tree) |
+| Pruning size $b$ | 9 to 16; recommended 9 (regular) and 16 (high-volume) |
+| Live heights | $b$, 7, 7 from the top for $b < 16$; 16, 8, 8 for $b = 16$ |
 | Grinding bits | 0 |
 | One-time signature | 53 base-8 digits, seven steps per chain, leading digest bit zero and digit sum 232 |
 | Counter per layer | 4 bytes, big-endian |
@@ -261,7 +266,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | First digest stage I | BLAKE2b-512 | message label, R, public key, M | 80 + \|M\| |
 | Digest D | BLAKE2b-512 | digest label, R, S, I, four zero bytes | 128 |
 | Parameter hash | BLAKE2b-512 | P | 182 |
-| Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, mode, role, BLAKE2b-512(P) | 85 |
+| Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, pruning size, role, BLAKE2b-512(P) | 85 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf | S, message label, M, counter | 44 + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
 
@@ -269,7 +274,7 @@ The following distinctions separate the roles.
 
 - The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
 - I and D begin with different 20-byte labels. R, S and the public key always follow a label, so no choice of them moves one.
-- BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
+- BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The pruning size and role bytes separate the sixteen seed derivations. The two uses of SK.prf start with the same fixed-width S and then different labels.
 - Among unkeyed calls, P begins with the big-endian encoding of 20, unlike the labels of I and D. T is longer than P and D.
 
 Within one key, I and T cannot share an input. In bytes 0–19, equality would require the public seed of T to equal the nonzero message label. In bytes 40–59, the same seed in I would have to be zero because T pads its seed with zeros through byte 127.
@@ -278,17 +283,19 @@ Across keys, equality requires the tree key's seed to equal the message label. T
 
 ## 4. Key generation
 
-Key generation takes a 40-byte secret K, a 20-byte public seed S and a mode. Encode regular as byte 0 and custody as byte 1. Generate K uniformly at random or derive it with a keyed pseudorandom function.
+Key generation takes a 40-byte secret K, a 20-byte public seed S and a pruning size $b$, one byte from 9 to 16 ([section 1.4](#14-pruned-keys)). Implementations MUST reject any other value. Generate K uniformly at random or derive it with a keyed pseudorandom function.
 
-**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same K and S in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
+**The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same K and S with two pruning sizes breaks this rule in the mildest way: it gives two keys with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
 
-The same uniqueness requirement applies across scheme revisions. The parameter block separates the two signing secrets across revisions, but S is used directly. When creating a new key alongside a 0.3.0 key, choose a fresh random S or use a distinct wallet derivation path that includes the revision, mode and key index. The shared v1 labels alone cannot distinguish these keys.
+The same uniqueness requirement applies across scheme revisions. The parameter block separates the two signing secrets across revisions, but S is used directly. When creating a new key alongside a 0.3.0 key, choose a fresh random S or use a distinct wallet derivation path that includes the revision, pruning size and key index. The shared v1 labels alone cannot distinguish these keys.
 
 For role byte 0 and role byte 1, compute
 
-first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
+first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || b || role byte || BLAKE2b-512(P)))
 
-where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
+where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The pruning size must be retained for recovery.
+
+The byte $b$ matters even when K comes from a wallet derivation path that already depends on it. Without it, a caller that reused one K for a high-volume key and a key with $b < 16$ would get the same one-time keys, and a one-time key in layer 1 or 2 would sign a lower-tree root that is built in full in one key and has a derived sibling in the other. That is two digit sets from one one-time key. Earlier versions hashed a mode byte here, 0 for regular and 1 for high-volume. Neither is a valid pruning size, so keys of this version never share secrets with those.
 
 P is 182 bytes. Encode each integer as be32 and each label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
@@ -300,11 +307,11 @@ P is 182 bytes. Encode each integer as be32 and each label and the parent hash n
 | 12 | 4 | Grinding bits | 0 |
 | 16 | 4 | Hypertree layers | 3 |
 | 20 | 4 | Layer 0 full height | 8 |
-| 24 | 4 | Layer 0 regular live height | 7 |
+| 24 | 4 | Layer 0 live height when the key prunes | 7 |
 | 28 | 4 | Layer 1 full height | 8 |
-| 32 | 4 | Layer 1 regular live height | 7 |
+| 32 | 4 | Layer 1 live height when the key prunes | 7 |
 | 36 | 4 | Layer 2 full height | 16 |
-| 40 | 4 | Layer 2 regular live height | 9 |
+| 40 | 4 | Smallest top live height (smallest pruning size) | 9 |
 | 44 | 4 | Bits per digit | 3 |
 | 48 | 4 | Chains per one-time signature | 53 |
 | 52 | 4 | Required digit sum | 232 |
@@ -322,18 +329,18 @@ P lists everything that decides which node a one-time key signs and which digits
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
-3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using H at (0, h+1, 0). The height-16 result is PK.root.
+3. The top tree is at layer 2, tree 0. For $b = 16$, build all 65,536 leaves and fold them to the root in index order. Otherwise build only the first $2^b$ leaves and fold them to the height-$b$ left subtree root. At each height h from $b$ through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using H at (0, h+1, 0). The height-16 result is PK.root.
 4. The public key is S || PK.root.
 
-Both SK.seed and SK.prf depend on all 40 bytes of K. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each seed came from a separate half of K, changing only the second half would make those one-time keys sign two different roots. Here a change to either half gives unrelated SK.seed and SK.prf, so it makes a different key instead.
+Both SK.seed and SK.prf depend on all 40 bytes of K. Every one-time secret comes from SK.seed, but in a key with $b < 16$ the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each seed came from a separate half of K, changing only the second half would make those one-time keys sign two different roots. Here a change to either half gives unrelated SK.seed and SK.prf, so it makes a different key instead.
 
 ## 5. Signing
 
 To sign a message M of any length:
 
-1. For c from 0 to 2^32−1, compute R = the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || message label || M || be32(c)). Compute D and J. Custody accepts the first candidate. Regular accepts the first J for which `(J & 0xFE008080) == 0`, about one in 512. Counting from the least significant bit as zero, bits 25–31, 15 and 7 select omitted subtrees. Exhausting a counter ends the operation without a signature.
+1. For c from 0 to 2^32−1, compute R = the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || message label || M || be32(c)). Compute D and J. Accept the first J for which `(J & mask(b)) == 0` ([section 1.4](#14-pruned-keys)): the first candidate at $b = 16$, about one in 512 at $b = 9$. Counting from the least significant bit as zero, the bits of mask(b) select omitted subtrees: bits $16 + b$ to 31 in the top layer, and bits 15 and 7 in the lower layers when $b < 16$. Exhausting a counter ends the operation without a signature.
 2. **FORS.** At layer 0, tree J >> 8, leaf J mod 256, for each tree t from 0 through 17, generate the secret at absolute index x as F(A, SK.seed) with type 6 and words (hypertree leaf, 0, x). Hash that secret with F at type 3 and the same words for the leaf. Output the secret at x = 1024·t + i_t and its ten siblings from leaf to root. Use H at type 3 for parents. Hash the eighteen roots in order with T at type 4 to obtain the first signed node V.
-3. **XMSS.** For layers 0, 1 and 2 take the tree and leaf from J using that layer's height. Search four-byte counters upward from zero and use the smallest for which G has a zero leading bit and its 53 digits sum to 232. This choice is a requirement, not an example (see "One counter per one-time key" below). The mean is about 4,141 trials per layer. Output the counter, each chain secret advanced by its digit, and the authentication path from leaf to root. For a regular key in either lower layer, build leaves 0 through 127 and append the omitted right sibling at height 7, index 1, using the derivation in section 4 with the current layer and tree. For custody, build all 256 lower leaves. Set V to that root and J to the tree number for the next layer.
+3. **XMSS.** For layers 0, 1 and 2 take the tree and leaf from J using that layer's height. Search four-byte counters upward from zero and use the smallest for which G has a zero leading bit and its 53 digits sum to 232. This choice is a requirement, not an example (see "One counter per one-time key" below). The mean is about 4,141 trials per layer. Output the counter, each chain secret advanced by its digit, and the authentication path from leaf to root. For $b < 16$, in either lower layer build leaves 0 through 127 and append the omitted right sibling at height 7, index 1, using the derivation in section 4 with the current layer and tree. For $b = 16$, build all 256 lower leaves. Set V to that root and J to the tree number for the next layer.
 
 **Why a fixed sum.** A one-time signature reveals each chain at the step given by its digit, and anyone can advance a revealed value further. A forger could therefore raise digits at will unless something forces another digit down. FIPS 205 adds checksum chains for this. Here every valid set of digits has the same sum, so raising one digit means lowering another, which would need a hash preimage. That removes the checksum chains and makes the verifier's work the same for every signature.
 
@@ -345,23 +352,33 @@ The randomizer search in step 1 needs no such rule. Whatever randomizer a signer
 
 The randomizer takes M, so an attacker who chooses messages cannot predict it, and so cannot predict which FORS secrets a signature will reveal. The counter comes last, so the keyed BLAKE2b state after M is computed once per signature and each candidate hashes the final buffered bytes and counter.
 
-**Cost of a candidate.** Prepare the keyed state once through M and clone it before appending each counter. For a 36-byte fixture message, the randomizer message occupies 80 bytes after the key block, I takes 116 bytes and D takes 128. Each needs one compression, for three BLAKE2b compressions per candidate. Longer messages can require extra blocks, including hashing M again in I on every attempt. Regular signing tries about 512 candidates on average and custody tries one. Fewer compressions per attempt need not reduce total signing time because the number of attempts changes with the derived key.
+**Cost of a candidate.** Prepare the keyed state once through M and clone it before appending each counter. For a 36-byte fixture message, the randomizer message occupies 80 bytes after the key block, I takes 116 bytes and D takes 128. Each needs one compression, for three BLAKE2b compressions per candidate. Longer messages can require extra blocks, including hashing M again in I on every attempt. A regular key tries about 512 candidates on average and a high-volume key tries one. Fewer compressions per attempt need not reduce total signing time because the number of attempts changes with the derived key.
 
-Signing is deterministic. A verifier cannot tell which counters the signer skipped: it verifies the position selected by R and checks both the leading bit and digit sum at every layer. The verifier never applies the regular signer’s live-position restriction.
+Signing is deterministic. A verifier cannot tell which counters the signer skipped: it verifies the position selected by R and checks both the leading bit and digit sum at every layer. The verifier never applies a signer's live-position restriction.
 
-**Signing budget.** A signer MUST NOT make more than 2^21 signatures with a regular key or 2^28 with a custody key. These are the required lifetimes in the [security notes](security.md#signing-lifetime). Every signature reveals FORS secrets at one position, and security falls quickly once a key has made more signatures than its budget:
+**Signing budget.** A signer MUST NOT make more signatures with a key than the budget for its pruning size. Each budget is the largest power of two below the count at which a forger's chance per guess, averaged over keys, reaches $2^{-160}$ in the [security notes](security.md#signing-lifetime):
 
-| Signer | Signatures | Forger's chance per guess, averaged over keys |
+| Pruning size $b$ | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Positions | 2^23 | 2^24 | 2^25 | 2^26 | 2^27 | 2^28 | 2^29 | 2^32 |
+| 160-bit crossing | 2^21.48 | 2^22.31 | 2^23.14 | 2^23.96 | 2^24.77 | 2^25.59 | 2^26.39 | 2^28.78 |
+| Budget | 2^21 | 2^22 | 2^23 | 2^23 | 2^24 | 2^25 | 2^26 | 2^28 |
+
+Every signature reveals FORS secrets at one position, and security falls quickly once a key has made more signatures than its budget:
+
+| Pruning size | Signatures | Forger's chance per guess, averaged over keys |
 | --- | ---: | ---: |
-| Regular | 2^21 (budget) | 2^−162.8 |
-| Regular | 2^24 | 2^−141.6 |
-| Regular | 2^26 | 2^−121.0 |
-| Regular | 2^28 | 2^−94.3 |
-| Custody | 2^28 (budget) | 2^−163.5 |
-| Custody | 2^30 | 2^−153.8 |
-| Custody | 2^32 | 2^−140.8 |
+| 9 | 2^21 (budget) | 2^−162.8 |
+| 9 | 2^24 | 2^−141.6 |
+| 9 | 2^26 | 2^−121.0 |
+| 9 | 2^28 | 2^−94.3 |
+| 12 | 2^23 (budget) | 2^−165.0 |
+| 12 | 2^26 | 2^−146.8 |
+| 16 | 2^28 (budget) | 2^−163.5 |
+| 16 | 2^30 | 2^−153.8 |
+| 16 | 2^32 | 2^−140.8 |
 
-The [security notes](security.md#average-and-unlucky-keys) give the model and the figures for unlucky keys. Nothing in a signature shows how many signatures its key has made, and the reference signer keeps no state, so no verifier and no signer in this repository enforces the budget: it is a requirement on whoever operates the key. At the [measured Nano S Plus median](measurements.md#blake2s-parents-in-fors-and-xmss) of 8.380 seconds per signature, continuous signing would reach 2^21 signatures in about 203 days (2^21 × 8.380 / 86,400). A software signer with a regular key can reach it. A signer that could exceed its budget SHOULD use a custody key. If even 2^28 could be exceeded, it MUST count its signatures in storage that survives restarts, update the count before it releases each signature, and stop at the budget or move to a new key.
+The [security notes](security.md#average-and-unlucky-keys) give the model and the figures for unlucky keys. Nothing in a signature shows how many signatures its key has made, and the reference signer keeps no state, so no verifier and no signer in this repository enforces the budget: it is a requirement on whoever operates the key. At the [measured Nano S Plus median](measurements.md#blake2s-parents-in-fors-and-xmss) of 8.380 seconds per signature, continuous signing would reach 2^21 signatures in about 203 days (2^21 × 8.380 / 86,400). A software signer with a regular key can reach it. A signer that could exceed its budget SHOULD use a larger pruning size, up to a high-volume key. If even 2^28 could be exceeded, it MUST count its signatures in storage that survives restarts, update the count before it releases each signature, and stop at the budget or move to a new key.
 
 The budget covers all copies of the same key. Concurrent signers MUST reserve capacity atomically from one count or use disjoint allocations whose sum fits the budget. Recovery MUST preserve spent reservations, including those made since a backup. If a signer cannot establish how much of its allocation remains, it MUST retire that allocation or switch to a new key.
 
@@ -392,8 +409,8 @@ Offsets are zero-based and end-exclusive. There are no headers, length prefixes,
 
 ## 8. Relationship to FIPS 205
 
-The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree and requires zero ordinary grinding bits. Regular-key pruning, mode-separated seeds and deterministic randomizer search are specified above. Like FIPS 205's pure SLH-DSA, the message hash takes the message itself after a randomizer and the public key; there is no pre-hash and no separate key and message binding. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
+The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree and requires zero ordinary grinding bits. Pruning, seeds separated by pruning size and deterministic randomizer search are specified above. Like FIPS 205's pure SLH-DSA, the message hash takes the message itself after a randomizer and the public key; there is no pre-hash and no separate key and message binding. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
 
 ## 9. Test vectors
 
-The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its BLAKE2b-512 hash. In `kat.json`, `secret` encodes the 40-byte K and `pk_seed` encodes the 20-byte S in hexadecimal. Honest cases record both inputs, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.
+The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for pruning sizes 9, 12 and 16. The file records the key label and the parameter block P with its BLAKE2b-512 hash. In `kat.json`, `secret` encodes the 40-byte K and `pk_seed` encodes the 20-byte S in hexadecimal. Honest cases record both inputs, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Each honest case records its `pruning_size`. Cases with $b < 16$ also record every omitted sibling in wire order: one bottom, one middle and $16 - b$ top. The high-volume case selects a position with bit 31 set. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, and message, key and length changes. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.

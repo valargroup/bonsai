@@ -1,6 +1,6 @@
 # Ledger Nano S Plus test signer
 
-The regular-mode fixture app, `ZPQ 7812 Test`, signs numbered messages with publicly derivable test keys. It asks the device for no curve or derivation path. The streaming example uses test key zero.
+The fixture app for regular keys (pruning size 9), `ZPQ 7812 Test`, signs numbered messages with publicly derivable test keys. It asks the device for no curve or derivation path. The streaming example uses test key zero.
 
 ## Build and run
 

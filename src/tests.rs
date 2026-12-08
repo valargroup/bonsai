@@ -4,12 +4,12 @@
 //! test fails if they differ.
 use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
 use crate::params::{
-    DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
-    PARAMETER_BLOCK, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
-    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, MESSAGE_LABEL, N,
+    PARAMETER_BLOCK, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
+    WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
-use crate::{fors, verify, wots, KeyMode, SigningKey};
+use crate::{fors, verify, wots, PruningSize, SigningKey};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
@@ -63,7 +63,7 @@ fn counting_inputs() -> KeyInputs {
 }
 
 fn key(inputs: KeyInputs) -> SigningKey {
-    SigningKey::from_seed(KeyMode::Regular, inputs.secret, inputs.pk_seed)
+    SigningKey::from_seed(PruningSize::REGULAR, inputs.secret, inputs.pk_seed)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -97,6 +97,16 @@ struct Trace {
 }
 
 fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) -> Trace {
+    trace_at(PruningSize::REGULAR, public_key, message, signature)
+}
+
+/// [`trace`], reading the omitted siblings that a key of the given pruning size derives.
+fn trace_at(
+    pruning: PruningSize,
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    signature: &[u8],
+) -> Trace {
     let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut signature = Reader(signature);
     let digest = message_digest(&signature.node(), public_key, message);
@@ -116,7 +126,7 @@ fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) 
         digit_sums[layer] = wots::digit_sum(&digits);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);
         let path = signature.take(HEIGHTS[layer] * N);
-        let live_height = LIVE_HEIGHTS[layer];
+        let live_height = pruning.live_heights()[layer];
         omitted_siblings.extend(path[live_height * N..].chunks_exact(N).map(hex));
         signed = fold_path(&hashes, leaf, key.leaf, path, |height, index| {
             key.tree_node(height, index)
@@ -400,12 +410,17 @@ fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: 
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
 
-/// The mode an honest case was signed in.
-fn mode_of(case: &Case) -> KeyMode {
-    if case.name == "custody-high-position" {
-        KeyMode::Custody
-    } else {
-        KeyMode::Regular
+/// The honest case signed with a key of an intermediate pruning size.
+const INTERMEDIATE_CASE: &str = "pruning-size-12";
+/// The honest case signed with a high-volume key.
+const HIGH_VOLUME_CASE: &str = "high-volume-high-position";
+
+/// The pruning size of the key an honest case was signed with.
+fn pruning_of(case: &Case) -> PruningSize {
+    match case.name {
+        HIGH_VOLUME_CASE => PruningSize::HIGH_VOLUME,
+        INTERMEDIATE_CASE => PruningSize::new(12).unwrap(),
+        _ => PruningSize::REGULAR,
     }
 }
 
@@ -413,7 +428,7 @@ fn mode_of(case: &Case) -> KeyMode {
 /// from zero with the key's SK.prf.
 fn randomizer_counter(case: &Case) -> u32 {
     let secret = case.inputs.expect("an honest case").secret;
-    let (_, sk_prf) = derive_secrets(&secret, mode_of(case));
+    let (_, sk_prf) = derive_secrets(&secret, pruning_of(case));
     (0..1 << 20)
         .find(|&counter| {
             randomizer_for(&sk_prf, &case.public_key, &case.message, counter) == case.signature[..N]
@@ -421,24 +436,30 @@ fn randomizer_counter(case: &Case) -> u32 {
         .expect("the randomizer comes from a counter below 2^20")
 }
 
-/// A custody key's signature at a position with bit 31 set. Setup runs once with the default
-/// number of workers and once on one thread, and both keys must sign identically.
-fn custody_case() -> Case {
+/// An honest case from a key of another pruning size: the first fixture message whose
+/// position satisfies `wanted`. Setup runs once with the default number of workers and once on
+/// one thread, and both keys must sign identically.
+fn sized_case(
+    pruning: PruningSize,
+    name: &'static str,
+    comment: &'static str,
+    wanted: impl Fn(u32) -> bool,
+) -> Case {
     let inputs = counting_inputs();
-    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
-    let public_key = custody.public_key();
+    let signer = SigningKey::from_seed(pruning, inputs.secret, inputs.pk_seed);
+    let public_key = signer.public_key();
     let (message, signature) = (0u32..)
         .find_map(|i| {
             let message = fixture_message(i);
-            let signature = custody.sign(&message);
+            let signature = signer.sign(&message);
             let info = trace(&public_key, &message, &signature);
-            (info.hypertree_index >= 1 << 31).then_some((message, signature))
+            wanted(info.hypertree_index).then_some((message, signature))
         })
         .unwrap();
     assert!(verify(&public_key, &message, &signature));
     let mut secret = inputs.secret;
     let (serial, _) = SigningKey::build(
-        KeyMode::Custody,
+        pruning,
         &mut secret,
         inputs.pk_seed,
         || 1,
@@ -447,14 +468,39 @@ fn custody_case() -> Case {
     assert_eq!(serial.public_key(), public_key);
     assert_eq!(serial.sign(&message), signature);
     Case {
-        name: "custody-high-position",
-        comment: "Full top tree, position bit 31 set.",
+        name,
+        comment,
         valid: true,
         public_key: public_key.to_vec(),
         message,
         signature: signature.to_vec(),
         inputs: Some(inputs),
     }
+}
+
+/// A high-volume key's signature at a position with bit 31 set.
+fn high_volume_case() -> Case {
+    sized_case(
+        PruningSize::HIGH_VOLUME,
+        HIGH_VOLUME_CASE,
+        "Full trees, position bit 31 set.",
+        |index| index >= 1 << 31,
+    )
+}
+
+/// A key of pruning size 12: 4,096 top leaves, position bits 28 to 31 clear.
+fn intermediate_case() -> Case {
+    sized_case(
+        PruningSize::new(12).unwrap(),
+        INTERMEDIATE_CASE,
+        "Pruning size 12: 4,096 top leaves.",
+        |_| true,
+    )
+}
+
+/// The honest cases signed with keys of every listed pruning size.
+fn sized_cases() -> [Case; 2] {
+    [intermediate_case(), high_volume_case()]
 }
 
 fn json(cases: &[Case]) -> String {
@@ -483,19 +529,16 @@ fn json(cases: &[Case]) -> String {
             let public_key = case.public_key.as_slice().try_into().unwrap();
             let trace = trace(public_key, &case.message, &case.signature);
             let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
-            let mode = mode_of(case);
-            let custody = mode == KeyMode::Custody;
-            fields.push((
-                "mode",
-                format!("\"{}\"", if custody { "custody" } else { "regular" }),
-            ));
-            if !custody {
+            let pruning = pruning_of(case);
+            fields.push(("pruning_size", pruning.get().to_string()));
+            if pruning != PruningSize::HIGH_VOLUME {
+                let trace = trace_at(pruning, public_key, &case.message, &case.signature);
                 fields.push((
                     "omitted_siblings",
                     format!("[\"{}\"]", trace.omitted_siblings.join("\", \"")),
                 ));
             }
-            let (derived_sk_seed, derived_sk_prf) = derive_secrets(&secret, mode);
+            let (derived_sk_seed, derived_sk_prf) = derive_secrets(&secret, pruning);
             fields.extend([
                 ("secret", format!("\"{}\"", hex(&secret))),
                 ("pk_seed", format!("\"{}\"", hex(&pk_seed))),
@@ -552,7 +595,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     }
     files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
     let mut cases = cases();
-    cases.push(custody_case());
+    cases.extend(sized_cases());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
     files
 }
@@ -667,8 +710,8 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
         .into_iter()
         .filter(|case| case.inputs.is_some())
         .collect();
-    honest.push(custody_case());
-    assert!(honest.len() >= 5);
+    honest.extend(sized_cases());
+    assert!(honest.len() >= 6);
     for case in honest {
         let public_key = case.public_key.as_slice().try_into().unwrap();
         assert_eq!(
@@ -721,10 +764,15 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     };
     let inputs = counting_inputs();
     crate::trace::reset();
-    let (traced, keygen) =
-        SigningKey::from_seed_traced(KeyMode::Regular, inputs.secret, inputs.pk_seed, &mut clock);
+    let (traced, keygen) = SigningKey::from_seed_traced(
+        PruningSize::REGULAR,
+        inputs.secret,
+        inputs.pk_seed,
+        &mut clock,
+    );
+    let live = PruningSize::REGULAR.live_heights();
     let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
-    assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
+    assert!(crate::trace::counts().f >= (1 << live[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(inputs).public_key());
     assert_eq!(
         (
@@ -744,7 +792,7 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
     // Both lower trees rebuild their live one-time keys.
-    assert!(counts.f >= 2 * (1 << LIVE_HEIGHTS[0]) * one_time_key);
+    assert!(counts.f >= 2 * (1 << live[0]) * one_time_key);
     assert!(sign.randomizer_tries >= 1 && sign.wots_tries.iter().all(|&tries| tries >= 1));
     assert_eq!((sign.randomizer_ns, sign.fors_ns, sign.paths_ns), (1, 1, 3));
     assert_eq!(sign.wots_search_ns, [1; 3]);
@@ -786,12 +834,12 @@ fn key_derivation_binds_the_published_parameter_block() {
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
-    for mode in [KeyMode::Regular, KeyMode::Custody] {
-        let derived = derive_secrets(&key, mode);
+    for b in 9..=16 {
+        let derived = derive_secrets(&key, PruningSize::new(b).unwrap());
         for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
             let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
-            message.extend([mode as u8, role]);
+            message.extend([b, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
             let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
@@ -804,15 +852,29 @@ fn key_derivation_binds_the_published_parameter_block() {
                 .unwrap();
             let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
             old.update(KEY_LABEL);
-            old.update(&[mode as u8, role]);
+            old.update(&[b, role]);
             old.update(&Blake2b512::digest(previous));
             assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
+            // The two-mode encoding this replaced hashed 0 for a regular key and 1 for a
+            // high-volume key. Neither byte is a valid pruning size.
+            for old_mode in [0, 1] {
+                let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
+                old.update(KEY_LABEL);
+                old.update(&[old_mode, role]);
+                old.update(&Blake2b512::digest(PARAMETER_BLOCK));
+                assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
+            }
             secrets.push(secret);
         }
     }
     secrets.sort();
     secrets.dedup();
-    assert_eq!(secrets.len(), 4, "every mode and role gives its own secret");
+    assert_eq!(
+        secrets.len(),
+        16,
+        "every pruning size and role gives its own secret"
+    );
+    assert!(PruningSize::new(8).is_none() && PruningSize::new(17).is_none());
 }
 
 /// In a regular key every one-time secret comes from SK.seed, but the derived siblings, and so
@@ -823,14 +885,15 @@ fn key_derivation_binds_the_published_parameter_block() {
 fn changing_either_secret_half_changes_every_one_time_key() {
     let inputs = counting_inputs();
     let base = key(inputs);
-    let (sk_seed, sk_prf) = derive_secrets(&inputs.secret, KeyMode::Regular);
+    let (sk_seed, sk_prf) = derive_secrets(&inputs.secret, PruningSize::REGULAR);
+    let live = PruningSize::REGULAR.live_heights()[HEIGHTS.len() - 1];
     let base_leaves: BTreeSet<_> = base.top_levels()[0].iter().collect();
-    assert_eq!(base_leaves.len(), 1 << LIVE_HEIGHTS[HEIGHTS.len() - 1]);
+    assert_eq!(base_leaves.len(), 1 << live);
 
     for offset in [0, N] {
         let mut changed = inputs;
         changed.secret[offset..offset + N].fill(0x55);
-        let (new_seed, new_prf) = derive_secrets(&changed.secret, KeyMode::Regular);
+        let (new_seed, new_prf) = derive_secrets(&changed.secret, PruningSize::REGULAR);
         assert_ne!(sk_seed, new_seed);
         assert_ne!(sk_prf, new_prf);
 
@@ -838,7 +901,7 @@ fn changing_either_secret_half_changes_every_one_time_key() {
         assert!(other.top_levels()[0]
             .iter()
             .all(|leaf| !base_leaves.contains(leaf)));
-        for height in LIVE_HEIGHTS[HEIGHTS.len() - 1]..HEIGHTS[HEIGHTS.len() - 1] {
+        for height in live..HEIGHTS[HEIGHTS.len() - 1] {
             assert_ne!(
                 other.top_levels()[height][1],
                 base.top_levels()[height][1],
@@ -849,34 +912,30 @@ fn changing_either_secret_half_changes_every_one_time_key() {
 }
 
 /// Every honest signature takes the first randomizer counter whose position the key can sign:
-/// counter zero for custody, and for a regular key the first position in its live subtrees.
+/// counter zero for a high-volume key, and otherwise the first position in its live subtrees.
 #[test]
 fn honest_signers_take_the_first_qualifying_randomizer() {
     let mut honest: Vec<Case> = cases()
         .into_iter()
         .filter(|case| case.inputs.is_some())
         .collect();
-    honest.push(custody_case());
+    honest.extend(sized_cases());
     for case in honest {
         let secret = case.inputs.unwrap().secret;
-        let (_, sk_prf) = derive_secrets(&secret, mode_of(&case));
+        let (_, sk_prf) = derive_secrets(&secret, pruning_of(&case));
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {
             let randomizer = randomizer_for(&sk_prf, public_key, &case.message, counter);
             message_digest(&randomizer, public_key, &case.message).index
         };
-        match mode_of(&case) {
-            KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
-            KeyMode::Regular => {
-                assert_eq!(position(counter) & PRUNED_POSITION_BITS, 0, "{}", case.name);
-                assert!(
-                    (0..counter).all(|c| position(c) & PRUNED_POSITION_BITS != 0),
-                    "{}",
-                    case.name
-                );
-            }
-        }
+        let mask = pruning_of(&case).position_mask();
+        assert_eq!(position(counter) & mask, 0, "{}", case.name);
+        assert!(
+            (0..counter).all(|c| position(c) & mask != 0),
+            "{}",
+            case.name
+        );
     }
 }
 
@@ -973,8 +1032,8 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     KeyedBlake2b::new(&key, message).finalize_into(&mut long);
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
-    let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "4ea9596e1d573a00e7004ef2706460adcf70447c");
+    let (seed, _) = derive_secrets(&key, PruningSize::REGULAR);
+    assert_eq!(hex(&seed[..]), "1233089551262bd02fc50747f9be02ff76d58e14");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

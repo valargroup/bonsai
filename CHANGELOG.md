@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Keys declare a pruning size instead of a mode. `PruningSize` replaces `KeyMode`: pass
+  `PruningSize::REGULAR` (9) where you passed `KeyMode::Regular` and
+  `PruningSize::HIGH_VOLUME` (16) where you passed `KeyMode::Custody`. `PruningSize::new`
+  accepts any size from 9 to 16, the height of the slice of the top tree a key builds; sizes
+  between the two give larger signing budgets than a regular key without building the full top
+  tree. Key derivation hashes the size (9 or 16) where it hashed the mode byte (0 or 1), so
+  every key, public key and signature changes. The parameter block and its hash are unchanged.
+- The public `params::LIVE_HEIGHTS` and `params::LIVE_HEIGHT` are removed. Use
+  `PruningSize::live_heights`.
+- In `vectors/kat.json`, honest cases carry `pruning_size` (9, 12 or 16) instead of `mode`.
+  The custody case is renamed `high-volume-high-position`, and a pruning-size-12 case is added.
+- The `custody_timing` example is renamed `high_volume_timing`.
+
+### Other changes
+
 - The reference signer wipes its secret inputs even when key generation unwinds, and clears derived secrets and temporary signature buffers on drop.
 
 ## 0.4.0-rc.1 (2026-12-07)

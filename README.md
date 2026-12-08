@@ -2,7 +2,7 @@
 
 <img src="docs/bonsai.svg" alt="Bonsai tree" width="96">
 
-Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. A regular signer prepares 512 one-time keys. A custody signer prepares 65,536 for a longer signing lifetime. Both modes use the same verifier.
+Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. Each key declares a pruning size from 9 to 16: the height of the slice of the top tree its signer prepares. A regular key (size 9) prepares 512 one-time keys; a high-volume key (size 16) prepares 65,536 for a longer signing lifetime. Every pruning size uses the same verifier.
 
 **Security status.** The BLAKE2s parent hash and revised parameter block require review.
 
@@ -17,10 +17,10 @@ cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vector
 The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. The following example signs with a public test key:
 
 ```rust
-use zpq_blake2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{PruningSize, SigningKey};
 
 let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
-let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
+let key = SigningKey::from_seed(PruningSize::REGULAR, secret, pk_seed);
 let signature = key.sign(b"message");
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 ```

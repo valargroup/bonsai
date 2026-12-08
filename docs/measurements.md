@@ -30,11 +30,11 @@ python3 host/measure_ledger.py --usb ledger-timing.csv
 
 The runner starts with an empty host cache and records one setup followed by 30 signatures. Use the first ten rows (messages 130–139) to match the signing sample above. Run two additional fresh setups to reproduce the three-trial setup median. The runner independently verifies every signature and compares the first ten with the checked-in vectors. For Flex, use the build command in the device guide and add `--device Flex` to label the CSV.
 
-For custody mode on Linux x86-64, choose four available CPUs and run:
+For a high-volume key (pruning size 16) on Linux x86-64, choose four available CPUs and run:
 
 ```sh
-cargo build --release --locked --example custody_timing
-taskset -c 0-3 target/release/examples/custody_timing
+cargo build --release --locked --example high_volume_timing
+taskset -c 0-3 target/release/examples/high_volume_timing
 ```
 
 The example times fresh key setup and 30 signatures with the prepared tree in memory. Verification runs outside the timer. Record the source commit, CPU model, and SHA instruction availability. The nearest-rank p90 is the 27th smallest of the 30 signing times.

@@ -101,7 +101,7 @@ pub struct TreeTrace {
     pub leaves_ns: u64,
     /// Hashing the live leaves up to the root of the live subtree.
     pub merkle_ns: u64,
-    /// Deriving each omitted right sibling and folding it in, regular keys only.
+    /// Deriving each omitted right sibling and folding it in, keys that prune only.
     pub pruned_ns: u64,
 }
 

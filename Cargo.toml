@@ -33,5 +33,5 @@ sha2 = "0.10.9"
 opt-level = 3
 
 [[example]]
-name = "custody_timing"
+name = "high_volume_timing"
 required-features = ["std"]

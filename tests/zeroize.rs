@@ -7,7 +7,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
-use zpq_blake2_160::{KeyMode, SigningKey, SIGNATURE_BYTES};
+use zpq_blake2_160::{PruningSize, SigningKey, SIGNATURE_BYTES};
 
 /// The secret, its two halves and the derived seeds of the regular `vectors/kat.json` case whose
 /// secret counts up from zero.
@@ -16,9 +16,9 @@ const K1: [u8; 20] = counting(0x00);
 const K2: [u8; 20] = counting(0x14);
 const PK_SEED: [u8; 20] = counting(0x28);
 const SK_SEED: [u8; 20] =
-    *b"\x1a\x97\xe7\x27\xfa\x21\x4e\x96\x55\x7e\x21\x34\x91\x4f\x5f\xa6\x66\xfb\xe4\x39";
+    *b"\xc6\x0f\xb8\x2f\xc3\x4d\x11\x2b\xdf\x3b\xe6\x6f\x13\x46\x77\x69\x32\x00\x70\x65";
 const SK_PRF: [u8; 20] =
-    *b"\x25\x65\x6a\xb1\xa8\xcb\x73\x1e\x6f\x89\x3e\x59\xff\xea\xba\x9c\xa7\xb4\x8a\x97";
+    *b"\xe8\xa2\xe3\x6b\xfa\x32\x18\xee\x5f\x2c\x3c\xd3\x91\x88\x0a\x3b\x01\xba\xb7\x1f";
 const SECRETS: [[u8; 20]; 4] = [K1, K2, SK_SEED, SK_PRF];
 
 const fn counting<const L: usize>(start: u8) -> [u8; L] {
@@ -115,7 +115,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
+        let key = SigningKey::from_seed(PruningSize::REGULAR, SECRET, PK_SEED);
         black_box(key.sign(b"use the key once"));
         drop(key);
     });
@@ -132,7 +132,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 #[cfg(feature = "trace")]
 #[test]
 fn unwinding_wipes_partial_and_completed_signatures() {
-    let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
+    let key = SigningKey::from_seed(PruningSize::REGULAR, SECRET, PK_SEED);
     let message = b"interrupt signing";
     let mut reads = 0;
     let _ = key.sign_traced(message, &mut || {

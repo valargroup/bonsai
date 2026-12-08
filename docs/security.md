@@ -16,31 +16,41 @@ ECDSA, which Zcash transparent outputs use today, has none of them, and a transp
 
 ## Signing lifetime
 
-| Signer | Possible FORS positions | Required lifetime | Modeled signatures at the 160-bit crossing |
-| --- | ---: | ---: | ---: |
-| Regular, 7, 1 and 1 bits pruned | 2^23 | 2^21 | 2^21.48 |
-| Custody, all layers unpruned | 2^32 | 2^28 | 2^28.78 |
+| Pruning size | Bits pruned (top, middle, bottom) | Possible FORS positions | Required lifetime | Modeled signatures at the 160-bit crossing |
+| --- | --- | ---: | ---: | ---: |
+| 9 (regular) | 7, 1, 1 | 2^23 | 2^21 | 2^21.48 |
+| 10 | 6, 1, 1 | 2^24 | 2^22 | 2^22.31 |
+| 11 | 5, 1, 1 | 2^25 | 2^23 | 2^23.14 |
+| 12 | 4, 1, 1 | 2^26 | 2^23 | 2^23.96 |
+| 13 | 3, 1, 1 | 2^27 | 2^24 | 2^24.77 |
+| 14 | 2, 1, 1 | 2^28 | 2^25 | 2^25.59 |
+| 15 | 1, 1, 1 | 2^29 | 2^26 | 2^26.39 |
+| 16 (high-volume) | none | 2^32 | 2^28 | 2^28.78 |
 
-Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for regular keys. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. The specification makes them a requirement on signers ([section 5](spec.md#5-signing)), and the table below shows how quickly security falls past them. [Parameter study](https://bonsai.valargroup.dev/)
+Signing exposes one of 1,024 secrets in each of eighteen FORS trees at a selected position. Reusing a position increases coverage of each tree. The Bonsai estimate averages over signing randomness, with its pruning model for keys that prune. These crossings concern an attacker seeking a fresh digest covered by previously exposed secrets. They are expected-model figures. Individual signing histories vary. The signer is stateless and does not count or enforce these budgets. The specification makes them a requirement on signers ([section 5](spec.md#5-signing)), and the table below shows how quickly security falls past them. [Parameter study](https://bonsai.valargroup.dev/)
 
 ### Average and unlucky keys
 
 The crossings are averages over keys. Each key's signing history differs: some positions are used more often than others, and those positions dominate a forger's chance. The table gives a forger's chance per guess, in bits, for the average over keys, the median key and the weakest 1% and 0.1% of keys. Running `python3 fors_keys.py` in [`host/`](../host/fors_keys.py) prints it from 100,000 simulated keys per row with a fixed seed. Its model is the one above: signatures pick live positions uniformly, a guess picks any of the 2^32 positions and eighteen leaves, and a position used r times counts with its expected coverage. It leaves out the spread between positions used equally often, and it treats the number of signatures as Poisson-distributed.
 
-| Signer | Signatures | Average over keys | Median key | Weakest 1% | Weakest 0.1% |
+| Pruning size | Signatures | Average over keys | Median key | Weakest 1% | Weakest 0.1% |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Regular | 2^21 | 162.8 | 163.2 | 161.0 | 158.0 |
-| Regular | 2^21.48 | 160.0 | 160.3 | 157.8 | 155.0 |
-| Regular | 2^22 | 156.8 | 157.1 | 154.7 | 152.3 |
-| Regular | 2^24 | 141.6 | 141.7 | 140.7 | 139.7 |
-| Regular | 2^26 | 121.0 | 121.1 | 120.9 | 120.6 |
-| Regular | 2^28 | 94.3 | 94.3 | 94.2 | 94.2 |
-| Custody | 2^28 | 163.5 | 163.6 | 162.9 | 161.2 |
-| Custody | 2^28.78 | 160.0 | 160.1 | 159.4 | 157.8 |
-| Custody | 2^30 | 153.8 | 153.8 | 153.2 | 152.9 |
-| Custody | 2^32 | 140.8 | 140.8 | 140.6 | 140.3 |
+| 9 | 2^21 | 162.8 | 163.2 | 161.0 | 158.0 |
+| 9 | 2^21.48 | 160.0 | 160.3 | 157.8 | 155.0 |
+| 9 | 2^22 | 156.8 | 157.1 | 154.7 | 152.3 |
+| 9 | 2^24 | 141.6 | 141.7 | 140.7 | 139.7 |
+| 9 | 2^26 | 121.0 | 121.1 | 120.9 | 120.6 |
+| 9 | 2^28 | 94.3 | 94.3 | 94.2 | 94.2 |
+| 12 | 2^23 | 165.0 | 165.4 | 163.8 | 161.4 |
+| 12 | 2^23.96 | 160.0 | 160.2 | 157.8 | 157.6 |
+| 12 | 2^24 | 159.8 | 160.0 | 157.7 | 157.5 |
+| 12 | 2^26 | 146.8 | 146.9 | 146.0 | 145.0 |
+| 16 | 2^28 | 163.5 | 163.6 | 162.9 | 161.2 |
+| 16 | 2^28.78 | 160.0 | 160.1 | 159.5 | 157.8 |
+| 16 | 2^30 | 153.8 | 153.8 | 153.2 | 151.9 |
+| 16 | 2^32 | 140.8 | 140.8 | 140.6 | 140.2 |
 
-At the 160-bit crossings, one key in a thousand is about 5 bits weaker than the average for regular keys and about 2 bits for custody. Past the crossings the average falls quickly and the keys converge on it.
+At the 160-bit crossings, one key in a thousand is about 5 bits weaker than the average for regular keys (pruning size 9) and about 2 bits for high-volume keys (16). Past the crossings the average falls quickly and the keys converge on it.
 
 ## Key separation and message hashing
 
@@ -50,11 +60,11 @@ The earlier draft used HMAC. Its block padding gives the same effective key for 
 
 The five scheme labels remain at v1. The parameter block now includes the name of the binary parent hash. Reusing earlier one-time secrets to sign the revised roots could expose two digit sets for one key. The revised derivation produces different signing seeds even for the same 40-byte secret K. Both revisions use the public seed S directly. Reusing that seed across revisions gives an attacker targets from both keys for the same chain and FORS leaf hash at each shared address.
 
-For each new key, choose a fresh random public seed or use a [derivation path unique to the key, mode and revision](spec.md#4-key-generation). Restore an existing key with its original inputs and implementation. The wire format carries no revision.
+For each new key, choose a fresh random public seed or use a [derivation path unique to the key, pruning size and revision](spec.md#4-key-generation). Restore an existing key with its original inputs and implementation. The wire format carries no revision.
 
 The authenticated host cache checks roots before reuse. It does not establish protection against fault injection or implement the full subtree root children caching countermeasure. WOTS+CS would change verification and is outside this profile.
 
-The full 40-byte secret keys the BLAKE2b derivation of each secret seed, and mode and role enter its message, so restoring the same inputs in different modes yields distinct one-time secrets. The two keys still share the public seed, and with it their hash functions ([specification, section 4](spec.md#4-key-generation)). The derivation also hashes a block holding every parameter and label that decides what a one-time key signs ([specification, section 4](spec.md#4-key-generation)). Some of these, such as the digit sum and the live heights, change no signature byte. Without the block, a retuned parameter set of the same size and label would make the same one-time keys sign different digit sets or different tree roots. With it, any such change gives unrelated secrets. The earlier SHA-2 and BLAKE2b-parent constructions have different parameter commitments. Equal wire lengths do not identify a scheme. Callers must select the scheme before verification and must not retry the old verifier on failure. Regular setup commits to seven derived right siblings in the top tree. Each lower tree uses one derived right sibling. Their keyed inputs include the layer, tree number, node height and index. The device checks the complete path against its own root before it releases any signature bytes. The pruning model motivates the size of the live subtree. A security reduction for these particular derived siblings remains open.
+The full 40-byte secret keys the BLAKE2b derivation of each secret seed, and the pruning size and role enter its message, so restoring the same inputs with different pruning sizes yields distinct one-time secrets. The two keys still share the public seed, and with it their hash functions ([specification, section 4](spec.md#4-key-generation)). The derivation also hashes a block holding every parameter and label that decides what a one-time key signs ([specification, section 4](spec.md#4-key-generation)). Some of these, such as the digit sum and the live heights, change no signature byte. Without the block, a retuned parameter set of the same size and label would make the same one-time keys sign different digit sets or different tree roots. With it, any such change gives unrelated secrets. The earlier SHA-2 and BLAKE2b-parent constructions have different parameter commitments. Equal wire lengths do not identify a scheme. Callers must select the scheme before verification and must not retry the old verifier on failure. Setup of a key with pruning size $b < 16$ commits to $16 - b$ derived right siblings in the top tree, seven for a regular key. Each lower tree then uses one derived right sibling. Their keyed inputs include the layer, tree number, node height and index. The device checks the complete path against its own root before it releases any signature bytes. The pruning model motivates the size of the live subtree. A security reduction for these particular derived siblings remains open.
 
 The message enters the signature only through the randomizer and the two-stage digest, which both take the exact message bytes. The randomizer is keyed by SK.prf and comes before the message in the digest, so an attacker who chooses messages cannot predict which FORS secrets a signature will reveal, and cannot prepare two messages in advance that share a digest. A forger therefore needs a fresh digest covered by revealed secrets, which is the FORS signing budget above, not a hash collision. This is the layout of FIPS 205's pure SLH-DSA. It is an argument, not a proof. The specification lists the hash inputs and the condition for overlap between the first digest stage and a tree hash ([section 3](spec.md#3-hashes-and-addresses)).
 
@@ -75,13 +85,13 @@ No proof covers the whole scheme. The table lists each component, what it needs 
 | FORS, 18 trees of height 10 | Secrets from F are pseudorandom. F, H and T resist second preimages at addressed targets. A fresh digest is unlikely to land on revealed secrets (the signing lifetime above). | SPHINCS+ ([ePrint 2019/1086](https://eprint.iacr.org/2019/1086)) and its tight proof by Hülsing and Kudinov ([ePrint 2022/346](https://eprint.iacr.org/2022/346)), for FORS with tweakable hashes | No bound is computed for these parameters, 20-byte nodes or this BLAKE2 instantiation. The open Lean work ([pull request 5](https://github.com/valargroup/bonsai/pull/5), [pull request 7](https://github.com/valargroup/bonsai/pull/7)) bounds FORS coverage in a model where signing views are independent, and the chance that a fresh hash reply matches a recorded one-time encoding. It does not prove unforgeability, and it models the earlier 7,860-byte construction. |
 | Fixed-sum one-time signatures with a zero leading bit | Chains resist preimages. The digit hash resists a targeted match on all 160 bits. Every signer uses the smallest counter. | SPHINCS+C ([paper](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf), Theorem 5.2 and appendix B) | SPHINCS+C hashes the signed node and counter under a tweak of its own. Here the digit hash shares address type 0 and its words with the first step of chain 0, and only its label and input length set it apart. The leading-bit rule and these parameters have no computed bound. No verifier can check the smallest-counter rule. |
 | Hypertree of heights 16, 8 and 8 | H resists second preimages at addressed targets. | The same SPHINCS+ proofs, for hypertrees of tweakable hashes | As for FORS: no bound for this instantiation and these heights. |
-| Regular-mode derived siblings | keyed BLAKE2b-512 under SK.prf is a pseudorandom function. | None | Open. One-time keys of the upper layers sign roots that include these nodes. |
-| Message hash, randomizer and digest | keyed BLAKE2b-512 under SK.prf is a pseudorandom function. The digest behaves like a random function of its input. | The SPHINCS+ proofs, which assume a pseudorandom randomizer and interleaved target subset resilience of their own message hash | The layout differs, with two stages. A regular signer keeps the first of about 512 candidates whose position is live, so the randomizer it publishes is not a plain pseudorandom output. Whether the SPHINCS+ argument carries over is not shown. |
+| Derived siblings of pruned keys | keyed BLAKE2b-512 under SK.prf is a pseudorandom function. | None | Open. One-time keys of the upper layers sign roots that include these nodes. |
+| Message hash, randomizer and digest | keyed BLAKE2b-512 under SK.prf is a pseudorandom function. The digest behaves like a random function of its input. | The SPHINCS+ proofs, which assume a pseudorandom randomizer and interleaved target subset resilience of their own message hash | The layout differs, with two stages. A regular signer keeps the first of about 512 candidates whose position is live (fewer for larger pruning sizes), so the randomizer it publishes is not a plain pseudorandom output. Whether the SPHINCS+ argument carries over is not shown. |
 
 ## Assumptions and limits
 
 - The tree hashes require pseudorandom secret derivation and second-preimage resistance across addressed targets. The raw 160-bit preimage exponent alone does not bound the complete construction.
-- The keyed BLAKE2b randomizer is assumed unpredictable to a chosen-message adversary. Regular signing accepts one in 512 positions on average. Custody accepts its first position. Ordinary FORS grinding is zero in both modes.
+- The keyed BLAKE2b randomizer is assumed unpredictable to a chosen-message adversary. A regular key accepts one in 512 positions on average, a key of pruning size $b < 16$ one in $2^{18-b}$, and a high-volume key its first position. Ordinary FORS grinding is zero at every pruning size.
 - Every valid one-time signature requires a zero leading digit-hash bit and digit sum 232 across the remaining 53 digits. Raising one digit requires lowering another, which requires a chain preimage. The digit hash shares an address type with a chain step, with distinct input lengths and prefixes. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
 - The fixed-sum argument needs the digit hash to resist a targeted match on all 160 bits, the leading bit included. Given one revealed digit set, a forger who finds another node and counter whose digit hash has a zero leading bit and exactly those digits needs no chain preimage.
 - Each one-time key releases exactly one digit set. Every one-time key always signs the same node, so this holds while every signer uses the smallest qualifying counter and computes that node correctly ([specification, section 5](spec.md#5-signing)). A signer that searches counters in another order or skips a counter breaks it, and every signature it produces still verifies. Both derived seeds depend on the entire secret, so changing either half changes the one-time keys too. With two digit sets an attacker knows each chain at the lower digit and forges a one-time signature for that key in about 2^62 hash trials (median). With three, about 2^41. Verifiers do not check counter minimality.

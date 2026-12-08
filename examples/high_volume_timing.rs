@@ -1,6 +1,6 @@
-//! Time custody setup and signing. Run the release build on four available x86-64 vCPUs.
+//! Time high-volume setup and signing. Run the release build on four available x86-64 vCPUs.
 use std::time::Instant;
-use zpq_blake2_160::{verify, KeyMode, SigningKey};
+use zpq_blake2_160::{verify, PruningSize, SigningKey};
 
 fn main() {
     let workers = std::thread::available_parallelism().unwrap().get();
@@ -13,7 +13,7 @@ fn main() {
     let mut secret = [1; 40];
     secret[20..].fill(2);
     let start = Instant::now();
-    let key = SigningKey::from_seed(KeyMode::Custody, secret, [3; 20]);
+    let key = SigningKey::from_seed(PruningSize::HIGH_VOLUME, secret, [3; 20]);
     let setup = start.elapsed().as_secs_f64();
     println!("message,setup_s,sign_s,signature_bytes");
     for number in 130u32..160 {

@@ -27,7 +27,7 @@ mod trace;
 mod verify;
 mod wots;
 
-pub use params::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+pub use params::{PruningSize, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 #[cfg(feature = "sign")]
-pub use sign::{KeyMode, SigningKey};
+pub use sign::SigningKey;
 pub use verify::verify;

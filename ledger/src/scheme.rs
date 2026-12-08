@@ -16,8 +16,11 @@ mod lower_cache;
 pub const N: usize = 20;
 type Node = Array<u8, U20>;
 const HEIGHTS: [u8; 3] = [8, 8, 16];
-/// Height of each layer's live subtree, bottom layer first.
+/// Height of each layer's live subtree, bottom layer first, for the one pruning size the device
+/// supports: 9, the regular key.
 const LIVE_HEIGHTS: [u8; 3] = [7, 7, 9];
+/// The pruning size key derivation hashes: the top live height.
+const PRUNING_SIZE: u8 = LIVE_HEIGHTS[HEIGHTS.len() - 1];
 const TOTAL_HEIGHT: u32 = 32;
 const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1] as usize;
 /// Live height of both lower trees. Each has one derived right sibling, at this height.
@@ -339,14 +342,14 @@ pub struct KeySetup {
     next_leaf: u32,
 }
 
-/// Both regular-mode seeds use the full 40-byte secret. The role byte separates
-/// tree secrets from randomizers and pruned siblings.
+/// Both seeds of a regular key (pruning size 9) use the full 40-byte secret. The role byte
+/// separates tree secrets from randomizers and pruned siblings.
 fn regular_seeds(mut key: [u8; 2 * N]) -> (Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
         h.update(KEY_LABEL);
-        h.update(&[0, role]);
+        h.update(&[PRUNING_SIZE, role]);
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())
     };
