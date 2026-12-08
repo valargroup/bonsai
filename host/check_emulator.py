@@ -30,6 +30,18 @@ class CacheCommands(App):
         return response
 
 
+def sign_uncached(app, top, number):
+    """Sign without cache commands, so the device builds each lower path and its derived siblings."""
+    selected = int.from_bytes(app.send(0x25, data=number.to_bytes(4, "big")), "big")
+    path = path_for(top, selected)
+    for offset in range(0, len(path), 240):
+        app.send(0x26, p1=int(offset + 240 < len(path)), data=path[offset:offset + 240])
+    signature = bytearray()
+    while piece := app.send(0x21):
+        signature.extend(piece)
+    return bytes(signature)
+
+
 def check(port):
     vectors = Path(__file__).resolve().parents[1] / "vectors"
     app = CacheCommands(SpeculosTransport("127.0.0.1", port, 240))
@@ -64,6 +76,9 @@ def check(port):
     expect_status(lambda: app.send(0x21), 0x6985)
 
     expected = (vectors / "130.sig").read_bytes()
+    app.accepted.clear()
+    if sign_uncached(app, top, number) != expected or app.accepted:
+        raise ValueError("uncached signature differs from the reference vector")
     cache = {}
     for instruction in (0x29, 0x2a):
         app.accepted.clear()
@@ -72,7 +87,7 @@ def check(port):
         if app.accepted != [(instruction, 0), (instruction, 1)]:
             raise ValueError(f"unexpected cache commands: {app.accepted}")
     if len(cache) != 2:
-        raise ValueError("expected both bottom trees in the cache")
+        raise ValueError("expected the bottom and middle trees in the cache")
     # Corrupt just one certificate. Only its layer should need a refill.
     key = next(key for key in cache if key[1] == 0)
     levels, tag = cache[key]
@@ -125,7 +140,7 @@ def check(port):
         signature = sign(app, pk, top, cache, number)
         if signature != (vectors / f"{number}.sig").read_bytes():
             raise ValueError(f"signature {number} differs from the reference vector")
-    print("All ten fixture signatures reproduced. Vector 130 reproduced with empty and populated caches. Stale certificates rejected.")
+    print("All ten fixture signatures reproduced. Vector 130 reproduced without a cache and with empty and populated caches. Stale certificates rejected.")
 
 
 if __name__ == "__main__":

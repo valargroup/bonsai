@@ -201,7 +201,7 @@ A key with $b = 16$ builds every tree in full.
 
 $$\mathrm{mask}(b) = \big((2^{16-b} - 1) \ll (18 + b)\big) \mid \begin{cases} \texttt{0x000020180} & b < 16 \\ 0 & b = 16 \end{cases}$$
 
-so $\mathrm{mask}(9) = \texttt{0x3F8020180}$ and $\mathrm{mask}(16) = 0$. A signer increments the randomizer counter `c` ([section 1.1](#11-keys-randomizer-and-digest)) until `J & mask(b) == 0`. The expected number of tries is $2^{16-b} \cdot 2 \cdot 4$ for $b < 16$, which is 1,024 at $b = 9$, and 1 at $b = 16$.
+so $\mathrm{mask}(9) = \texttt{0x3F8020180}$ and $\mathrm{mask}(16) = 0$. A signer increments the randomizer counter `c` ([section 1.1](#11-keys-randomizer-and-digest)) until `J & mask(b) == 0`. The expected number of tries is $2^{19-b}$ for $b < 16$ (one masked bit in the middle tree, two in the bottom tree and $16 - b$ in the top tree), which is 1,024 at $b = 9$, and 1 at $b = 16$.
 
 In exchange, key generation builds $2^{16-b}$ times fewer top keys. A regular key takes about 9.6 s on a Nano S Plus ([measurements](measurements.md#blake2s-parents-in-fors-and-xmss)), and its top leaves use 10 KB. Each step up in $b$ doubles both. Derived siblings look like all other path nodes, so pruning does not change the verifier.
 

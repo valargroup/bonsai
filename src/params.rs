@@ -31,8 +31,8 @@ const TOP: usize = HEIGHTS.len() - 1;
 /// leftmost `2^7` leaves of each bottom tree and `2^8` of each middle tree it signs through
 /// ([`PRUNED_LIVE_HEIGHTS`]), and searches randomizers until the signed position falls inside the
 /// built parts. Whether the lower layers prune depends only on `b`, and key derivation hashes both
-/// `b` and the parameter block, so one top key never signs lower roots pruned two ways. Key derivation hashes `b`, so each value gives an
-/// unrelated key. Verification does not depend on it.
+/// `b` and the parameter block, so one top key never signs lower roots pruned two ways, and each
+/// value of `b` gives an unrelated key. Verification does not depend on it.
 ///
 /// Valid values are 9 to 16. [`Self::REGULAR`] (9) suits hardware wallets and phones;
 /// [`Self::HIGH_VOLUME`] (16) builds every tree in full. Values between them trade setup time
