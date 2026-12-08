@@ -3,6 +3,7 @@
   "focused": [
     {"name": "reference-vectors", "paths": ["src/**", "vectors/**"], "argv": ["cargo", "test", "--locked"]},
     {"name": "independent-verifier", "paths": ["host/verify.py", "host/test_*.py"], "argv": ["python3", "-m", "unittest", "discover", "-s", "host"]},
-    {"name": "ledger-cache-signatures", "paths": ["ledger/src/**", "host/sign_fixture.py"], "argv": ["bash", "ledger/check-fixture.sh"]}
+    {"name": "ledger-cache-signatures", "paths": ["ledger/src/**", "host/sign_fixture.py"], "argv": ["bash", "ledger/check-fixture.sh"]},
+    {"name": "ledger-bench-hashes", "paths": ["host/bench_ledger.py", "host/check_compression.py", "host/check_benchmark.py", "ledger/src/scheme/bench.rs", "ledger/src/scheme/wide.rs", "ledger/src/scheme/rounds_b.S"], "argv": ["bash", "ledger/check-bench.sh"]}
   ]
 }
