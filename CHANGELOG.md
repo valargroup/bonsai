@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Remove the Rust constant `params::GRIND_BITS`. Callers that encode the key
+  derivation parameters must write zero in the reserved fourth word. Existing
+  keys and signatures remain compatible.
+
 ## 0.4.0-rc.1 (2026-12-07)
 
 The BLAKE2s parent hash and revised parameter block still require security review.

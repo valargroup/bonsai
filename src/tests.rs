@@ -82,7 +82,7 @@ struct Case {
 }
 
 /// The values a verifier computes on the way to the root, for debugging an implementation.
-/// Computing them enforces neither the grinding rule nor the digit sum.
+/// Computing them skips the digit sum check.
 struct Trace {
     fors_leaves: [u32; FORS_TREES],
     hypertree_index: u32,

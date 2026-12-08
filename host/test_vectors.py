@@ -11,7 +11,6 @@ from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABE
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
 # Signer parameters that a verifier does not need, written out again from the specification.
-GRIND_BITS = 0
 LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
@@ -27,7 +26,8 @@ def parameter_block():
 
     layers = b"".join(integer(full) + integer(live)
                       for full, live in zip(reversed(HEIGHTS), reversed(LIVE_HEIGHTS)))
-    return (b"".join(map(integer, (NODE_BYTES, FORS_TREES, FORS_HEIGHT, GRIND_BITS, len(HEIGHTS))))
+    # The fourth word is reserved and must be zero.
+    return (b"".join(map(integer, (NODE_BYTES, FORS_TREES, FORS_HEIGHT, 0, len(HEIGHTS))))
             + layers
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
                                      WOTS_COUNTER_BYTES)))

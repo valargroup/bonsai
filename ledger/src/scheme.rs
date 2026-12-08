@@ -24,8 +24,6 @@ const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1] as usize;
 const LOWER_LIVE_HEIGHT: u32 = LIVE_HEIGHTS[0] as u32;
 const FORS_TREES: usize = 18;
 const FORS_HEIGHT: u32 = 10;
-/// The device does not grind: every randomizer it accepts needs no zero digest bits.
-const GRIND_BITS: u32 = 0;
 const TOP_HEIGHT: usize = HEIGHTS[HEIGHTS.len() - 1] as usize;
 const TOP_LEAVES: u32 = 1 << LIVE_HEIGHT;
 const TOP_PATH_BYTES: usize = TOP_HEIGHT * N;
@@ -67,8 +65,7 @@ const PRUNED_POSITION_BITS: u32 = {
 };
 
 const _: () = {
-    // The digit reader, the randomizer search and the lower-tree code are written for these.
-    assert!(GRIND_BITS == 0);
+    // The digit reader and the lower-tree code are written for these.
     assert!(WOTS_LEADING_ZERO_BITS == 1 && WOTS_DIGIT_BITS == 3);
     assert!(WOTS_STEPS == (1 << WOTS_DIGIT_BITS) - 1);
     assert!(WOTS_CHAINS as u32 == (8 * N as u32 - WOTS_LEADING_ZERO_BITS) / WOTS_DIGIT_BITS);
@@ -106,7 +103,7 @@ const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(N as u32);
     block.integer(FORS_TREES as u32);
     block.integer(FORS_HEIGHT);
-    block.integer(GRIND_BITS);
+    block.integer(0); // Reserved word in the v1 key derivation parameter block.
     block.integer(HEIGHTS.len() as u32);
     let mut layer = 0;
     while layer < HEIGHTS.len() {

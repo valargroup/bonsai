@@ -7,7 +7,7 @@ Bonsai keeps the basic SPHINCS architecture (FORS + XMSS hypertree), but makes t
 
 - **WOTS+C**: replaces WOTS+ checksum chains with fixed-sum digit constraint, enforced through counter grinding.
 - **Blockchain-aware parameter and hash function choices**: retunes the security parameters, including the FORS configuration and signing budget, to target a shorter key lifetime, smaller signature, and cheaper verification.
-- **Hypertree pruning**: (optionally) allows regular wallets to store only a fraction of the one-time keys, reducing key-generation time and storage requirements at the cost of additional signing-time randomizer grinding.
+- **Hypertree pruning**: (optionally) allows regular wallets to store only a fraction of the one-time keys, reducing key-generation time and storage requirements at the cost of a search for a live position during signing.
 
 The [parameter study](https://bonsai.zakura.com/#why) gives the reasoning and data behind each change, and [section 8](#8-relationship-to-fips-205) summarizes the differences from FIPS 205. The [security notes](security.md) describe the assumptions and modeled signing budgets.
 
@@ -208,7 +208,6 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | FORS | 18 trees of height 10 |
 | XMSS heights | 16, 8, 8 from the top, 32 levels in all |
 | Regular live heights | 9, 7, 7 from the top (512, 128, 128 leaves per tree) |
-| Grinding bits | 0 |
 | One-time signature | 53 base-8 digits, seven steps per chain, leading digest bit zero and digit sum 232 |
 | Counter per layer | 4 bytes, big-endian |
 | Message label | ASCII `ZPQ-B2SB-160/FORS/v1` |
@@ -246,7 +245,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **F**(A, X) = first20(BLAKE2s-256(S || 44 zero bytes || A || X)), for a 20-byte X.
 - **H**(A, L, R) = first20(BLAKE2s-256(S || 44 zero bytes || A || L || R)). Each FORS or XMSS parent takes its 20-byte left child first, then its 20-byte right child. A node with an even index is a left child.
 - **T**(A, X) = first20(BLAKE2b-512(S || 108 zero bytes || A || X)), for X of 18 FORS roots or 53 chain ends.
-- **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
+- **Message digest.** For caller-supplied message bytes M, I = BLAKE2b-512(message label || R || public key || M), then D = BLAKE2b-512(digest label || R || S || I || four zero bytes). The input of I is 80 bytes plus the message, and the input of D is exactly 128 bytes. The two labels differ, so the stages never share an input, whatever the length of M. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The remaining bits are unused.
 - **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
@@ -297,7 +296,7 @@ P is 182 bytes. Encode each integer as be32 and each label and the parent hash n
 | 0 | 4 | Node size in bytes | 20 |
 | 4 | 4 | FORS trees | 18 |
 | 8 | 4 | FORS tree height | 10 |
-| 12 | 4 | Grinding bits | 0 |
+| 12 | 4 | Reserved (must be zero) | 0 |
 | 16 | 4 | Hypertree layers | 3 |
 | 20 | 4 | Layer 0 full height | 8 |
 | 24 | 4 | Layer 0 regular live height | 7 |
@@ -392,7 +391,7 @@ Offsets are zero-based and end-exclusive. There are no headers, length prefixes,
 
 ## 8. Relationship to FIPS 205
 
-The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree and requires zero ordinary grinding bits. Regular-key pruning, mode-separated seeds and deterministic randomizer search are specified above. Like FIPS 205's pure SLH-DSA, the message hash takes the message itself after a randomizer and the public key; there is no pre-hash and no separate key and message binding. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
+The construction retains address-separated tree hashing, chain steps and FORS proofs. Its 20-byte nodes, uneven heights, base-8 chains and bit-packed digest are specific to this profile. WOTS+C replaces checksum chains with a counter and a fixed digit sum. The selected layout opens every FORS tree. Regular-key pruning, mode-separated seeds and deterministic randomizer search are specified above. Like FIPS 205's pure SLH-DSA, the message hash takes the message itself after a randomizer and the public key; there is no pre-hash and no separate key and message binding. [SPHINCS+C](https://csrc.nist.gov/csrc/media/Events/2022/fourth-pqc-standardization-conference/documents/papers/sphincs-plus-c-pqc2022.pdf)
 
 ## 9. Test vectors
 

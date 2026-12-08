@@ -7,8 +7,6 @@ pub const N: usize = 20;
 pub const FORS_TREES: usize = 18;
 /// Height of each FORS tree.
 pub const FORS_HEIGHT: usize = 10;
-/// Message-digest bits that must be zero. The signer searches for a randomizer that meets this.
-pub const GRIND_BITS: usize = 0;
 
 /// Height of each hypertree layer, bottom layer first.
 pub const HEIGHTS: [usize; 3] = [8, 8, 16];
@@ -113,7 +111,7 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(N);
     block.integer(FORS_TREES);
     block.integer(FORS_HEIGHT);
-    block.integer(GRIND_BITS);
+    block.integer(0); // Reserved word in the v1 key derivation parameter block.
     block.integer(HEIGHTS.len());
     let mut layer = 0;
     while layer < HEIGHTS.len() {
@@ -210,5 +208,5 @@ const _: () = {
     assert!(WOTS_DIGIT_SUM <= WOTS_CHAINS as u32 * WOTS_MAX_DIGIT);
     assert!(SIGNATURE_BYTES == 7812);
     // The message digest is one BLAKE2b-512 output.
-    assert!(FORS_TREES * FORS_HEIGHT + GRIND_BITS + TOTAL_HEIGHT <= 512);
+    assert!(FORS_TREES * FORS_HEIGHT + TOTAL_HEIGHT <= 512);
 };
