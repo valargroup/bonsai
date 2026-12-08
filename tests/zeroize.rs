@@ -115,14 +115,15 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
     );
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
-        black_box(key.sign(b"use the key once"));
+        let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap();
+        black_box(key.sign(b"use the key once").unwrap());
         drop(key);
     });
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
     // Without these counts the test could pass without ever observing the buffers.
-    assert_eq!(wiped_seed_boxes, 2, "both seed boxes must be wiped");
-    assert_eq!(signature_buffers, 1);
+    // Key generation builds the key twice, and signing computes the signature twice.
+    assert_eq!(wiped_seed_boxes, 4, "all four seed boxes must be wiped");
+    assert_eq!(signature_buffers, 2);
     assert_eq!(
         with_signature, 0,
         "a freed signature buffer held signature bytes"
@@ -132,7 +133,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 #[cfg(feature = "trace")]
 #[test]
 fn unwinding_wipes_partial_and_completed_signatures() {
-    let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
+    let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED).unwrap();
     let message = b"interrupt signing";
     let mut reads = 0;
     let _ = key.sign_traced(message, &mut || {
@@ -140,9 +141,10 @@ fn unwinding_wipes_partial_and_completed_signatures() {
         reads
     });
 
-    // The third read follows the FORS proof. The final read follows the last
-    // authentication path, before the completed signature leaves the buffer.
-    for stop in [3, reads] {
+    // The fourth read follows the FORS proof. The second to last read follows the last
+    // authentication path of the first computation, before its completed signature leaves the
+    // buffer. Both computations have finished before the last read, which follows the checks.
+    for (stop, buffers) in [(4, 1), (reads - 1, 1), (reads, 2)] {
         let counts = watch(|| {
             let mut current = 0;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -156,6 +158,6 @@ fn unwinding_wipes_partial_and_completed_signatures() {
             }));
             assert!(result.is_err());
         });
-        assert_eq!(counts, [0, 0, 1, 0]);
+        assert_eq!(counts, [0, 0, buffers, 0], "stop {stop} of {reads}");
     }
 }

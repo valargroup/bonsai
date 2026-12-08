@@ -100,24 +100,43 @@ impl Hashes {
     pub(crate) fn f(&self, address: Address, value: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_f();
-        truncate(
-            &Blake2s256::from_core(self.short.clone())
-                .chain_update(address)
-                .chain_update(value)
-                .finalize(),
+        tap!(
+            F(address[0], address[9]),
+            truncate(
+                &Blake2s256::from_core(self.short.clone())
+                    .chain_update(address)
+                    .chain_update(value)
+                    .finalize(),
+            )
         )
+    }
+
+    /// Takes the prepared state of F and H (`short`), of T (`long`) or both from `other` and
+    /// keeps this instance's public seed. Tests of the checked signer use it to change a prepared
+    /// state.
+    #[cfg(all(test, feature = "sign"))]
+    pub(crate) fn take_states(&mut self, other: &Self, short: bool, long: bool) {
+        if short {
+            self.short = other.short.clone();
+        }
+        if long {
+            self.long = other.long.clone();
+        }
     }
 
     /// H hashes the address and both children in one final BLAKE2s block.
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_h();
-        truncate(
-            &Blake2s256::from_core(self.short.clone())
-                .chain_update(address)
-                .chain_update(left)
-                .chain_update(right)
-                .finalize(),
+        tap!(
+            H(address[0], address[9]),
+            truncate(
+                &Blake2s256::from_core(self.short.clone())
+                    .chain_update(address)
+                    .chain_update(left)
+                    .chain_update(right)
+                    .finalize(),
+            )
         )
     }
 
@@ -125,11 +144,14 @@ impl Hashes {
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
-        truncate(
-            &Blake2b512::from_core(self.long.clone())
-                .chain_update(address)
-                .chain_update(nodes.as_flattened())
-                .finalize(),
+        tap!(
+            T(address[0], address[9]),
+            truncate(
+                &Blake2b512::from_core(self.long.clone())
+                    .chain_update(address)
+                    .chain_update(nodes.as_flattened())
+                    .finalize(),
+            )
         )
     }
 }

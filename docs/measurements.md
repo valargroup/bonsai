@@ -37,7 +37,7 @@ cargo build --release --locked --example custody_timing
 taskset -c 0-3 target/release/examples/custody_timing
 ```
 
-The example times fresh key setup and 30 signatures with the prepared tree in memory. Verification runs outside the timer. Record the source commit, CPU model, and SHA instruction availability. The nearest-rank p90 is the 27th smallest of the 30 signing times.
+The example times fresh key setup and 30 signatures with the prepared tree in memory. The timed calls run the reference signer's checks: `from_seed` builds the key twice, and `sign` computes each signature twice and verifies it. Verification runs outside the timer. Record the source commit, CPU model, and SHA instruction availability. The nearest-rank p90 is the 27th smallest of the 30 signing times.
 
 ## Historical measurements
 

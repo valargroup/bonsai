@@ -17,13 +17,18 @@ cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vector
 The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. The following example signs with a public test key:
 
 ```rust
-use zpq_blake2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{KeyMode, SignError, SigningKey};
 
-let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
-let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
-let signature = key.sign(b"message");
-assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
+fn main() -> Result<(), SignError> {
+    let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
+    let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed)?;
+    let signature = key.sign(b"message")?;
+    assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
+    Ok(())
+}
 ```
+
+`SigningKey::from_seed` builds the key twice and returns it only if both builds agree. `SigningKey::sign` computes a signature twice and returns it only after the two computations agree, the signature verifies, every one-time signature uses the smallest qualifying counter, and the key material matches its digest from key generation. On any failed check, either returns a `SignError` and no key or signature byte. The crate has no public call that skips these checks. `zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
 
 ## Compatibility
 

@@ -11,8 +11,43 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+/// Passes `$value` through the fault hook of `fault.rs` at the site that the variant of
+/// `fault::Site` names. Only test builds of the signer have the hook. Every other build uses
+/// `$value` unchanged and never evaluates the site.
+#[cfg(all(test, feature = "sign"))]
+macro_rules! tap {
+    ($site:ident $(($($field:expr),*))?, $value:expr) => {
+        crate::fault::tap(crate::fault::Site::$site $(($($field),*))?, $value)
+    };
+}
+#[cfg(not(all(test, feature = "sign")))]
+macro_rules! tap {
+    ($site:ident $(($($field:expr),*))?, $value:expr) => {
+        $value
+    };
+}
+
+/// [`tap!`] for a secret: the hook corrupts the place in place, so no unwiped copy of the secret
+/// exists outside test builds or inside them.
+#[cfg(all(test, feature = "sign"))]
+macro_rules! tap_mut {
+    ($site:ident $(($($field:expr),*))?, $place:expr) => {
+        crate::fault::tap_in_place(crate::fault::Site::$site $(($($field),*))?, &mut $place)
+    };
+}
+#[cfg(not(all(test, feature = "sign")))]
+#[allow(unused_macros)]
+macro_rules! tap_mut {
+    ($site:ident $(($($field:expr),*))?, $place:expr) => {
+        let _ = &mut $place;
+    };
+}
+
 #[cfg(feature = "sign")]
 mod backend;
+mod canonical;
+#[cfg(all(test, feature = "sign"))]
+mod fault;
 mod fors;
 mod hash;
 pub mod params;
@@ -27,7 +62,8 @@ mod trace;
 mod verify;
 mod wots;
 
+pub use canonical::is_canonical;
 pub use params::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 #[cfg(feature = "sign")]
-pub use sign::{KeyMode, SigningKey};
+pub use sign::{KeyMode, SignError, SigningKey};
 pub use verify::verify;
