@@ -1,6 +1,6 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use crate::params::{
-    DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
+    DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
     TOTAL_HEIGHT,
 };
 use blake2::{
@@ -150,8 +150,6 @@ pub(crate) fn bits(data: &[u8], start: usize, count: usize) -> u32 {
 /// What the message hash selects: a leaf in each FORS tree and a FORS key in the hypertree.
 pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
-    /// A signature is valid only if these bits are zero.
-    pub grind: u32,
     /// Index of the FORS key among the `2^32` bottom leaves.
     pub index: u32,
 }
@@ -202,7 +200,6 @@ pub(crate) fn message_digest(
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
         fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),
-        grind: bits(&digest, fors_bits + TOTAL_HEIGHT, GRIND_BITS),
         index: bits(&digest, fors_bits, TOTAL_HEIGHT),
     }
 }

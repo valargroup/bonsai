@@ -27,9 +27,6 @@ fn verify_sized(
     let mut signature = Reader(signature);
 
     let digest = message_digest(&signature.node(), public_key, message);
-    if digest.grind != 0 {
-        return false;
-    }
 
     // The FORS public key is signed by the bottom layer. Each layer's root is signed by the
     // layer above, and the top root is the public key.

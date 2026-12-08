@@ -235,7 +235,7 @@ impl SigningKey {
         out.try_into().expect("the fields add up to a signature")
     }
 
-    /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
+    /// Tries counters from zero until the position is live in every layer. The BLAKE2b
     /// takes the message, so the randomizer depends on it through the secret key. The counter
     /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
     /// four bytes.
@@ -251,9 +251,7 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
+            if self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0 {
                 return (randomizer, digest, counter.saturating_add(1));
             }
         }
