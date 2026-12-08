@@ -1,8 +1,8 @@
 //! Bonsai (ZPQ-B2SB-160) is a hash-based post-quantum signature scheme proposed for
 //! Zcash transparent outputs. See `docs/spec.md` for the full definition.
 //!
-//! [`verify`] needs no allocation and no standard library. [`SigningKey`] is the reference
-//! signer, behind the default `sign` feature.
+//! [`verify`] needs no allocation and no standard library. The `sign` feature adds the
+//! reference signer, `SigningKey`. The default `std` feature enables `sign`.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -24,6 +24,22 @@ macro_rules! tap {
 macro_rules! tap {
     ($site:ident $(($($field:expr),*))?, $value:expr) => {
         $value
+    };
+}
+
+/// [`tap!`] for a secret: the hook corrupts the place in place, so no unwiped copy of the secret
+/// exists outside test builds or inside them.
+#[cfg(all(test, feature = "sign"))]
+macro_rules! tap_mut {
+    ($site:ident $(($($field:expr),*))?, $place:expr) => {
+        crate::fault::tap_in_place(crate::fault::Site::$site $(($($field),*))?, &mut $place)
+    };
+}
+#[cfg(not(all(test, feature = "sign")))]
+#[allow(unused_macros)]
+macro_rules! tap_mut {
+    ($site:ident $(($($field:expr),*))?, $place:expr) => {
+        let _ = &mut $place;
     };
 }
 

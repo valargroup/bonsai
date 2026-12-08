@@ -112,6 +112,12 @@ std::thread_local! {
 
 /// Returns `value`, corrupted if this is the armed occurrence of `site`.
 pub(crate) fn tap<T: Flip>(site: Site, mut value: T) -> T {
+    tap_in_place(site, &mut value);
+    value
+}
+
+/// Corrupts `value` in place if this is the armed occurrence of `site`.
+pub(crate) fn tap_in_place<T: Flip>(site: Site, value: &mut T) {
     let bit = STATE.with_borrow_mut(|state| {
         let state = state.as_mut()?;
         if let Some(counts) = &mut state.counts {
@@ -133,7 +139,6 @@ pub(crate) fn tap<T: Flip>(site: Site, mut value: T) -> T {
     if let Some(bit) = bit {
         value.flip(bit);
     }
-    value
 }
 
 /// The narrowed counter range for the search that fails with `exhausted`, if a test set one.

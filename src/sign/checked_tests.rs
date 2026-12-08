@@ -27,7 +27,8 @@ fn regular_key() -> SigningKey {
 
 /// One unchecked build of the key in `mode`.
 fn one_build(mode: KeyMode) -> SigningKey {
-    SigningKey::build(mode, SECRET, PK_SEED, default_workers())
+    let mut secret = SECRET;
+    SigningKey::build(mode, &mut secret, PK_SEED, default_workers, Stopwatch::off).0
 }
 
 /// How often one computation of a signature of [`MESSAGE`] reaches each fault site class.
