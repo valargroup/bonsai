@@ -3,6 +3,7 @@
   "focused": [
     {"name": "reference-vectors", "paths": ["src/**", "tests/**", "vectors/**"], "argv": ["cargo", "test", "--locked", "--release"]},
     {"name": "independent-verifier", "paths": ["host/**", "vectors/**"], "argv": ["python3", "-m", "unittest", "discover", "-s", "host"]},
-    {"name": "host-scripts-compile", "paths": ["host/**"], "argv": ["python3", "-m", "compileall", "-q", "host"]}
+    {"name": "host-scripts-compile", "paths": ["host/**"], "argv": ["python3", "-m", "compileall", "-q", "host"]},
+    {"name": "ledger-build", "paths": ["ledger/**"], "argv": ["bash", "ledger/build.sh", "nanosplus", "--features", "bench"]}
   ]
 }
