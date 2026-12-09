@@ -1,14 +1,14 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use crate::params::{
-    DIGEST_LABEL, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_LABEL, N, PUBLIC_KEY_BYTES,
-    TOTAL_HEIGHT,
+    DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
+    N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use blake2::{
     digest::{
         consts::{U32, U64},
-        core_api::UpdateCore,
+        core_api::{Buffer, UpdateCore, VariableOutputCore},
     },
-    Blake2b512, Blake2bCore, Blake2s256, Blake2sCore, Digest,
+    Blake2b512, Blake2bCore, Blake2bVarCore, Blake2s256, Blake2sCore, Digest,
 };
 
 pub(crate) type Node = [u8; N];
@@ -16,7 +16,7 @@ pub(crate) type Address = [u8; 22];
 
 /// What a hash call computes, stored in the address. Every tree hash and chain step has its own
 /// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
-/// it is kept apart from chain steps by its label prefix and its input length, not its address.
+/// its BLAKE2s personalization and input length separate it from chain steps.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     WotsChain = 0,
@@ -156,49 +156,103 @@ pub(crate) struct MessageDigest {
     pub index: u32,
 }
 
-/// The first stage of the message digest: BLAKE2b-512 over the message label, the randomizer, the
-/// public key and the message.
+/// Unkeyed BLAKE2b-512 with a 16-byte personalization. The personalization enters the parameter
+/// block, so it changes the initial state and adds no input bytes.
+pub(crate) struct PersonalizedBlake2b512 {
+    core: Blake2bVarCore,
+    buffer: Buffer<Blake2bVarCore>,
+}
+
+impl PersonalizedBlake2b512 {
+    pub(crate) fn new(personalization: &[u8; PERSONALIZATION_BYTES]) -> Self {
+        Self {
+            core: Blake2bVarCore::new_with_params(&[], personalization, 0, 64),
+            buffer: Buffer::<Blake2bVarCore>::default(),
+        }
+    }
+
+    pub(crate) fn chain_update(mut self, input: &[u8]) -> Self {
+        self.buffer
+            .digest_blocks(input, |blocks| self.core.update_blocks(blocks));
+        self
+    }
+
+    pub(crate) fn finalize(mut self) -> [u8; 64] {
+        let mut out = [0; 64];
+        self.core
+            .finalize_variable_core(&mut self.buffer, (&mut out).into());
+        out
+    }
+}
+
+/// A message bound to its signing context: the bytes the message digest and the randomizer
+/// actually hash, called M' in the specification. As in FIPS 205 pure SLH-DSA, they are a zero
+/// byte, the context length as one byte, the context, then the message. The three parts are kept
+/// separate and hashed one after another, so nothing is copied or allocated.
+#[derive(Clone, Copy)]
+pub(crate) struct MessageWithContext<'a> {
+    /// The zero byte, then the context length.
+    header: [u8; 2],
+    context: &'a [u8],
+    message: &'a [u8],
+}
+
+impl<'a> MessageWithContext<'a> {
+    /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](crate::params::MAX_CONTEXT_BYTES).
+    pub(crate) fn new(context: &'a [u8], message: &'a [u8]) -> Option<Self> {
+        Some(Self {
+            header: [0, u8::try_from(context.len()).ok()?],
+            context,
+            message,
+        })
+    }
+
+    /// The header, the context and the message, in the order they are hashed.
+    pub(crate) fn parts_in_order(&self) -> [&[u8]; 3] {
+        [&self.header, self.context, self.message]
+    }
+}
+
+/// The first stage of the message digest: BLAKE2b-512, personalized for this stage, over the
+/// randomizer, the public key and the message with its context.
 pub(crate) fn inner_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    message: &[u8],
+    message_with_context: MessageWithContext,
 ) -> [u8; 64] {
-    Blake2b512::new()
-        .chain_update(MESSAGE_LABEL)
+    let [header, context, message] = message_with_context.parts_in_order();
+    PersonalizedBlake2b512::new(MESSAGE_PERSONALIZATION)
         .chain_update(randomizer)
         .chain_update(public_key)
+        .chain_update(header)
+        .chain_update(context)
         .chain_update(message)
         .finalize()
-        .into()
 }
 
-/// The message digest D: BLAKE2b-512 over the digest label, the randomizer, the public seed, the
-/// first stage and four zero bytes. Its input is always 128 bytes, and its label differs from the
-/// first stage's, so the two stages never share an input.
+/// The message digest D: BLAKE2b-512, personalized for the second stage, over the randomizer, the
+/// public seed and the first stage. Its input is always 104 bytes, one block.
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    message: &[u8],
+    message_with_context: MessageWithContext,
 ) -> [u8; 64] {
-    Blake2b512::new()
-        .chain_update(DIGEST_LABEL)
+    PersonalizedBlake2b512::new(DIGEST_PERSONALIZATION)
         .chain_update(randomizer)
         .chain_update(&public_key[..N])
-        .chain_update(inner_hash(randomizer, public_key, message))
-        .chain_update([0; 4])
+        .chain_update(&inner_hash(randomizer, public_key, message_with_context))
         .finalize()
-        .into()
 }
 
 /// Reads the FORS leaves and the hypertree position from the message digest.
 pub(crate) fn message_digest(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    message: &[u8],
+    message_with_context: MessageWithContext,
 ) -> MessageDigest {
     #[cfg(feature = "trace")]
     crate::trace::count_message_digest();
-    let digest = message_hash(randomizer, public_key, message);
+    let digest = message_hash(randomizer, public_key, message_with_context);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
         fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),

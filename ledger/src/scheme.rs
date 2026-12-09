@@ -2,8 +2,11 @@
 use crate::address::{Address, ForsTree, WotsHash};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{
-    digest::{consts::U64, core_api::UpdateCore},
-    Blake2b512, Blake2bCore, Blake2s256, Digest,
+    digest::{
+        consts::U64,
+        core_api::{Buffer, UpdateCore, VariableOutputCore},
+    },
+    Blake2b512, Blake2bCore, Blake2bVarCore, Blake2sVarCore, Digest,
 };
 use core::ops::Range;
 use hybrid_array::Array;
@@ -41,13 +44,12 @@ const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 /// Bytes of every message the fixture signs.
 const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
-const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
-const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
-const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
-const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
-/// Label of the secret seed derivation. After release, change its version for changes to the
-/// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
+/// BLAKE2b personalizations of the two message-digest stages and the randomizer.
+const MESSAGE_PERSONALIZATION: &[u8; 16] = b"ZPQMSGv1\0\0\0\0\0\0\0\0";
+const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
+const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQRNDv1\0\0\0\0\0\0\0\0";
+const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
+const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQPRNv1\0\0\0\0\0\0\0\0";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -77,12 +79,14 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
-    MESSAGE_LABEL,
-    DIGEST_LABEL,
-    WOTS_LABEL,
-    PRUNED_NODE_LABEL,
+/// The hash personalizations and the parent hash name in
+/// [`PARAMETER_BLOCK`], in order.
+const PARAMETER_LABELS: [&[u8]; 6] = [
+    MESSAGE_PERSONALIZATION,
+    DIGEST_PERSONALIZATION,
+    RANDOMIZER_PERSONALIZATION,
+    WOTS_PERSONALIZATION,
+    PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
 const PARAMETER_BLOCK_BYTES: usize = {
@@ -152,10 +156,11 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
+    \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x08ZPQWOTv1\
+    \x00\x00\x00\x10ZPQPRNv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {
@@ -264,35 +269,44 @@ impl TreeHash {
     }
 }
 
-/// Search from zero for a position in the live subtrees.
+/// Unkeyed BLAKE2b-512 over `pieces` in order, with a personalization, which changes only the
+/// initial state.
+fn personal_blake2b(personalization: &[u8; 16], pieces: &[&[u8]]) -> [u8; 64] {
+    let mut core = Blake2bVarCore::new_with_params(&[], personalization, 0, 64);
+    let mut buffer = Buffer::<Blake2bVarCore>::default();
+    for piece in pieces {
+        buffer.digest_blocks(piece, |blocks| core.update_blocks(blocks));
+    }
+    let mut out = [0; 64];
+    core.finalize_variable_core(&mut buffer, (&mut out).into());
+    out
+}
+
+/// Search from zero for a position in the live subtrees. The message is bound to its
+/// `context` as in FIPS 205: a zero byte, the context length, the context, then the message.
 fn find_randomizer(
     sk_prf: &[u8; N],
     pk_seed: &[u8; N],
     root: &[u8; N],
+    context: &[u8],
     message: &[u8],
 ) -> Option<([u8; N], [u8; 31], u32)> {
-    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
+    let prefix = [0, u8::try_from(context.len()).ok()?];
+    let mut mac =
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], RANDOMIZER_PERSONALIZATION).ok()?;
     mac.update(pk_seed);
-    mac.update(MESSAGE_LABEL);
+    mac.update(&prefix);
+    mac.update(context);
     mac.update(message);
     let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
     (0..=u32::MAX).find_map(|counter| {
         let tag = mac.clone().chain_update(counter.to_be_bytes()).finalize();
         let randomizer: [u8; N] = tag.into_bytes()[..N].try_into().unwrap();
-        let inner = Blake2b512::new()
-            .chain_update(MESSAGE_LABEL)
-            .chain_update(randomizer)
-            .chain_update(pk_seed)
-            .chain_update(root)
-            .chain_update(message)
-            .finalize();
-        let digest = Blake2b512::new()
-            .chain_update(DIGEST_LABEL)
-            .chain_update(randomizer)
-            .chain_update(pk_seed)
-            .chain_update(inner)
-            .chain_update([0; 4])
-            .finalize();
+        let inner = personal_blake2b(
+            MESSAGE_PERSONALIZATION,
+            &[&randomizer, pk_seed, root, &prefix, context, message],
+        );
+        let digest = personal_blake2b(DIGEST_PERSONALIZATION, &[&randomizer, pk_seed, &inner]);
         let position = bits(&digest, fors_bits, TOTAL_HEIGHT as usize);
         (position & PRUNED_POSITION_BITS == 0).then(|| {
             (
@@ -345,7 +359,6 @@ fn regular_seeds(mut key: [u8; 2 * N]) -> (Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
-        h.update(KEY_LABEL);
         h.update(&[0, role]);
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())
@@ -437,9 +450,13 @@ impl Key {
         let mut address = tree.tree_adrs();
         address.tree_height.set(height as u32);
         address.tree_index.set(1);
-        let mut mac = Blake2bMac512::new_from_slice(&self.sk_prf).unwrap();
+        let mut mac = Blake2bMac512::new_with_salt_and_personal(
+            &self.sk_prf,
+            &[],
+            PRUNED_NODE_PERSONALIZATION,
+        )
+        .unwrap();
         mac.update(&self.pk_seed);
-        mac.update(PRUNED_NODE_LABEL);
         mac.update(&address.compressed());
         Array(mac.finalize().into_bytes()[..N].try_into().unwrap())
     }
@@ -462,10 +479,11 @@ impl Key {
         output
     }
 
-    /// Searches randomizers from counter zero for a position in the live subtree.
+    /// Searches randomizers from counter zero for a position in the live subtree. The fixture
+    /// signs every message under the empty context.
     pub fn start(&self, message: &[u8; MESSAGE_BYTES]) -> Option<Stream> {
         let (randomizer, digest, _) =
-            find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, message)?;
+            find_randomizer(&self.sk_prf.0, &self.pk_seed.0, &self.root.0, &[], message)?;
         let fors_bits = FORS_TREES * FORS_HEIGHT as usize;
         Some(Stream {
             randomizer: Array(randomizer),
@@ -517,19 +535,25 @@ impl Key {
         address: &WotsHash,
         message: &Node,
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-        let prefix = Blake2s256::new()
-            .chain_update(WOTS_LABEL)
-            .chain_update(&self.pk_seed)
-            .chain_update(address.compressed())
-            .chain_update(message);
-        (0..=u32::MAX).find_map(|counter| {
-            let hash = prefix
-                .clone()
-                .chain_update(counter.to_be_bytes())
-                .finalize();
-            let digits = wots_digits(&hash);
-            (hash[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
-                .then_some((counter, digits))
+        let mut block = [0; 64];
+        block[..20].copy_from_slice(&self.pk_seed);
+        block[20..42].copy_from_slice(&address.compressed());
+        block[42..62].copy_from_slice(message);
+        (0..=u16::MAX).find_map(|high| {
+            // Compress the shared first block once for this group of counters.
+            block[62..].copy_from_slice(&high.to_be_bytes());
+            let mut prefix = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
+            prefix.update_blocks(&[block.into()]);
+            (0..=u16::MAX).find_map(|low| {
+                let mut core = prefix.clone();
+                let mut buffer = Buffer::<Blake2sVarCore>::new(&low.to_be_bytes());
+                let mut hash = [0; 32];
+                core.finalize_variable_core(&mut buffer, (&mut hash).into());
+                let digits = wots_digits(&hash);
+                let counter = (u32::from(high) << 16) | u32::from(low);
+                (hash[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
+                    .then_some((counter, digits))
+            })
         })
     }
 

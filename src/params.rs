@@ -60,28 +60,34 @@ pub const PUBLIC_KEY_BYTES: usize = 2 * N;
 pub const SIGNATURE_BYTES: usize =
     N + FORS_TREES * FORS_PROOF_BYTES + HEIGHTS.len() * WOTS_BYTES + TOTAL_HEIGHT * N;
 
-/// Label of the message hash. It opens the first stage of the message digest and follows the
-/// public seed in the randomizer derivation.
-pub(crate) const MESSAGE_LABEL: &[u8] = b"ZPQ-B2SB-160/FORS/v1";
-/// Label of the second stage of the message digest. A label of its own keeps the two stages
-/// apart whatever the message length.
-pub(crate) const DIGEST_LABEL: &[u8] = b"ZPQ-B2SB-160/DGST/v1";
-/// Label hashed when deriving one-time-signature digits.
-pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
-/// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
-pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
-/// Label of the secret seed derivation. After release, change its version for changes to the
-/// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
-/// address layout or how digits are read.
+/// Bytes in the BLAKE2b personalization field.
+pub(crate) const PERSONALIZATION_BYTES: usize = 16;
+/// BLAKE2b personalization of the first stage of the message digest. Personalization changes the
+/// initial state, separating this stage from other BLAKE2b roles even for identical input bytes.
+pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQMSGv1\0\0\0\0\0\0\0\0";
+/// BLAKE2b personalization of the second stage of the message digest.
+pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
+/// BLAKE2b personalization of the keyed randomizer derivation.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
+pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQRNDv1\0\0\0\0\0\0\0\0";
+/// Longest signing context, in bytes. Its length is encoded as one byte before it, as in FIPS 205.
+pub const MAX_CONTEXT_BYTES: usize = 255;
+/// BLAKE2s personalization for deriving one-time-signature digits.
+pub(crate) const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
+/// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
+pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQPRNv1\0\0\0\0\0\0\0\0";
 
-/// The scheme labels and parent hash name in [`PARAMETER_BLOCK`], in order.
-const PARAMETER_LABELS: [&[u8]; 5] = [
-    MESSAGE_LABEL,
-    DIGEST_LABEL,
-    WOTS_LABEL,
-    PRUNED_NODE_LABEL,
+/// The hash personalizations and the parent hash name in
+/// [`PARAMETER_BLOCK`], in order.
+const PARAMETER_LABELS: [&[u8]; 6] = [
+    MESSAGE_PERSONALIZATION,
+    DIGEST_PERSONALIZATION,
+    RANDOMIZER_PERSONALIZATION,
+    WOTS_PERSONALIZATION,
+    PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
 /// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
@@ -163,10 +169,11 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x14ZPQ-B2SB-160/FORS/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/DGST/v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
+    \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x08ZPQWOTv1\
+    \x00\x00\x00\x10ZPQPRNv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {

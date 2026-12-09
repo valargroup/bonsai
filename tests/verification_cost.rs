@@ -9,6 +9,7 @@ fn only_public_key_lists_use_the_wide_tree_hash() {
     assert!(verify(
         include_bytes!("../vectors/pk.bin"),
         include_bytes!("../vectors/130.msg"),
+        &[],
         include_bytes!("../vectors/130.sig"),
     ));
     let calls = trace::counts();

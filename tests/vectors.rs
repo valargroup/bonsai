@@ -17,7 +17,7 @@ fn accepts_the_ten_fixture_signatures() {
     for number in 130..140 {
         let message = vector(&format!("{number}.msg"));
         let signature = vector(&format!("{number}.sig"));
-        assert!(verify(&key, &message, &signature), "vector {number}");
+        assert!(verify(&key, &message, &[], &signature), "vector {number}");
     }
 }
 
@@ -32,7 +32,7 @@ fn rejects_a_change_to_any_byte() {
         let mut changed = signature.clone();
         changed[position] ^= 1 << (position % 8);
         assert!(
-            !verify(&key, &message, &changed),
+            !verify(&key, &message, &[], &changed),
             "signature byte {position}"
         );
     }
@@ -40,7 +40,7 @@ fn rejects_a_change_to_any_byte() {
         let mut changed = key.clone();
         changed[position] ^= 1 << (position % 8);
         assert!(
-            !verify(&changed, &message, &signature),
+            !verify(&changed, &message, &[], &signature),
             "public key byte {position}"
         );
     }
@@ -48,7 +48,7 @@ fn rejects_a_change_to_any_byte() {
         let mut changed = message.clone();
         changed[position] ^= 1 << (position % 8);
         assert!(
-            !verify(&key, &changed, &signature),
+            !verify(&key, &changed, &[], &signature),
             "message byte {position}"
         );
     }
@@ -62,12 +62,27 @@ fn rejects_wrong_lengths() {
     for length in [0, 1, PUBLIC_KEY_BYTES - 1, PUBLIC_KEY_BYTES + 1] {
         let mut resized = key.clone();
         resized.resize(length, 0);
-        assert!(!verify(&resized, &message, &signature));
+        assert!(!verify(&resized, &message, &[], &signature));
     }
     for length in [0, 1, SIGNATURE_BYTES - 1, SIGNATURE_BYTES + 1] {
         let mut resized = signature.clone();
         resized.resize(length, 0);
-        assert!(!verify(&key, &message, &resized));
+        assert!(!verify(&key, &message, &[], &resized));
     }
-    assert!(!verify(&key, &[], &signature));
+    assert!(!verify(&key, &[], &[], &signature));
+}
+
+#[test]
+fn rejects_another_context() {
+    let key = vector("pk.bin");
+    let message = vector("130.msg");
+    let signature = vector("130.sig");
+    // The fixtures are signed under the empty context. A context of one zero byte gives
+    // different hashed bytes, and so does any context over 255 bytes, which no signer accepts.
+    for context in [&[0][..], b"x", &[0; 255], &[0; 256]] {
+        assert!(!verify(&key, &message, context, &signature));
+    }
+    // Moving bytes between the context and the message changes the encoded context length byte.
+    let (head, tail) = message.split_at(4);
+    assert!(!verify(&key, tail, head, &signature));
 }

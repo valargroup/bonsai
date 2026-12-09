@@ -20,9 +20,9 @@ fn main() {
         let mut message = b"ZPQ-B2SB-160 fixture message no.".to_vec();
         message.extend(number.to_be_bytes());
         let start = Instant::now();
-        let signature = key.sign(&message);
+        let signature = key.sign(&message, &[]).unwrap();
         let signing = start.elapsed().as_secs_f64();
-        assert!(verify(&key.public_key(), &message, &signature));
+        assert!(verify(&key.public_key(), &message, &[], &signature));
         println!("{number},{setup:.6},{signing:.6},{}", signature.len());
     }
 }

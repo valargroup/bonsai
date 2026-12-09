@@ -16,9 +16,9 @@ const K1: [u8; 20] = counting(0x00);
 const K2: [u8; 20] = counting(0x14);
 const PK_SEED: [u8; 20] = counting(0x28);
 const SK_SEED: [u8; 20] =
-    *b"\x1a\x97\xe7\x27\xfa\x21\x4e\x96\x55\x7e\x21\x34\x91\x4f\x5f\xa6\x66\xfb\xe4\x39";
+    *b"\x13\xe8\xb1\xb5\xc1\x16\x67\x05\x60\x3e\x06\x4c\xbb\x49\x32\x0c\x65\xde\x30\x2d";
 const SK_PRF: [u8; 20] =
-    *b"\x25\x65\x6a\xb1\xa8\xcb\x73\x1e\x6f\x89\x3e\x59\xff\xea\xba\x9c\xa7\xb4\x8a\x97";
+    *b"\xe3\x65\x96\x10\x52\x7b\x0f\xb9\xf6\x98\xa4\x66\x19\xc0\xda\xc0\x07\x2c\x08\x6c";
 const SECRETS: [[u8; 20]; 4] = [K1, K2, SK_SEED, SK_PRF];
 
 const fn counting<const L: usize>(start: u8) -> [u8; L] {
@@ -116,7 +116,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
         let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
-        black_box(key.sign(b"use the key once"));
+        black_box(key.sign(b"use the key once", &[]).unwrap());
         drop(key);
     });
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
@@ -135,7 +135,7 @@ fn unwinding_wipes_partial_and_completed_signatures() {
     let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
     let message = b"interrupt signing";
     let mut reads = 0;
-    let _ = key.sign_traced(message, &mut || {
+    let _ = key.sign_traced(message, &[], &mut || {
         reads += 1;
         reads
     });
@@ -146,7 +146,7 @@ fn unwinding_wipes_partial_and_completed_signatures() {
         let counts = watch(|| {
             let mut current = 0;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                key.sign_traced(message, &mut || {
+                key.sign_traced(message, &[], &mut || {
                     current += 1;
                     if current == stop {
                         std::panic::resume_unwind(Box::new(()));

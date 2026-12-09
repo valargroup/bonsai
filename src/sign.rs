@@ -1,14 +1,16 @@
 //! Reference key generation and signing.
 //!
-//! Signing is deterministic: the same key and message always give the same signature. The
-//! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
-//! drop but is not hardened against side channels or fault injection.
+//! Signing is deterministic: the same key, message and context always give the same signature.
+//! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
+//! seeds on drop but is not hardened against side channels or fault injection.
 use crate::backend::KeyedBlake2b;
-use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
+use crate::hash::{
+    message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
+};
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
+    RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
@@ -20,6 +22,24 @@ use zeroize::{Zeroize, Zeroizing};
 type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
+
+/// Why signing failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
+    ContextTooLong,
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ContextTooLong => f.write_str("signing context longer than 255 bytes"),
+        }
+    }
+}
+
+impl core::error::Error for Error {}
 
 /// Selects the top tree built during key generation. Both modes share a verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +60,7 @@ pub(crate) fn derive_secrets(
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
-        mac.update(&[mode as u8, role]);
+        let mut mac = KeyedBlake2b::new(&key[..], &[mode as u8, role]);
         mac.update(&parameters);
         let mut tag = Zeroizing::new([0; 64]);
         mac.finalize_into(&mut tag);
@@ -81,7 +100,8 @@ impl Drop for SecretInput<'_> {
 
 impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode.
-    /// Generate the secret uniformly at random or derive it with a keyed pseudorandom function.
+    /// Use this secret exclusively for Bonsai seed derivation. Generate it uniformly at random
+    /// or derive it with a keyed pseudorandom function on a Bonsai-specific path.
     /// Retain the mode for recovery. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     /// Use separate paths across modes and scheme revisions. Key derivation uses
@@ -151,31 +171,44 @@ impl SigningKey {
         self.public_key
     }
 
-    /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
-    /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
-    #[must_use]
-    pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
+    /// Signs the exact `message` bytes under the signing `context`, as FIPS 205 pure SLH-DSA
+    /// does: the signature binds both, and verification needs the same context. The context
+    /// separates uses of one key, such as protocols or message types. Pass an empty one when
+    /// there is no need. A context longer than 255 bytes is an error.
+    ///
+    /// The caller enforces the lifetime budget across all copies and restores of this key: 2^21
+    /// signatures in regular mode or 2^28 in custody mode.
+    pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
+        let message_with_context =
+            MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
+        Ok(self.sign_choosing(
+            message_with_context,
+            honest_counter,
+            &mut Stopwatch::off(),
+            &mut trace,
+        ))
     }
 
     /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
     /// nanoseconds. Gives the same signature.
     #[cfg(feature = "trace")]
-    #[must_use]
     pub fn sign_traced(
         &self,
         message: &[u8],
+        context: &[u8],
         clock: &mut dyn FnMut() -> u64,
-    ) -> ([u8; SIGNATURE_BYTES], SignTrace) {
+    ) -> Result<([u8; SIGNATURE_BYTES], SignTrace), Error> {
+        let message_with_context =
+            MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
         let signature = self.sign_choosing(
-            message,
+            message_with_context,
             honest_counter,
             &mut Stopwatch::new(clock),
             &mut trace,
         );
-        (signature, trace)
+        Ok((signature, trace))
     }
 
     /// Every level of the prepared top tree, leaves first.
@@ -191,10 +224,17 @@ impl SigningKey {
     pub(crate) fn sign_with(
         &self,
         message: &[u8],
+        context: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
+        let message_with_context = MessageWithContext::new(context, message).unwrap();
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
+        self.sign_choosing(
+            message_with_context,
+            sum_ok,
+            &mut Stopwatch::off(),
+            &mut trace,
+        )
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
@@ -202,12 +242,12 @@ impl SigningKey {
     /// one copy of it on the stack, which small devices need.
     fn sign_choosing(
         &self,
-        message: &[u8],
+        message_with_context: MessageWithContext,
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
     ) -> [u8; SIGNATURE_BYTES] {
-        let (randomizer, digest, tries) = self.randomizer(message);
+        let (randomizer, digest, tries) = self.randomizer(message_with_context);
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
         let mut candidate = Zeroizing::new(vec![0; SIGNATURE_BYTES]);
@@ -250,14 +290,19 @@ impl SigningKey {
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
-    /// takes the message, so the randomizer depends on it through the secret key. The counter
-    /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
-    /// four bytes.
+    /// takes the message with its context, so the randomizer depends on it through the secret key. The
+    /// counter comes last, so the BLAKE2b state after the message is computed once and each trial
+    /// appends four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
-    fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
-        mac.update(MESSAGE_LABEL);
-        mac.update(message);
+    fn randomizer(&self, message_with_context: MessageWithContext) -> (Node, MessageDigest, u32) {
+        let mut mac = KeyedBlake2b::personalized(
+            &self.sk_prf[..],
+            RANDOMIZER_PERSONALIZATION,
+            &self.public_key[..N],
+        );
+        for part in message_with_context.parts_in_order() {
+            mac.update(part);
+        }
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
@@ -265,7 +310,7 @@ impl SigningKey {
             attempt.finalize_into(&mut tag);
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest(&randomizer, &self.public_key, message);
+            let digest = message_digest(&randomizer, &self.public_key, message_with_context);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
@@ -369,12 +414,15 @@ impl SigningKey {
         out: &mut &mut [u8],
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
-        let (counter, words) = (0..=u32::MAX)
-            .find_map(|counter| {
-                let counter = counter.to_be_bytes();
-                let (clear, sum, words) = search.try_counter(&counter);
-                sum_ok(clear, sum).then_some((counter, words))
+        let (counter, words) = (0..=u16::MAX)
+            .find_map(|high| {
+                let high = high.to_be_bytes();
+                let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message, &high);
+                (0..=u16::MAX).find_map(|low| {
+                    let low = low.to_be_bytes();
+                    let (clear, sum, words) = search.try_counter(&low);
+                    sum_ok(clear, sum).then_some(([high[0], high[1], low[0], low[1]], words))
+                })
             })
             .expect("one-time counter exhausted");
         let search_ns = stopwatch.lap();
@@ -403,8 +451,11 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
-            mac.update(PRUNED_NODE_LABEL);
+            let mut mac = KeyedBlake2b::personalized(
+                &self.sk_prf[..],
+                PRUNED_NODE_PERSONALIZATION,
+                &self.public_key[..N],
+            );
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             let mut tag = [0; 64];

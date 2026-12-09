@@ -19,9 +19,15 @@ impl KeyedBlake2b {
     /// the lazy message buffer and its clones never contain reversible key bytes.
     /// The resulting chaining state is still secret.
     pub(crate) fn new(key: &[u8], prefix: &[u8]) -> Self {
+        Self::personalized(key, &[], prefix)
+    }
+
+    /// [`Self::new`] with a BLAKE2b personalization of at most 16 bytes, which changes the
+    /// initial state. Empty means none.
+    pub(crate) fn personalized(key: &[u8], personalization: &[u8], prefix: &[u8]) -> Self {
         assert!(matches!(key.len(), 20 | 40));
         assert!(!prefix.is_empty());
-        let mut core = Blake2bVarCore::new_with_params(&[], &[], key.len(), 64);
+        let mut core = Blake2bVarCore::new_with_params(&[], personalization, key.len(), 64);
         {
             let mut block = Zeroizing::new([0u8; 128]);
             block[..key.len()].copy_from_slice(key);
