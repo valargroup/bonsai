@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The message digest and the randomizer use BLAKE2b personalization in place of in-band labels: `ZPQB2SB160MSG-v2` for the first digest stage, `ZPQB2SB160DGS-v2` for the second and `ZPQB2SB160RND-v2` for the randomizer. The second stage drops its four zero padding bytes and hashes 104 bytes. The first stage now fits one BLAKE2b block for a framed message of up to 68 bytes, against a 48-byte message before. Every implementation must change together. The construction needs the auditors' review.
+- Bonsai takes a signing context, as FIPS 205 pure SLH-DSA does, and frames it with the message as `0x00 || len(ctx) || ctx || M`. `SigningKey::sign(message, context)` returns `Result<[u8; SIGNATURE_BYTES], Error>` and fails with `Error::ContextTooLong` for a context over 255 bytes. `verify(public_key, message, context, signature)` rejects such a context. `sign_traced` takes the context and returns a `Result` too. Pass an empty context to sign a message with no context. The `verify` binary takes an optional fourth argument, a file holding the context.
+- The parameter block lists the three personalizations in place of the message and digest labels and is now 194 bytes. The key label is `ZPQ-B2SB-160/key/v2`. Every key, signature and test vector changes for the same inputs. Keep the previous implementation to restore 0.4.0-rc.1 keys and verify their signatures, and give new keys a fresh public seed.
+- `vectors/kat.json` records each case's `context` and adds context cases.
+
+### Other changes
+
 - The reference signer wipes its secret inputs even when key generation unwinds, and clears derived secrets and temporary signature buffers on drop.
 
 ## 0.4.0-rc.1 (2026-12-07)

@@ -4,9 +4,9 @@ import struct
 import unittest
 from pathlib import Path
 
-from verify import (DIGEST_LABEL, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_LABEL, WOTS_BYTES,
-                    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM, WOTS_LABEL, NODE_BYTES, address,
-                    message_digest, message_hash, verify, wots_digits)
+from verify import (DIGEST_PERSONALIZATION, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_PERSONALIZATION,
+                    RANDOMIZER_PERSONALIZATION, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+                    WOTS_LABEL, NODE_BYTES, address, message_digest, message_hash, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -16,7 +16,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v2"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -32,7 +32,8 @@ def parameter_block():
             + b"".join(map(integer, (WOTS_DIGIT_BITS, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
-                       for label in (MESSAGE_LABEL, DIGEST_LABEL, WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
+                       for label in (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
+                                     WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
 
 
 def derive_secret(secret, mode, role):
@@ -63,7 +64,7 @@ class Vectors(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case["name"]):
                 accepted = verify(*(bytes.fromhex(case[field])
-                                    for field in ("public_key", "message", "signature")))
+                                    for field in ("public_key", "message", "signature", "context")))
                 self.assertEqual(accepted, case["valid"])
 
     def test_honest_counters_are_the_smallest(self):
@@ -93,7 +94,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 182)
+        self.assertEqual(len(block), 194)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
@@ -139,17 +140,20 @@ class Vectors(unittest.TestCase):
         cases = json.loads((VECTORS / "kat.json").read_text())["cases"]
         honest = [case for case in cases if "randomizer_counter" in case]
         self.assertEqual({case["mode"] for case in honest}, {"regular", "custody"})
+        self.assertTrue(any(case["context"] for case in honest))
         for case in honest:
-            pk, message, signature, secret = (bytes.fromhex(case[k]) for k in (
-                "public_key", "message", "signature", "secret"))
+            pk, message, context, signature, secret = (bytes.fromhex(case[k]) for k in (
+                "public_key", "message", "context", "signature", "secret"))
             mode = {"regular": 0, "custody": 1}[case["mode"]]
             prf = derive_secret(secret, mode, 1)
             def randomizer(counter):
-                transcript = pk[:NODE_BYTES] + MESSAGE_LABEL + message + counter.to_bytes(4, "big")
-                return hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
+                transcript = (pk[:NODE_BYTES] + bytes([0, len(context)]) + context + message
+                              + counter.to_bytes(4, "big"))
+                return hashlib.blake2b(transcript, key=prf, digest_size=64,
+                                       person=RANDOMIZER_PERSONALIZATION).digest()[:NODE_BYTES]
 
             def position(counter):
-                return message_digest(randomizer(counter), pk, message) & 0xFFFFFFFF
+                return message_digest(randomizer(counter), pk, message, context) & 0xFFFFFFFF
 
             counter = case["randomizer_counter"]
             with self.subTest(case=case["name"]):
@@ -164,7 +168,23 @@ class Vectors(unittest.TestCase):
     def test_empty_message_digest_layout(self):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
-        first = b"ZPQ-B2SB-160/FORS/v1" + randomizer + pk
-        second = b"ZPQ-B2SB-160/DGST/v1" + randomizer + pk[:20] + hashlib.blake2b(first).digest() + bytes(4)
-        self.assertEqual((len(first), len(second)), (80, 128))
-        self.assertEqual(message_hash(randomizer, pk, b""), hashlib.blake2b(second).digest())
+        first = randomizer + pk + b"\0\0"
+        second = randomizer + pk[:20] + hashlib.blake2b(first, person=b"ZPQB2SB160MSG-v2").digest()
+        self.assertEqual((len(first), len(second)), (62, 104))
+        self.assertEqual(message_hash(randomizer, pk, b""),
+                         hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v2").digest())
+
+    def test_personalizations_are_distinct_and_sixteen_bytes(self):
+        names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION)
+        self.assertEqual({len(name) for name in names}, {16})
+        self.assertEqual(len(set(names)), 3)
+
+    def test_context_framing(self):
+        """The fixtures are signed under the empty context and verify under no other."""
+        key = (VECTORS / "pk.bin").read_bytes()
+        message = (VECTORS / "130.msg").read_bytes()
+        signature = (VECTORS / "130.sig").read_bytes()
+        self.assertTrue(verify(key, message, signature, b""))
+        for context in (b"\0", b"x", bytes(255), bytes(256)):
+            self.assertFalse(verify(key, message, signature, context))
+        self.assertFalse(verify(key, message[4:], signature, message[:4]))

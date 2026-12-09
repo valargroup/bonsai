@@ -1,32 +1,40 @@
 //! Signature verification.
-use crate::hash::{fold_path, message_digest, Hashes, Node, Position, Reader};
+use crate::hash::{fold_path, message_digest, Framed, Hashes, Node, Position, Reader};
 use crate::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use crate::{fors, wots};
 
 /// Returns whether `signature` is a valid signature of the exact `message` bytes under
-/// `public_key`.
+/// `public_key` and the signing `context`.
 ///
-/// A public key is 40 bytes and a signature 7,812 bytes. Any other length is rejected.
-/// Verification never panics and its cost does not depend on the message length beyond
-/// hashing it once in the message digest.
+/// The context is the one the signer passed to `SigningKey::sign`, as in FIPS 205: up to 255
+/// bytes, often empty. A longer context is rejected. A public key is 40 bytes and a signature
+/// 7,812 bytes. Any other length is rejected. Verification never panics, allocates nothing, and
+/// its cost does not depend on the message and context lengths beyond hashing them once in the
+/// message digest.
 #[must_use]
-pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    match (public_key.try_into(), signature.try_into()) {
-        (Ok(public_key), Ok(signature)) => verify_sized(public_key, message, signature),
+pub fn verify(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
+    match (
+        public_key.try_into(),
+        Framed::new(context, message),
+        signature.try_into(),
+    ) {
+        (Ok(public_key), Some(framed), Ok(signature)) => {
+            verify_sized(public_key, framed, signature)
+        }
         _ => false,
     }
 }
 
 fn verify_sized(
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    message: &[u8],
+    framed: Framed,
     signature: &[u8; SIGNATURE_BYTES],
 ) -> bool {
     let (pk_seed, root) = public_key.split_at(N);
     let hashes = Hashes::new(pk_seed.try_into().expect("public key holds two nodes"));
     let mut signature = Reader(signature);
 
-    let digest = message_digest(&signature.node(), public_key, message);
+    let digest = message_digest(&signature.node(), public_key, framed);
     if digest.grind != 0 {
         return false;
     }

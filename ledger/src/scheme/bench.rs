@@ -448,7 +448,7 @@ impl Signer {
         let (sk_prf, pk_seed, root) = (&self.key.sk_prf.0, &self.key.pk_seed.0, &self.key.root.0);
         let mut message = MESSAGE;
         message[28..].copy_from_slice(&self.iteration.to_be_bytes());
-        let found = find_randomizer(sk_prf, pk_seed, root, &message);
+        let found = find_randomizer(sk_prf, pk_seed, root, &[], &message);
         let found = found.expect("randomizer counter exhausted");
         self.counts.add(MESSAGE_DIGESTS, found.2);
         found

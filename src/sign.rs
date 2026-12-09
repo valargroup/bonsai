@@ -1,14 +1,14 @@
 //! Reference key generation and signing.
 //!
-//! Signing is deterministic: the same key and message always give the same signature. The
-//! signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its seeds on
-//! drop but is not hardened against side channels or fault injection.
+//! Signing is deterministic: the same key, message and context always give the same signature.
+//! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
+//! seeds on drop but is not hardened against side channels or fault injection.
 use crate::backend::KeyedBlake2b;
-use crate::hash::{message_digest, Address, Hashes, Kind, MessageDigest, Node, Position};
+use crate::hash::{message_digest, Address, Framed, Hashes, Kind, MessageDigest, Node, Position};
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_CHAINS,
-    WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION,
+    SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
@@ -20,6 +20,24 @@ use zeroize::{Zeroize, Zeroizing};
 type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
+
+/// Why signing failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
+    ContextTooLong,
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ContextTooLong => f.write_str("signing context longer than 255 bytes"),
+        }
+    }
+}
+
+impl core::error::Error for Error {}
 
 /// Selects the top tree built during key generation. Both modes share a verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,31 +169,37 @@ impl SigningKey {
         self.public_key
     }
 
-    /// Signs the exact `message` bytes. The caller enforces the lifetime budget across all
-    /// copies and restores of this key: 2^21 signatures in regular mode or 2^28 in custody mode.
-    #[must_use]
-    pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
+    /// Signs the exact `message` bytes under the signing `context`, as FIPS 205 pure SLH-DSA
+    /// does: the signature binds both, and verification needs the same context. The context
+    /// separates uses of one key, such as protocols or message types. Pass an empty one when
+    /// there is no need. A context longer than 255 bytes is an error.
+    ///
+    /// The caller enforces the lifetime budget across all copies and restores of this key: 2^21
+    /// signatures in regular mode or 2^28 in custody mode.
+    pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
+        let framed = Framed::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, honest_counter, &mut Stopwatch::off(), &mut trace)
+        Ok(self.sign_choosing(framed, honest_counter, &mut Stopwatch::off(), &mut trace))
     }
 
     /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
     /// nanoseconds. Gives the same signature.
     #[cfg(feature = "trace")]
-    #[must_use]
     pub fn sign_traced(
         &self,
         message: &[u8],
+        context: &[u8],
         clock: &mut dyn FnMut() -> u64,
-    ) -> ([u8; SIGNATURE_BYTES], SignTrace) {
+    ) -> Result<([u8; SIGNATURE_BYTES], SignTrace), Error> {
+        let framed = Framed::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
         let signature = self.sign_choosing(
-            message,
+            framed,
             honest_counter,
             &mut Stopwatch::new(clock),
             &mut trace,
         );
-        (signature, trace)
+        Ok((signature, trace))
     }
 
     /// Every level of the prepared top tree, leaves first.
@@ -191,10 +215,12 @@ impl SigningKey {
     pub(crate) fn sign_with(
         &self,
         message: &[u8],
+        context: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
+        let framed = Framed::new(context, message).unwrap();
         let mut trace = SignTrace::default();
-        self.sign_choosing(message, sum_ok, &mut Stopwatch::off(), &mut trace)
+        self.sign_choosing(framed, sum_ok, &mut Stopwatch::off(), &mut trace)
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
@@ -202,12 +228,12 @@ impl SigningKey {
     /// one copy of it on the stack, which small devices need.
     fn sign_choosing(
         &self,
-        message: &[u8],
+        framed: Framed,
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
     ) -> [u8; SIGNATURE_BYTES] {
-        let (randomizer, digest, tries) = self.randomizer(message);
+        let (randomizer, digest, tries) = self.randomizer(framed);
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
         let mut candidate = Zeroizing::new(vec![0; SIGNATURE_BYTES]);
@@ -250,14 +276,19 @@ impl SigningKey {
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
-    /// takes the message, so the randomizer depends on it through the secret key. The counter
-    /// comes last, so the BLAKE2b state after the message is computed once and each trial appends
-    /// four bytes.
+    /// takes the framed message, so the randomizer depends on it through the secret key. The
+    /// counter comes last, so the BLAKE2b state after the message is computed once and each trial
+    /// appends four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
-    fn randomizer(&self, message: &[u8]) -> (Node, MessageDigest, u32) {
-        let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
-        mac.update(MESSAGE_LABEL);
-        mac.update(message);
+    fn randomizer(&self, framed: Framed) -> (Node, MessageDigest, u32) {
+        let mut mac = KeyedBlake2b::personalized(
+            &self.sk_prf[..],
+            RANDOMIZER_PERSONALIZATION,
+            &self.public_key[..N],
+        );
+        for piece in framed.pieces() {
+            mac.update(piece);
+        }
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
@@ -265,7 +296,7 @@ impl SigningKey {
             attempt.finalize_into(&mut tag);
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest(&randomizer, &self.public_key, message);
+            let digest = message_digest(&randomizer, &self.public_key, framed);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {

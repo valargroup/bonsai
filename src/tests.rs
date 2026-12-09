@@ -2,14 +2,18 @@
 //!
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
-use crate::hash::{fold_path, inner_hash, message_digest, message_hash, Hashes, Position, Reader};
+use crate::hash::{
+    fold_path, inner_hash, message_digest, message_hash, Framed, Hashes, PersonalBlake2b, Position,
+    Reader,
+};
 use crate::params::{
-    DIGEST_LABEL, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, MESSAGE_LABEL, N,
-    PARAMETER_BLOCK, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_BYTES,
-    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
+    MAX_CONTEXT_BYTES, MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_POSITION_BITS,
+    PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
+    WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
-use crate::{fors, verify, wots, KeyMode, SigningKey};
+use crate::{fors, verify, wots, Error, KeyMode, SigningKey};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
@@ -76,6 +80,7 @@ struct Case {
     valid: bool,
     public_key: Vec<u8>,
     message: Vec<u8>,
+    context: Vec<u8>,
     signature: Vec<u8>,
     /// Present when the signature is the reference signer's honest output.
     inputs: Option<KeyInputs>,
@@ -96,10 +101,16 @@ struct Trace {
     layer_roots: [[u8; N]; HEIGHTS.len()],
 }
 
-fn trace(public_key: &[u8; PUBLIC_KEY_BYTES], message: &[u8], signature: &[u8]) -> Trace {
+fn trace(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    context: &[u8],
+    signature: &[u8],
+) -> Trace {
     let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut signature = Reader(signature);
-    let digest = message_digest(&signature.node(), public_key, message);
+    let framed = Framed::new(context, message).unwrap();
+    let digest = message_digest(&signature.node(), public_key, framed);
     let fors_public_key = fors::public_key_from_signature(&hashes, &digest, &mut signature);
     let mut signed = fors_public_key;
     let mut index = digest.index;
@@ -145,15 +156,16 @@ const DIGIT_SUM_CASES: [&str; HEIGHTS.len()] = [
 
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
-    let mut honest = |name, comment, inputs: KeyInputs, message: Vec<u8>| {
+    let mut honest = |name, comment, inputs: KeyInputs, message: Vec<u8>, context: Vec<u8>| {
         let key = key(inputs);
-        let signature = key.sign(&message).to_vec();
+        let signature = key.sign(&message, &context).unwrap().to_vec();
         cases.push(Case {
             name,
             comment,
             valid: true,
             public_key: key.public_key().to_vec(),
             message,
+            context,
             signature,
             inputs: Some(inputs),
         });
@@ -163,11 +175,13 @@ fn cases() -> Vec<Case> {
         "The first message of the Ledger research firmware, also stored as 130.sig.",
         fixture_inputs(0),
         fixture_message(130),
+        Vec::new(),
     );
     honest(
         "empty-message",
         "A message of no bytes.",
         counting_inputs(),
+        Vec::new(),
         Vec::new(),
     );
     honest(
@@ -175,29 +189,51 @@ fn cases() -> Vec<Case> {
         "A message the size of a transaction digest.",
         counting_inputs(),
         (0..32).collect(),
+        Vec::new(),
+    );
+    honest(
+        "32-byte-message-with-context",
+        "The message of 32-byte-message under a 15-byte context.",
+        counting_inputs(),
+        (0..32).collect(),
+        b"Bonsai test ctx".to_vec(),
+    );
+    honest(
+        "longest-context",
+        "An empty message under a context of 255 bytes, the longest allowed.",
+        counting_inputs(),
+        Vec::new(),
+        longest_context(),
     );
     honest(
         "long-message",
         "A 300-byte message under all-zero seeds.",
         ZERO_INPUTS,
         (0..300).map(|i| (i * 7 % 256) as u8).collect(),
+        Vec::new(),
     );
 
     let inputs = counting_inputs();
     let signer = key(inputs);
     let public_key = signer.public_key().to_vec();
     let message: Vec<u8> = (0..32).collect();
-    let signature = signer.sign(&message).to_vec();
+    let signature = signer.sign(&message, &[]).unwrap().to_vec();
+    let mut invalid_in =
+        |name, comment, public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]| {
+            cases.push(Case {
+                name,
+                comment,
+                valid: false,
+                public_key: public_key.to_vec(),
+                message: message.to_vec(),
+                context: context.to_vec(),
+                signature: signature.to_vec(),
+                inputs: None,
+            });
+        };
+    // Most invalid cases use the empty context.
     let mut invalid = |name, comment, public_key: &[u8], message: &[u8], signature: &[u8]| {
-        cases.push(Case {
-            name,
-            comment,
-            valid: false,
-            public_key: public_key.to_vec(),
-            message: message.to_vec(),
-            signature: signature.to_vec(),
-            inputs: None,
-        });
+        invalid_in(name, comment, public_key, message, &[], signature)
     };
 
     invalid(
@@ -205,7 +241,7 @@ fn cases() -> Vec<Case> {
         "A valid signature of a different message under the same key.",
         &public_key,
         &message,
-        &signer.sign(b"another message"),
+        &signer.sign(b"another message", &[]).unwrap(),
     );
     for (layer, name) in DIGIT_SUM_CASES.into_iter().enumerate() {
         invalid(
@@ -215,7 +251,7 @@ fn cases() -> Vec<Case> {
              recovers the right root, so only the digit-sum rule rejects it.",
             &public_key,
             &message,
-            &signer.sign_with(&message, |at, clear, sum| {
+            &signer.sign_with(&message, &[], |at, clear, sum| {
                 clear && ((sum == WOTS_DIGIT_SUM) != (at == layer))
             }),
         );
@@ -230,7 +266,7 @@ fn cases() -> Vec<Case> {
             "All digits sum to 232, but the leading digest bit is set in this layer.",
             &public_key,
             &message,
-            &signer.sign_with(&message, |at, clear, sum| {
+            &signer.sign_with(&message, &[], |at, clear, sum| {
                 sum == WOTS_DIGIT_SUM && (clear != (at == layer))
             }),
         );
@@ -337,9 +373,48 @@ fn cases() -> Vec<Case> {
         &signature,
     );
 
+    // The framing 0 || len(ctx) || ctx || M must keep every context apart from every other.
+    invalid_in(
+        "context-added",
+        "A valid signature of 32-byte-message, made under the empty context, checked under a \
+         context of one zero byte.",
+        &public_key,
+        &message,
+        &[0],
+        &signature,
+    );
+    let context = b"Bonsai test ctx";
+    let with_context = signer.sign(&message, context).unwrap();
+    invalid_in(
+        "context-dropped",
+        "The signature of 32-byte-message-with-context, checked under the empty context.",
+        &public_key,
+        &message,
+        &[],
+        &with_context,
+    );
+    invalid_in(
+        "context-moved-into-message",
+        "The signature of 32-byte-message-with-context, checked with the context moved to the \
+         front of the message and an empty context.",
+        &public_key,
+        &[&context[..], &message].concat(),
+        &[],
+        &with_context,
+    );
+    invalid_in(
+        "context-too-long",
+        "A signature of the empty message under the first 255 context bytes of \
+         longest-context, checked under 256 bytes. No context over 255 bytes is valid.",
+        &public_key,
+        &[],
+        &[&longest_context()[..], &[0]].concat(),
+        &signer.sign(&[], &longest_context()).unwrap(),
+    );
+
     // Pass over the smallest qualifying counter in the bottom layer and take the next one.
     let passed_over = Cell::new(false);
-    let second_counter = signer.sign_with(&message, |at, clear, sum| {
+    let second_counter = signer.sign_with(&message, &[], |at, clear, sum| {
         clear && sum == WOTS_DIGIT_SUM && (at != 0 || passed_over.replace(true))
     });
     cases.push(Case {
@@ -352,10 +427,18 @@ fn cases() -> Vec<Case> {
         valid: true,
         public_key,
         message,
+        context: Vec::new(),
         signature: second_counter.to_vec(),
         inputs: None,
     });
     cases
+}
+
+/// A context of the longest allowed length.
+fn longest_context() -> Vec<u8> {
+    (0..MAX_CONTEXT_BYTES)
+        .map(|i| (i * 11 % 256) as u8)
+        .collect()
 }
 
 /// The valid case whose bottom layer uses a counter other than the smallest.
@@ -366,9 +449,10 @@ const SECOND_COUNTER_CASE: &str = "second-counter-in-layer-0";
 fn smallest_counters(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     message: &[u8],
+    context: &[u8],
     signature: &[u8],
 ) -> [bool; HEIGHTS.len()] {
-    let trace = trace(public_key, message, signature);
+    let trace = trace(public_key, message, context, signature);
     let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut index = trace.hypertree_index;
     core::array::from_fn(|layer| {
@@ -388,14 +472,23 @@ fn smallest_counters(
 }
 
 /// The randomizer for one counter, with the BLAKE2b message laid out as the specification gives it:
-/// the public seed, the message label, the message, then the counter.
-fn randomizer_for(sk_prf: &[u8; N], public_key: &[u8], message: &[u8], counter: u32) -> [u8; N] {
+/// the public seed, a zero byte, the context length, the context, the message, then the counter,
+/// keyed by SK.prf and personalized with `ZPQB2SB160RND-v2`.
+fn randomizer_for(
+    sk_prf: &[u8; N],
+    public_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    counter: u32,
+) -> [u8; N] {
     let mut transcript = public_key[..N].to_vec();
-    transcript.extend(b"ZPQ-B2SB-160/FORS/v1");
+    transcript.extend([0, u8::try_from(context.len()).unwrap()]);
+    transcript.extend(context);
     transcript.extend(message);
     transcript.extend(counter.to_be_bytes());
-    assert_eq!(transcript.len(), 44 + message.len());
-    let mut mac = Blake2bMac512::new_from_slice(sk_prf).unwrap();
+    assert_eq!(transcript.len(), 26 + context.len() + message.len());
+    let mut mac =
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQB2SB160RND-v2").unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -416,7 +509,13 @@ fn randomizer_counter(case: &Case) -> u32 {
     let (_, sk_prf) = derive_secrets(&secret, mode_of(case));
     (0..1 << 20)
         .find(|&counter| {
-            randomizer_for(&sk_prf, &case.public_key, &case.message, counter) == case.signature[..N]
+            randomizer_for(
+                &sk_prf,
+                &case.public_key,
+                &case.message,
+                &case.context,
+                counter,
+            ) == case.signature[..N]
         })
         .expect("the randomizer comes from a counter below 2^20")
 }
@@ -430,12 +529,12 @@ fn custody_case() -> Case {
     let (message, signature) = (0u32..)
         .find_map(|i| {
             let message = fixture_message(i);
-            let signature = custody.sign(&message);
-            let info = trace(&public_key, &message, &signature);
+            let signature = custody.sign(&message, &[]).unwrap();
+            let info = trace(&public_key, &message, &[], &signature);
             (info.hypertree_index >= 1 << 31).then_some((message, signature))
         })
         .unwrap();
-    assert!(verify(&public_key, &message, &signature));
+    assert!(verify(&public_key, &message, &[], &signature));
     let mut secret = inputs.secret;
     let (serial, _) = SigningKey::build(
         KeyMode::Custody,
@@ -445,13 +544,14 @@ fn custody_case() -> Case {
         crate::trace::Stopwatch::off,
     );
     assert_eq!(serial.public_key(), public_key);
-    assert_eq!(serial.sign(&message), signature);
+    assert_eq!(serial.sign(&message, &[]), Ok(signature));
     Case {
         name: "custody-high-position",
         comment: "Full top tree, position bit 31 set.",
         valid: true,
         public_key: public_key.to_vec(),
         message,
+        context: Vec::new(),
         signature: signature.to_vec(),
         inputs: Some(inputs),
     }
@@ -477,11 +577,12 @@ fn json(cases: &[Case]) -> String {
             ("valid", case.valid.to_string()),
             ("public_key", format!("\"{}\"", hex(&case.public_key))),
             ("message", format!("\"{}\"", hex(&case.message))),
+            ("context", format!("\"{}\"", hex(&case.context))),
             ("signature", format!("\"{}\"", hex(&case.signature))),
         ];
         if let Some(KeyInputs { secret, pk_seed }) = case.inputs {
             let public_key = case.public_key.as_slice().try_into().unwrap();
-            let trace = trace(public_key, &case.message, &case.signature);
+            let trace = trace(public_key, &case.message, &case.context, &case.signature);
             let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
             let mode = mode_of(case);
             let custody = mode == KeyMode::Custody;
@@ -535,7 +636,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     let mut sums = String::new();
     for number in 130..140 {
         let message = fixture_message(number);
-        let signature = signer.sign(&message);
+        let signature = signer.sign(&message, &[]).unwrap();
         sums += &format!("{}  {number}.sig\n", hex(&Sha256::digest(signature)));
         files.push((format!("{number}.msg"), message));
         files.push((format!("{number}.sig"), signature.to_vec()));
@@ -547,7 +648,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         let signer = key(ledger_inputs(iteration, [9, 10, 11]));
         let mut message = b"keystone pq signature benchmark "[..28].to_vec();
         message.extend(iteration.to_be_bytes());
-        let fingerprint = Sha256::digest(signer.sign(&message));
+        let fingerprint = Sha256::digest(signer.sign(&message, &[]).unwrap());
         bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
     }
     files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
@@ -576,7 +677,12 @@ fn vectors_on_disk_are_the_reference_signer_output() {
 fn cases_verify_as_labelled() {
     for case in cases() {
         assert_eq!(
-            verify(&case.public_key, &case.message, &case.signature),
+            verify(
+                &case.public_key,
+                &case.message,
+                &case.context,
+                &case.signature
+            ),
             case.valid,
             "{}",
             case.name
@@ -593,7 +699,7 @@ fn each_rule_case_breaks_only_its_rule() {
         let case = cases.iter().find(|case| case.name == name).unwrap();
         assert!(!case.valid, "{name}");
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
-        let trace = trace(public_key, &case.message, &case.signature);
+        let trace = trace(public_key, &case.message, &case.context, &case.signature);
         assert_eq!(
             trace.layer_roots[HEIGHTS.len() - 1],
             public_key[N..],
@@ -622,7 +728,7 @@ fn each_rule_case_breaks_only_its_rule() {
     let honest = find("32-byte-message");
     let sibling = find("pruned-sibling-changed");
     let public_key = honest.public_key.as_slice().try_into().unwrap();
-    let sibling_trace = trace(public_key, &honest.message, &sibling.signature);
+    let sibling_trace = trace(public_key, &honest.message, &[], &sibling.signature);
     assert_ne!(
         sibling_trace.layer_roots[HEIGHTS.len() - 1],
         public_key[N..]
@@ -639,12 +745,12 @@ fn each_rule_case_breaks_only_its_rule() {
     );
     let public_key: &[u8; PUBLIC_KEY_BYTES] = bent.public_key.as_slice().try_into().unwrap();
     assert_eq!(
-        smallest_counters(public_key, &bent.message, &bent.signature),
+        smallest_counters(public_key, &bent.message, &[], &bent.signature),
         [false, true, true]
     );
     let (bent_trace, honest_trace) = (
-        trace(public_key, &bent.message, &bent.signature),
-        trace(public_key, &honest.message, &honest.signature),
+        trace(public_key, &bent.message, &[], &bent.signature),
+        trace(public_key, &honest.message, &[], &honest.signature),
     );
     assert!(bent_trace.counters[0] > honest_trace.counters[0]);
     assert_eq!(bent_trace.counters[1..], honest_trace.counters[1..]);
@@ -672,7 +778,7 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
     for case in honest {
         let public_key = case.public_key.as_slice().try_into().unwrap();
         assert_eq!(
-            smallest_counters(public_key, &case.message, &case.signature),
+            smallest_counters(public_key, &case.message, &case.context, &case.signature),
             [true; HEIGHTS.len()],
             "{}",
             case.name
@@ -684,27 +790,63 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_inputs());
     let public_key = signer.public_key();
-    // Exercise BLAKE2b-512 final block boundaries in both message-dependent inputs.
+    // Exercise BLAKE2b-512 block boundaries in both message-dependent inputs. With the empty
+    // context, the first digest stage fills its first block at 66 message bytes and its second
+    // at 194. The randomizer input, after the key block, fills its first block at 102 bytes with
+    // the counter and at 106 without it.
     for length in [
-        0, 1, 19, 20, 31, 32, 35, 36, 47, 48, 49, 83, 84, 85, 87, 88, 89, 127, 128, 129, 175, 176,
-        177, 300,
+        0, 1, 19, 20, 31, 32, 47, 48, 49, 65, 66, 67, 68, 69, 101, 102, 103, 105, 106, 107, 127,
+        128, 129, 193, 194, 195, 300,
     ] {
         let message: Vec<u8> = (0..length).map(|i| i as u8).collect();
-        let signature = signer.sign(&message);
-        assert!(verify(&public_key, &message, &signature), "length {length}");
+        let signature = signer.sign(&message, &[]).unwrap();
         assert!(
-            signature == signer.sign(&message),
+            verify(&public_key, &message, &[], &signature),
+            "length {length}"
+        );
+        assert!(
+            Ok(signature) == signer.sign(&message, &[]),
             "signing is deterministic"
         );
         assert_eq!(
-            smallest_counters(&public_key, &message, &signature),
+            smallest_counters(&public_key, &message, &[], &signature),
             [true; HEIGHTS.len()],
             "length {length}"
         );
         let mut longer = message.clone();
         longer.push(0);
-        assert!(!verify(&public_key, &longer, &signature), "length {length}");
+        assert!(
+            !verify(&public_key, &longer, &[], &signature),
+            "length {length}"
+        );
     }
+}
+
+/// A context of up to 255 bytes signs and verifies only under itself. A longer one is refused
+/// by the signer and rejected by the verifier.
+#[test]
+fn contexts_up_to_255_bytes_bind_the_signature() {
+    let signer = key(counting_inputs());
+    let public_key = signer.public_key();
+    let message = b"message";
+    let longest = longest_context();
+    for length in [0, 1, 2, 64, MAX_CONTEXT_BYTES] {
+        let context = &longest[..length];
+        let signature = signer.sign(message, context).unwrap();
+        assert!(verify(&public_key, message, context, &signature));
+        assert!(!verify(
+            &public_key,
+            message,
+            &longest[..length ^ 1],
+            &signature
+        ));
+    }
+    let too_long = vec![0; MAX_CONTEXT_BYTES + 1];
+    assert_eq!(signer.sign(message, &too_long), Err(Error::ContextTooLong));
+    let signature = signer
+        .sign(message, &too_long[..MAX_CONTEXT_BYTES])
+        .unwrap();
+    assert!(!verify(&public_key, message, &too_long, &signature));
 }
 
 /// A traced key setup and signature give the same key and signature as the untraced calls,
@@ -738,9 +880,9 @@ fn tracing_changes_nothing_and_counts_every_hash() {
 
     let message = fixture_message(1);
     crate::trace::reset();
-    let (signature, sign) = traced.sign_traced(&message, &mut clock);
+    let (signature, sign) = traced.sign_traced(&message, &[], &mut clock).unwrap();
     let counts = crate::trace::counts();
-    assert!(signature == traced.sign(&message));
+    assert!(Ok(signature) == traced.sign(&message, &[]));
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
     // Both lower trees rebuild their live one-time keys.
@@ -775,6 +917,15 @@ fn digits_skip_exactly_the_leading_bit() {
     }
 }
 
+/// BLAKE2b-512 of the 0.4.0-rc.1 parameter block, which listed the in-band message and digest
+/// labels.
+const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
+    0xc8, 0xce, 0x70, 0x18, 0x3b, 0x04, 0x5a, 0x85, 0x6d, 0x5b, 0xcb, 0xf1, 0x35, 0xf3, 0x46, 0xe0,
+    0xe3, 0x62, 0x1f, 0x78, 0xee, 0xd2, 0x39, 0x20, 0x4c, 0x5f, 0xe1, 0x70, 0x72, 0xa1, 0x19, 0xe4,
+    0x82, 0xff, 0xec, 0xe1, 0x9d, 0xf9, 0x68, 0xd9, 0x44, 0x3a, 0xc8, 0x41, 0x64, 0xb2, 0xf6, 0x08,
+    0xfa, 0x32, 0xb0, 0x4a, 0x42, 0x9d, 0xe7, 0x8b, 0x5c, 0xd2, 0x86, 0xef, 0x93, 0xdd, 0x63, 0xcf,
+];
+
 /// Key derivation hashes the parameter block, and the specification publishes that hash.
 /// Changing a parameter or label on purpose changes every key: update the specification, the
 /// Ledger signer's copy of the block and the vectors with it.
@@ -782,7 +933,7 @@ fn digits_skip_exactly_the_leading_bit() {
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "c8ce70183b045a856d5bcbf135f346e0e3621f78eed239204c5fe17072a119e482ffece19df968d9443ac84164b2f608fa32b04a429de78b5cd286ef93dd63cf"
+        "b2943272bba28a206aa7b5dd17309a20b19658ba16f763f4b20806206e652c16dafa5075b1392822e0fb9e630dbaa20d12f1ee5e96cd30244915f6e93f8178dc"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -790,22 +941,19 @@ fn key_derivation_binds_the_published_parameter_block() {
         let derived = derive_secrets(&key, mode);
         for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
-            let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
+            let mut message = b"ZPQ-B2SB-160/key/v2".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
             let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
-            // The previous parameter block ended before the parent hash name.
-            // Even with identical v1 labels, neither secret may be reused.
-            let previous = PARAMETER_BLOCK
-                .strip_suffix(b"\x00\x00\x00\x0bBLAKE2s-256")
-                .unwrap();
+            // 0.4.0-rc.1 derived its secrets with the v1 key label and a parameter block of the
+            // in-band message labels. No secret of the personalized revision may equal one.
             let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
-            old.update(KEY_LABEL);
+            old.update(b"ZPQ-B2SB-160/key/v1");
             old.update(&[mode as u8, role]);
-            old.update(&Blake2b512::digest(previous));
+            old.update(&PREVIOUS_PARAMETER_HASH);
             assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
             secrets.push(secret);
         }
@@ -863,8 +1011,10 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {
-            let randomizer = randomizer_for(&sk_prf, public_key, &case.message, counter);
-            message_digest(&randomizer, public_key, &case.message).index
+            let randomizer =
+                randomizer_for(&sk_prf, public_key, &case.message, &case.context, counter);
+            let framed = Framed::new(&case.context, &case.message).unwrap();
+            message_digest(&randomizer, public_key, framed).index
         };
         match mode_of(&case) {
             KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
@@ -881,39 +1031,64 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
 }
 
 /// The two stages of the message digest, built byte for byte as the specification lays them out.
-/// Each starts with its own 20-byte label, and the digest's input is always 128 bytes.
+/// Neither has an in-band label: each stage has its own BLAKE2b personalization instead. The
+/// digest's input is always 104 bytes.
 #[test]
 fn message_hashes_follow_the_specified_layout() {
     let public_key: [u8; PUBLIC_KEY_BYTES] = core::array::from_fn(|i| i as u8);
     let randomizer = [0xa5; N];
-    for message in [&b""[..], b"short", &[0x77; 48], &[0x77; 300]] {
+    for (message, context) in [
+        (&b""[..], &b""[..]),
+        (b"short", b""),
+        (&[0x77; 66], b""),
+        (&[0x77; 300], b"ctx"),
+        (b"", &[0x11; 255]),
+    ] {
+        let framed = Framed::new(context, message).unwrap();
         let inner_input = [
-            b"ZPQ-B2SB-160/FORS/v1",
             &randomizer[..],
             &public_key[..],
+            &[0, context.len() as u8],
+            context,
             message,
         ]
         .concat();
-        let inner: [u8; 64] = Blake2b512::digest(&inner_input).into();
-        assert_eq!(inner, inner_hash(&randomizer, &public_key, message));
+        let inner = PersonalBlake2b::new(b"ZPQB2SB160MSG-v2")
+            .chain_update(&inner_input)
+            .finalize();
+        assert_eq!(inner, inner_hash(&randomizer, &public_key, framed));
 
-        let digest_input = [
-            b"ZPQ-B2SB-160/DGST/v1",
-            &randomizer[..],
-            &public_key[..N],
-            &inner[..],
-            &[0; 4],
-        ]
-        .concat();
-        let digest: [u8; 64] = Blake2b512::digest(&digest_input).into();
-        assert_eq!(digest, message_hash(&randomizer, &public_key, message));
+        let digest_input = [&randomizer[..], &public_key[..N], &inner[..]].concat();
+        let digest = PersonalBlake2b::new(b"ZPQB2SB160DGS-v2")
+            .chain_update(&digest_input)
+            .finalize();
+        assert_eq!(digest, message_hash(&randomizer, &public_key, framed));
 
-        assert_eq!(inner_input.len(), 80 + message.len());
-        assert_eq!(digest_input.len(), 128);
-        assert_eq!(&inner_input[..20], MESSAGE_LABEL);
-        assert_eq!(&digest_input[..20], DIGEST_LABEL);
-        assert_ne!(MESSAGE_LABEL, DIGEST_LABEL);
+        assert_eq!(inner_input.len(), 62 + context.len() + message.len());
+        assert_eq!(digest_input.len(), 104);
     }
+    // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQB2SB160MSG-v2"),
+    // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQB2SB160DGS-v2").
+    let framed = Framed::new(&[], &[]).unwrap();
+    assert_eq!(
+        hex(&inner_hash(&randomizer, &public_key, framed)),
+        "36b5f69302e15f5dae57ad4f6e72bc94aad413a23b2a9c914bd266fa8ef98fefaa1051082d1fcdcf26e2122913d62668e7ebebf630ea674e1147d9ce9eeee4ed"
+    );
+    assert_eq!(
+        hex(&message_hash(&randomizer, &public_key, framed)),
+        "ab6a76c0fcce618ff8004dc65fa9970d7676a9a87e7e105dc6041cf1bc250c6ac8a77dc8d65b493c9105fe01b5a445287d3fdb4cd1a2801ce035d37257c86caf"
+    );
+    // Personalization changes the function: without it the same input hashes differently.
+    assert_ne!(
+        Blake2b512::digest([&randomizer[..], &public_key[..], &[0, 0]].concat())[..],
+        inner_hash(&randomizer, &public_key, framed)[..]
+    );
+    let personalizations = [
+        MESSAGE_PERSONALIZATION,
+        DIGEST_PERSONALIZATION,
+        RANDOMIZER_PERSONALIZATION,
+    ];
+    assert_eq!(BTreeSet::from(personalizations).len(), 3);
 }
 
 #[test]
@@ -943,18 +1118,22 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
     for key in [&key[..20], &key[..]] {
         for len in [1, 123, 124, 125, 127, 128, 129, 256, 300] {
             let message = vec![0x42; len];
-            let mut prefix = KeyedBlake2b::new(key, &message[..1]);
-            prefix.update(&[]);
-            prefix.update(&message[1..]);
-            for counter in [0u32, 255, 256, u32::MAX] {
-                let mut attempt = prefix.clone();
-                attempt.update(&counter.to_be_bytes());
-                let mut reference = Blake2bMac512::new_from_slice(key).unwrap();
-                reference.update(&message);
-                reference.update(&counter.to_be_bytes());
-                let mut tag = [0; 64];
-                attempt.finalize_into(&mut tag);
-                assert_eq!(tag[..], reference.finalize().into_bytes()[..]);
+            for personalization in [&b""[..], RANDOMIZER_PERSONALIZATION] {
+                let mut prefix = KeyedBlake2b::personalized(key, personalization, &message[..1]);
+                prefix.update(&[]);
+                prefix.update(&message[1..]);
+                for counter in [0u32, 255, 256, u32::MAX] {
+                    let mut attempt = prefix.clone();
+                    attempt.update(&counter.to_be_bytes());
+                    let mut reference =
+                        Blake2bMac512::new_with_salt_and_personal(key, &[], personalization)
+                            .unwrap();
+                    reference.update(&message);
+                    reference.update(&counter.to_be_bytes());
+                    let mut tag = [0; 64];
+                    attempt.finalize_into(&mut tag);
+                    assert_eq!(tag[..], reference.finalize().into_bytes()[..]);
+                }
             }
         }
     }
@@ -974,7 +1153,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "4ea9596e1d573a00e7004ef2706460adcf70447c");
+    assert_eq!(hex(&seed[..]), "0f61d5804c60c83e6ca00d12e693011356b8e4d4");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],
