@@ -64,12 +64,12 @@ pub const SIGNATURE_BYTES: usize =
 pub(crate) const PERSONALIZATION_BYTES: usize = 16;
 /// BLAKE2b personalization of the first stage of the message digest. Personalization changes the
 /// initial state, so no input of this call is an input of any other BLAKE2b call in the scheme.
-pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160MSG-v2";
+pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160MSG-v1";
 /// BLAKE2b personalization of the second stage of the message digest.
-pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160DGS-v2";
+pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160DGS-v1";
 /// BLAKE2b personalization of the keyed randomizer derivation.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160RND-v2";
+pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160RND-v1";
 /// Longest signing context, in bytes. Its length is framed as one byte, as in FIPS 205.
 pub const MAX_CONTEXT_BYTES: usize = 255;
 /// Label hashed when deriving one-time-signature digits.
@@ -80,7 +80,7 @@ pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
 /// address layout or how digits are read.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v2";
+pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
 /// The scheme labels, the message-hash personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
@@ -171,9 +171,9 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x10ZPQB2SB160MSG-v2\
-    \x00\x00\x00\x10ZPQB2SB160DGS-v2\
-    \x00\x00\x00\x10ZPQB2SB160RND-v2\
+    \x00\x00\x00\x10ZPQB2SB160MSG-v1\
+    \x00\x00\x00\x10ZPQB2SB160DGS-v1\
+    \x00\x00\x00\x10ZPQB2SB160RND-v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
     \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
     \x00\x00\x00\x0bBLAKE2s-256";

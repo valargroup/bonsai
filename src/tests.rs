@@ -473,7 +473,7 @@ fn smallest_counters(
 
 /// The randomizer for one counter, with the BLAKE2b message laid out as the specification gives it:
 /// the public seed, a zero byte, the context length, the context, the message, then the counter,
-/// keyed by SK.prf and personalized with `ZPQB2SB160RND-v2`.
+/// keyed by SK.prf and personalized with `ZPQB2SB160RND-v1`.
 fn randomizer_for(
     sk_prf: &[u8; N],
     public_key: &[u8],
@@ -488,7 +488,7 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQB2SB160RND-v2").unwrap();
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQB2SB160RND-v1").unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -917,8 +917,8 @@ fn digits_skip_exactly_the_leading_bit() {
     }
 }
 
-/// BLAKE2b-512 of the 0.4.0-rc.1 parameter block, which listed the in-band message and digest
-/// labels.
+/// BLAKE2b-512 of the parameter block of the construction with in-band message and digest
+/// labels, as published in 0.4.0-rc.1.
 const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
     0xc8, 0xce, 0x70, 0x18, 0x3b, 0x04, 0x5a, 0x85, 0x6d, 0x5b, 0xcb, 0xf1, 0x35, 0xf3, 0x46, 0xe0,
     0xe3, 0x62, 0x1f, 0x78, 0xee, 0xd2, 0x39, 0x20, 0x4c, 0x5f, 0xe1, 0x70, 0x72, 0xa1, 0x19, 0xe4,
@@ -933,7 +933,7 @@ const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "b2943272bba28a206aa7b5dd17309a20b19658ba16f763f4b20806206e652c16dafa5075b1392822e0fb9e630dbaa20d12f1ee5e96cd30244915f6e93f8178dc"
+        "7ab062e03365415d1a10f09ed62b960384b15ef02a7a087eeaddb3355489154e933c2ecd65903150441ff06dc846362b993ad3101a9f77b5596075a9e162a018"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -941,17 +941,17 @@ fn key_derivation_binds_the_published_parameter_block() {
         let derived = derive_secrets(&key, mode);
         for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
-            let mut message = b"ZPQ-B2SB-160/key/v2".to_vec();
+            let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
             message.extend([mode as u8, role]);
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 85));
             let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
-            // 0.4.0-rc.1 derived its secrets with the v1 key label and a parameter block of the
-            // in-band message labels. No secret of the personalized revision may equal one.
+            // The construction with in-band message labels used the same key label with its own
+            // parameter block. Only the block changed, and no secret here may equal one of it.
             let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
-            old.update(b"ZPQ-B2SB-160/key/v1");
+            old.update(KEY_LABEL);
             old.update(&[mode as u8, role]);
             old.update(&PREVIOUS_PARAMETER_HASH);
             assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
@@ -1053,13 +1053,13 @@ fn message_hashes_follow_the_specified_layout() {
             message,
         ]
         .concat();
-        let inner = PersonalBlake2b::new(b"ZPQB2SB160MSG-v2")
+        let inner = PersonalBlake2b::new(b"ZPQB2SB160MSG-v1")
             .chain_update(&inner_input)
             .finalize();
         assert_eq!(inner, inner_hash(&randomizer, &public_key, framed));
 
         let digest_input = [&randomizer[..], &public_key[..N], &inner[..]].concat();
-        let digest = PersonalBlake2b::new(b"ZPQB2SB160DGS-v2")
+        let digest = PersonalBlake2b::new(b"ZPQB2SB160DGS-v1")
             .chain_update(&digest_input)
             .finalize();
         assert_eq!(digest, message_hash(&randomizer, &public_key, framed));
@@ -1067,16 +1067,16 @@ fn message_hashes_follow_the_specified_layout() {
         assert_eq!(inner_input.len(), 62 + context.len() + message.len());
         assert_eq!(digest_input.len(), 104);
     }
-    // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQB2SB160MSG-v2"),
-    // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQB2SB160DGS-v2").
+    // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQB2SB160MSG-v1"),
+    // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQB2SB160DGS-v1").
     let framed = Framed::new(&[], &[]).unwrap();
     assert_eq!(
         hex(&inner_hash(&randomizer, &public_key, framed)),
-        "36b5f69302e15f5dae57ad4f6e72bc94aad413a23b2a9c914bd266fa8ef98fefaa1051082d1fcdcf26e2122913d62668e7ebebf630ea674e1147d9ce9eeee4ed"
+        "46e9437ba1933e00e871d2cc36e74d97429e1d62741299a6c94ecdad6a114de37bffdb7157836d172fa578b10e170f5b7d7941f063d13d4489817f6a390c766c"
     );
     assert_eq!(
         hex(&message_hash(&randomizer, &public_key, framed)),
-        "ab6a76c0fcce618ff8004dc65fa9970d7676a9a87e7e105dc6041cf1bc250c6ac8a77dc8d65b493c9105fe01b5a445287d3fdb4cd1a2801ce035d37257c86caf"
+        "e75c88983711d69e71bdb9033f48614bfb64e0a84209be3796749e3330e9aa5060180857b92ac56dfc1a16f50132819ef45460f6e1d921e0e74911ca5b229d40"
     );
     // Personalization changes the function: without it the same input hashes differently.
     assert_ne!(
@@ -1153,7 +1153,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "0f61d5804c60c83e6ca00d12e693011356b8e4d4");
+    assert_eq!(hex(&seed[..]), "d070862aaffeaa6a7234ce6ad4c03f7ef50dd236");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

@@ -16,7 +16,7 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
-KEY_LABEL = b"ZPQ-B2SB-160/key/v2"
+KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -169,10 +169,10 @@ class Vectors(unittest.TestCase):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
         first = randomizer + pk + b"\0\0"
-        second = randomizer + pk[:20] + hashlib.blake2b(first, person=b"ZPQB2SB160MSG-v2").digest()
+        second = randomizer + pk[:20] + hashlib.blake2b(first, person=b"ZPQB2SB160MSG-v1").digest()
         self.assertEqual((len(first), len(second)), (62, 104))
         self.assertEqual(message_hash(randomizer, pk, b""),
-                         hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v2").digest())
+                         hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v1").digest())
 
     def test_personalizations_are_distinct_and_sixteen_bytes(self):
         names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION)

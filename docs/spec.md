@@ -215,12 +215,12 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | One-time signature | 53 base-8 digits, seven steps per chain, leading digest bit zero and digit sum 232 |
 | Counter per layer | 4 bytes, big-endian |
 | Context | 0 to 255 bytes |
-| First digest stage personalization `[MSG]` | ASCII `ZPQB2SB160MSG-v2` |
-| Digest personalization `[DGS]` | ASCII `ZPQB2SB160DGS-v2` |
-| Randomizer personalization `[RND]` | ASCII `ZPQB2SB160RND-v2` |
+| First digest stage personalization `[MSG]` | ASCII `ZPQB2SB160MSG-v1` |
+| Digest personalization `[DGS]` | ASCII `ZPQB2SB160DGS-v1` |
+| Randomizer personalization `[RND]` | ASCII `ZPQB2SB160RND-v1` |
 | Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
 | Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
-| Key label | ASCII `ZPQ-B2SB-160/key/v2` |
+| Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -289,11 +289,11 @@ Key generation takes a 40-byte secret K, a 20-byte public seed S and a mode. Enc
 
 **The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same K and S in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
 
-The same uniqueness requirement applies across scheme revisions. The key label and the parameter block separate the two signing secrets across revisions, and the personalizations separate the message digests, but F, H and T take S directly and have not changed. When creating a new key alongside a key of an earlier revision, such as 0.3.0 or 0.4.0-rc.1, choose a fresh random S or use a distinct wallet derivation path that includes the revision, mode and key index. The shared v1 digit and derived sibling labels cannot distinguish these keys.
+The same uniqueness requirement applies across scheme revisions. The parameter block separates the two signing secrets across revisions, and the personalizations separate the message digests, but F, H and T take S directly and have not changed. When creating a new key alongside a key of an earlier revision, such as 0.3.0 or 0.4.0-rc.1, choose a fresh random S or use a distinct wallet derivation path that includes the revision, mode and key index. Every revision so far uses labels named v1, so the labels cannot distinguish these keys.
 
 For role byte 0 and role byte 1, compute
 
-first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v2` || mode byte || role byte || BLAKE2b-512(P)))
+first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
@@ -317,18 +317,18 @@ P is 194 bytes. Encode each integer as be32 and each personalization, label and 
 | 52 | 4 | Required digit sum | 232 |
 | 56 | 4 | Leading digit-hash bits required to be zero | 1 |
 | 60 | 4 | Counter bytes | 4 |
-| 64 | 20 | First digest stage personalization, length 16 | `ZPQB2SB160MSG-v2` |
-| 84 | 20 | Digest personalization, length 16 | `ZPQB2SB160DGS-v2` |
-| 104 | 20 | Randomizer personalization, length 16 | `ZPQB2SB160RND-v2` |
+| 64 | 20 | First digest stage personalization, length 16 | `ZPQB2SB160MSG-v1` |
+| 84 | 20 | Digest personalization, length 16 | `ZPQB2SB160DGS-v1` |
+| 104 | 20 | Randomizer personalization, length 16 | `ZPQB2SB160RND-v1` |
 | 124 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
 | 148 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
 | 179 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `b2943272bba28a206aa7b5dd17309a20b19658ba16f763f4b20806206e652c16dafa5075b1392822e0fb9e630dbaa20d12f1ee5e96cd30244915f6e93f8178dc`.
+BLAKE2b-512(P) is `7ab062e03365415d1a10f09ed62b960384b15ef02a7a087eeaddb3355489154e933c2ecd65903150441ff06dc846362b993ad3101a9f77b5596075a9e162a018`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 
-The three personalizations carry v2. They replaced the in-band message and digest labels of 0.4.0-rc.1, which were at v1. P lists them, but the context framing and the removal of the label and padding bytes from the message hash inputs are construction changes that P does not describe, so the key label moved to v2 as well. The digit label and the derived sibling label stay at v1 because their calls did not change. Their versions name the revision of each call, not of the scheme.
+Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context framing and without the old label and padding bytes, is described by P: P lists the three personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
