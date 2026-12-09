@@ -4,7 +4,7 @@
 
 Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. A regular signer prepares 512 one-time keys. A custody signer prepares 65,536 for a longer signing lifetime. Both modes use the same verifier.
 
-**Security status.** The BLAKE2s parent hash, personalized message digest, randomizer and derived siblings, and revised parameter block require review.
+**Security status.** The BLAKE2s parent hash, personalized message digest, randomizer, derived siblings and WOTS digit hash, and revised parameter block require review.
 
 ## Use
 

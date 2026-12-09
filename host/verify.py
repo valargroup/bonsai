@@ -9,7 +9,7 @@ MESSAGE_PERSONALIZATION = b"ZPQB2SB160MSG-v1"
 DIGEST_PERSONALIZATION = b"ZPQB2SB160DGS-v1"
 RANDOMIZER_PERSONALIZATION = b"ZPQB2SB160RND-v1"
 MAX_CONTEXT_BYTES = 255
-WOTS_LABEL = b"ZPQ-B2SB-160/WOTS/v1"
+WOTS_PERSONALIZATION = b"ZPQWOTv1"
 WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.
 WOTS_DIGIT_SUM = 232    # Required sum of those digits, which replaces a checksum.
 WOTS_COUNTER_BYTES = 4
@@ -68,8 +68,8 @@ def chain(hash256, layer, tree, leaf, chain_index, value, start, end):
 
 def wots_digits(pk_seed, layer, tree, leaf, node, counter):
     """Base-8 digits, most significant first, of the hash of a signed node and a counter."""
-    data = WOTS_LABEL + pk_seed + address(layer, tree, 0, leaf) + node + counter
-    value = int.from_bytes(hashlib.blake2s(data).digest()[:NODE_BYTES], "big")
+    data = pk_seed + address(layer, tree, 0, leaf) + node + counter
+    value = int.from_bytes(hashlib.blake2s(data, person=WOTS_PERSONALIZATION).digest()[:NODE_BYTES], "big")
     if value >> (3 * WOTS_CHAINS):
         return None
     return [(value >> (i * 3)) & 7 for i in reversed(range(WOTS_CHAINS))]

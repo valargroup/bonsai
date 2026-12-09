@@ -60,7 +60,7 @@ pub const PUBLIC_KEY_BYTES: usize = 2 * N;
 pub const SIGNATURE_BYTES: usize =
     N + FORS_TREES * FORS_PROOF_BYTES + HEIGHTS.len() * WOTS_BYTES + TOTAL_HEIGHT * N;
 
-/// Bytes of a BLAKE2b personalization string.
+/// Bytes in the BLAKE2b personalization field.
 pub(crate) const PERSONALIZATION_BYTES: usize = 16;
 /// BLAKE2b personalization of the first stage of the message digest. Personalization changes the
 /// initial state, separating this stage from other BLAKE2b roles even for identical input bytes.
@@ -72,8 +72,8 @@ pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2S
 pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160RND-v1";
 /// Longest signing context, in bytes. Its length is encoded as one byte before it, as in FIPS 205.
 pub const MAX_CONTEXT_BYTES: usize = 255;
-/// Label hashed when deriving one-time-signature digits.
-pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
+/// BLAKE2s personalization for deriving one-time-signature digits.
+pub(crate) const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 /// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
 pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160PRN-v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
@@ -82,13 +82,13 @@ pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"Z
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
-/// The scheme labels, the BLAKE2b personalizations and the parent hash name in
+/// The scheme labels, the hash personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
     DIGEST_PERSONALIZATION,
     RANDOMIZER_PERSONALIZATION,
-    WOTS_LABEL,
+    WOTS_PERSONALIZATION,
     PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
@@ -174,7 +174,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x10ZPQB2SB160MSG-v1\
     \x00\x00\x00\x10ZPQB2SB160DGS-v1\
     \x00\x00\x00\x10ZPQB2SB160RND-v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
+    \x00\x00\x00\x08ZPQWOTv1\
     \x00\x00\x00\x10ZPQB2SB160PRN-v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 

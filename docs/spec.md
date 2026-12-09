@@ -218,17 +218,17 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | First digest stage personalization `[MSG]` | ASCII `ZPQB2SB160MSG-v1` |
 | Digest personalization `[DGS]` | ASCII `ZPQB2SB160DGS-v1` |
 | Randomizer personalization `[RND]` | ASCII `ZPQB2SB160RND-v1` |
-| Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
+| Digit personalization `[WOT]` | ASCII `ZPQWOTv1` |
 | Derived sibling personalization `[PRN]` | ASCII `ZPQB2SB160PRN-v1` |
 | Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
-All ASCII labels in this specification are literal bytes without a terminator. Each personalization is exactly 16 ASCII bytes, so it fills the BLAKE2b personalization field with no padding.
+All ASCII labels in this specification are literal bytes without a terminator. The BLAKE2s personalization is eight ASCII bytes and the BLAKE2b personalizations are 16 ASCII bytes. Each fills its personalization field.
 
 ## 3. Hashes and addresses
 
-Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. The first digest stage I, the digest D, the randomizer R and the derived sibling each set a personalization. The 16 bytes of `[MSG]`, `[DGS]`, `[RND]` or `[PRN]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. Every other call leaves that field zero. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
+Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. The first digest stage I, the digest D, the randomizer R and the derived sibling each set a personalization. The 16 bytes of `[MSG]`, `[DGS]`, `[RND]` or `[PRN]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. The WOTS digit hash sets bytes 24 to 31 of the BLAKE2s parameter block to `[WOT]`. All remaining calls use the default zero personalization. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
 
 The padded public seed is a full nonfinal input block. An implementation may cache its state including the byte counter. Finalize the last block exactly once.
 
@@ -253,7 +253,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 - **T**(A, X) = first20(BLAKE2b-512(S || 108 zero bytes || A || X)), for X of 18 FORS roots or 53 chain ends.
 - **Message with context.** For caller-supplied message bytes M and a context ctx of at most 255 bytes, M' = 0x00 || one byte holding the length of ctx || ctx || M. This is the encoding of FIPS 205 pure SLH-DSA. The length byte says where ctx ends, so M' determines both ctx and M: two different pairs always give two different M'. A context over 255 bytes has no encoding, and signers and verifiers reject it.
 - **Message digest.** I = BLAKE2b-512 personalized with `[MSG]` over (R || public key || M'), then D = BLAKE2b-512 personalized with `[DGS]` over (R || S || I). The input of I is 62 bytes plus the context and the message, and the input of D is exactly 104 bytes. The two personalizations give the stages distinct initial chaining values, even when the bytes being hashed coincide. The randomizer comes before the message, so two messages whose hash states collide partway through do not stay collided under a new randomizer. The public key enters I, so the same message gets unrelated digests under different keys. Read D most-significant bit first within each byte. Bits [0, 180) are eighteen ten-bit FORS indices. Bits [180, 212) are the 32-bit hypertree position J. The grinding field begins at bit 212 and has width zero. Subsequent bits are unused.
-- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256(digit label || S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 86 bytes and an input of F is 106, so the two can never be equal.
+- **Digits.** For a node V signed by the one-time key at a given layer, tree and leaf, and a four-byte counter c: G = first20(BLAKE2s-256[WOT](S || A || V || c)), where A has type 0 and words (leaf, 0, 0). Require the most significant bit of G to be zero. Read bits [1, 160) in order as 53 three-bit digits, most significant first within each digit. Its input is 66 bytes. The 62-byte prefix and the high two bytes of the big-endian counter fill the first block. A signer can compress that block once for each group of 65,536 counters and finalize with the low two bytes on each attempt.
 - **Position.** At layer ℓ with height h, a 32-bit or shorter index J names tree J >> h and leaf J mod 2^h. Layer 0 is the bottom layer.
 
 **Separate inputs for separate roles.** Input lengths below count message bytes only. |M| is the message length and |ctx| the context length.
@@ -261,19 +261,19 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | Call | Hash | Input, in order | Bytes |
 | --- | --- | --- | ---: |
 | F: chain step, FORS leaf, one-time and FORS secret | BLAKE2s-256 | S, 44 zero bytes, A, one node | 106 |
-| Digit hash G | BLAKE2s-256 | digit label, S, A, signed node, counter | 86 |
+| Digit hash G | BLAKE2s-256 personalized `[WOT]` | S, A, signed node, counter | 66 |
 | H: FORS and XMSS parents | BLAKE2s-256 | S, 44 zero bytes, A, left and right children | 126 |
 | T: FORS roots, one-time public key | BLAKE2b-512 | S, 108 zero bytes, A, 18 or 53 nodes | 510 or 1,210 |
 | First digest stage I | BLAKE2b-512 personalized `[MSG]` | R, public key, M' | 62 + \|ctx\| + \|M\| |
 | Digest D | BLAKE2b-512 personalized `[DGS]` | R, S, I | 104 |
-| Parameter hash | BLAKE2b-512 | P | 183 |
+| Parameter hash | BLAKE2b-512 | P | 171 |
 | Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, mode, role, BLAKE2b-512(P) | 85 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf, personalized `[RND]` | S, M', counter | 26 + \|ctx\| + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf, personalized `[PRN]` | S, A | 42 |
 
 The following distinctions separate the roles.
 
-- The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
+- The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so its personalization and input length distinguish it from F.
 - BLAKE2b XORs its parameter block into the initialization vector before the first compression. The parameter block holds the key length and the personalization, so two calls that differ in either start from different chaining values. The security argument assumes that BLAKE2b-512 calls with these distinct parameter blocks behave as independent functions, including when they hash identical bytes.
 - I, D, R and the derived sibling each have their own personalization, and every other BLAKE2b call has none. This alone separates I and D from each other and from T and the parameter hash, and separates R from the derived sibling, which is keyed by the same SK.prf.
 - BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations.
@@ -295,7 +295,7 @@ first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte 
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
-P is 183 bytes. Encode each integer as be32 and each personalization, label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 171 bytes. Encode each integer as be32 and each personalization, label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -318,15 +318,15 @@ P is 183 bytes. Encode each integer as be32 and each personalization, label and 
 | 64 | 20 | First digest stage personalization, length 16 | `ZPQB2SB160MSG-v1` |
 | 84 | 20 | Digest personalization, length 16 | `ZPQB2SB160DGS-v1` |
 | 104 | 20 | Randomizer personalization, length 16 | `ZPQB2SB160RND-v1` |
-| 124 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
-| 148 | 20 | Derived sibling personalization, length 16 | `ZPQB2SB160PRN-v1` |
-| 168 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
+| 124 | 12 | Digit personalization, length 8 | `ZPQWOTv1` |
+| 136 | 20 | Derived sibling personalization, length 16 | `ZPQB2SB160PRN-v1` |
+| 156 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `94cf5784b87bf8187ac02faaa2e788edd5eb6bb2cb4a1b36d8582bae9f4890a451ae5b0810a47d4641a7476ea17e2625a792625e8e3bf8a3ccf8c30f0fa5d333`.
+BLAKE2b-512(P) is `32a9c52ddbec7be93d6040c71d4d821062cea24e6547bfe3344a7c071da07f9d3c2a9f4eb332bbd352fc8a5d5c8de581ab57cf436ae36dc65bb90b0068d625f1`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 
-Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the four personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
+Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the five personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.

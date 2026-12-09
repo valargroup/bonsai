@@ -6,7 +6,7 @@ use blake2::{
         consts::U64,
         core_api::{Buffer, UpdateCore, VariableOutputCore},
     },
-    Blake2b512, Blake2bCore, Blake2bVarCore, Blake2s256, Digest,
+    Blake2b512, Blake2bCore, Blake2bVarCore, Blake2sVarCore, Digest,
 };
 use core::ops::Range;
 use hybrid_array::Array;
@@ -48,7 +48,7 @@ pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 const MESSAGE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160MSG-v1";
 const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160DGS-v1";
 const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160RND-v1";
-const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
+const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160PRN-v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
@@ -82,13 +82,13 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The BLAKE2b personalizations, the scheme labels and the parent hash name in
+/// The hash personalizations, the scheme labels and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
     DIGEST_PERSONALIZATION,
     RANDOMIZER_PERSONALIZATION,
-    WOTS_LABEL,
+    WOTS_PERSONALIZATION,
     PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
@@ -162,7 +162,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x10ZPQB2SB160MSG-v1\
     \x00\x00\x00\x10ZPQB2SB160DGS-v1\
     \x00\x00\x00\x10ZPQB2SB160RND-v1\
-    \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
+    \x00\x00\x00\x08ZPQWOTv1\
     \x00\x00\x00\x10ZPQB2SB160PRN-v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 
@@ -539,19 +539,25 @@ impl Key {
         address: &WotsHash,
         message: &Node,
     ) -> Option<(u32, [u32; WOTS_CHAINS])> {
-        let prefix = Blake2s256::new()
-            .chain_update(WOTS_LABEL)
-            .chain_update(&self.pk_seed)
-            .chain_update(address.compressed())
-            .chain_update(message);
-        (0..=u32::MAX).find_map(|counter| {
-            let hash = prefix
-                .clone()
-                .chain_update(counter.to_be_bytes())
-                .finalize();
-            let digits = wots_digits(&hash);
-            (hash[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
-                .then_some((counter, digits))
+        let mut block = [0; 64];
+        block[..20].copy_from_slice(&self.pk_seed);
+        block[20..42].copy_from_slice(&address.compressed());
+        block[42..62].copy_from_slice(message);
+        (0..=u16::MAX).find_map(|high| {
+            // Compress the shared first block once for this group of counters.
+            block[62..].copy_from_slice(&high.to_be_bytes());
+            let mut prefix = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
+            prefix.update_blocks(&[block.into()]);
+            (0..=u16::MAX).find_map(|low| {
+                let mut core = prefix.clone();
+                let mut buffer = Buffer::<Blake2sVarCore>::new(&low.to_be_bytes());
+                let mut hash = [0; 32];
+                core.finalize_variable_core(&mut buffer, (&mut hash).into());
+                let digits = wots_digits(&hash);
+                let counter = (u32::from(high) << 16) | u32::from(low);
+                (hash[0] & 0x80 == 0 && digits.iter().sum::<u32>() == WOTS_DIGIT_SUM)
+                    .then_some((counter, digits))
+            })
         })
     }
 

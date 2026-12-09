@@ -6,10 +6,13 @@
 //! digit then also forces another down, with no checksum chains and a 4-byte counter.
 use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
 use crate::params::{
-    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LABEL,
-    WOTS_LEADING_ZERO_BITS, WOTS_MAX_DIGIT,
+    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+    WOTS_MAX_DIGIT, WOTS_PERSONALIZATION,
 };
-use blake2::{Blake2s256, Digest};
+use blake2::{
+    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
+    Blake2sVarCore,
+};
 
 pub(crate) type Digits = [u32; WOTS_CHAINS];
 
@@ -23,9 +26,8 @@ pub(crate) fn digits(
 ) -> (bool, Digits) {
     #[cfg(feature = "trace")]
     crate::trace::count_digits();
-    let digest = digit_prefix(&hashes.pk_seed, key, message)
-        .chain_update(counter)
-        .finalize();
+    let group = DigitSearch::new(&hashes.pk_seed, key, message, &counter[..2]);
+    let digest = group.digest(&counter[2..]);
     let digits = core::array::from_fn(|chain| {
         bits(
             &digest,
@@ -40,34 +42,41 @@ pub(crate) fn digit_sum(digits: &Digits) -> u32 {
     digits.iter().sum()
 }
 
-fn digit_prefix(seed: &Node, key: Position, message: &Node) -> Blake2s256 {
-    Blake2s256::new()
-        .chain_update(WOTS_LABEL)
-        .chain_update(seed)
-        .chain_update(key.address(Kind::WotsChain, [key.leaf, 0, 0]))
-        .chain_update(message)
-}
-
 // The mask-based search reads three-bit digits from five big-endian words.
 #[cfg(feature = "sign")]
 const _: () = assert!(
     WOTS_DIGIT_BITS == 3 && WOTS_LEADING_ZERO_BITS + WOTS_CHAINS * WOTS_DIGIT_BITS <= 5 * 32
 );
 
-/// The 82-byte prefix includes the first full block and part of the final one.
-#[cfg(feature = "sign")]
-pub(crate) struct DigitSearch(Blake2s256);
+/// All counters with the same high two bytes share the first 64-byte BLAKE2s block.
+/// Each candidate then needs one final compression over the low two bytes.
+pub(crate) struct DigitSearch(Blake2sVarCore);
 
-#[cfg(feature = "sign")]
 impl DigitSearch {
-    pub(crate) fn new(pk_seed: &Node, key: Position, message: &Node) -> Self {
-        Self(digit_prefix(pk_seed, key, message))
+    pub(crate) fn new(seed: &Node, key: Position, message: &Node, high: &[u8]) -> Self {
+        let mut block = [0; 64];
+        block[..20].copy_from_slice(seed);
+        block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
+        block[42..62].copy_from_slice(message);
+        block[62..].copy_from_slice(high);
+        let mut core = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
+        core.update_blocks(&[block.into()]);
+        Self(core)
     }
 
-    pub(crate) fn try_counter(&self, counter: &[u8; WOTS_COUNTER_BYTES]) -> (bool, u32, [u32; 5]) {
+    fn digest(&self, low: &[u8]) -> [u8; 32] {
+        let mut core = self.0.clone();
+        let mut buffer = Buffer::<Blake2sVarCore>::new(low);
+        let mut out = [0; 32];
+        core.finalize_variable_core(&mut buffer, (&mut out).into());
+        out
+    }
+
+    #[cfg(feature = "sign")]
+    pub(crate) fn try_counter(&self, low: &[u8; 2]) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
         crate::trace::count_digits();
-        let digest = self.0.clone().chain_update(counter).finalize();
+        let digest = self.digest(low);
         // The protocol reads digest bytes most significant bit first.
         let words = core::array::from_fn(|i| {
             u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap())

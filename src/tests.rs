@@ -901,19 +901,19 @@ fn digits_skip_exactly_the_leading_bit() {
     let seed = [7; N];
     let hashes = Hashes::new(&seed);
     let key = Position::new(1, 12345);
-    for counter in 0..64u32 {
-        let c = counter.to_be_bytes();
-        let (clear, digits) = wots::digits(&hashes, key, &[9; N], &c);
-        let digest = Blake2s256::new()
-            .chain_update(crate::params::WOTS_LABEL)
-            .chain_update(seed)
-            .chain_update(key.address(crate::hash::Kind::WotsChain, [key.leaf, 0, 0]))
-            .chain_update([9; N])
-            .chain_update(c)
-            .finalize();
-        assert_eq!(clear, digest[0] & 0x80 == 0);
-        assert_eq!(digits[0], (digest[0] as u32 >> 4) & 7);
-        assert_eq!(digits[WOTS_CHAINS - 1], digest[N - 1] as u32 & 7);
+    // First and twentieth digest bytes from Python hashlib.blake2s for this seed, address and node.
+    for (counter, first, last) in [
+        (0u32, 107, 255),
+        (1, 171, 148),
+        (65_535, 3, 195),
+        (65_536, 246, 130),
+        (65_537, 5, 185),
+        (u32::MAX, 50, 139),
+    ] {
+        let (clear, digits) = wots::digits(&hashes, key, &[9; N], &counter.to_be_bytes());
+        assert_eq!(clear, first & 0x80 == 0);
+        assert_eq!(digits[0], (first as u32 >> 4) & 7);
+        assert_eq!(digits[WOTS_CHAINS - 1], last as u32 & 7);
     }
 }
 
@@ -933,7 +933,7 @@ const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "94cf5784b87bf8187ac02faaa2e788edd5eb6bb2cb4a1b36d8582bae9f4890a451ae5b0810a47d4641a7476ea17e2625a792625e8e3bf8a3ccf8c30f0fa5d333"
+        "32a9c52ddbec7be93d6040c71d4d821062cea24e6547bfe3344a7c071da07f9d3c2a9f4eb332bbd352fc8a5d5c8de581ab57cf436ae36dc65bb90b0068d625f1"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -1105,17 +1105,40 @@ fn direct_digit_search_matches_the_reference_digits() {
     for (layer, index, fill) in [(0, 3, 0x11), (1, 200, 0x7e), (2, 65_535, 0xc4)] {
         let key = Position::new(layer, index);
         let message = core::array::from_fn(|i| fill ^ (i as u8).wrapping_mul(13));
-        let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message);
-        for counter in 0..3_000u32 {
+
+        for counter in (0..3_000u32).chain([65_535, 65_536, 65_537, u32::MAX]) {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
-            let (direct_clear, sum, words) = search.try_counter(&counter);
+            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
+            let (direct_clear, sum, words) = search.try_counter(counter[2..].try_into().unwrap());
             assert_eq!(
                 (direct_clear, sum, wots::digits_from_words(&words)),
                 (clear, wots::digit_sum(&digits), digits)
             );
         }
     }
+}
+
+#[test]
+fn signing_continues_when_the_low_counter_bytes_roll_over() {
+    let signer = key(counting_inputs());
+    let public_key = signer.public_key();
+    let message = b"cross the first counter group";
+    let bottom_attempts = Cell::new(0u32);
+    let signature = signer.sign_with(message, &[], |layer, clear, sum| {
+        if layer == 0 {
+            let counter = bottom_attempts.get();
+            bottom_attempts.set(counter + 1);
+            if counter <= u32::from(u16::MAX) {
+                return false;
+            }
+        }
+        clear && sum == WOTS_DIGIT_SUM
+    });
+    let recorded = trace(&public_key, message, &[], &signature).counters[0];
+    assert!(recorded > u32::from(u16::MAX));
+    assert_eq!(recorded, bottom_attempts.get() - 1);
+    assert!(verify(&public_key, message, &[], &signature));
 }
 
 #[test]
@@ -1161,7 +1184,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "dc3deb4af6e3ed6fc50a7f9bd3199fdac29c4190");
+    assert_eq!(hex(&seed[..]), "6ecc540c227f6c6bcde4778810314691df21624a");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

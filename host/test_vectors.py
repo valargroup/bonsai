@@ -6,7 +6,7 @@ from pathlib import Path
 
 from verify import (DIGEST_PERSONALIZATION, FORS_TREES, FORS_HEIGHT, HEIGHTS, MESSAGE_PERSONALIZATION,
                     RANDOMIZER_PERSONALIZATION, WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
-                    WOTS_LABEL, NODE_BYTES, address, message_digest, message_hash, verify, wots_digits)
+                    WOTS_PERSONALIZATION, NODE_BYTES, address, message_digest, message_hash, verify, wots_digits)
 
 VECTORS = Path(__file__).resolve().parents[1] / "vectors"
 
@@ -33,7 +33,7 @@ def parameter_block():
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
                        for label in (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
-                                     WOTS_LABEL, PRUNED_NODE_PERSONALIZATION, b"BLAKE2s-256")))
+                                     WOTS_PERSONALIZATION, PRUNED_NODE_PERSONALIZATION, b"BLAKE2s-256")))
 
 
 def derive_secret(secret, mode, role):
@@ -94,7 +94,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 183)
+        self.assertEqual(len(block), 171)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
@@ -175,11 +175,12 @@ class Vectors(unittest.TestCase):
         self.assertEqual(message_hash(randomizer, pk, b""),
                          hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v1").digest())
 
-    def test_personalizations_are_distinct_and_sixteen_bytes(self):
+    def test_personalizations_fill_their_hash_fields(self):
         names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
                  PRUNED_NODE_PERSONALIZATION)
         self.assertEqual({len(name) for name in names}, {16})
         self.assertEqual(len(set(names)), 4)
+        self.assertEqual(len(WOTS_PERSONALIZATION), 8)
 
     def test_context_is_bound_to_the_message(self):
         """The fixtures are signed under the empty context and verify under no other."""

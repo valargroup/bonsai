@@ -414,12 +414,15 @@ impl SigningKey {
         out: &mut &mut [u8],
         stopwatch: &mut Stopwatch,
     ) -> (u64, u32) {
-        let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message);
-        let (counter, words) = (0..=u32::MAX)
-            .find_map(|counter| {
-                let counter = counter.to_be_bytes();
-                let (clear, sum, words) = search.try_counter(&counter);
-                sum_ok(clear, sum).then_some((counter, words))
+        let (counter, words) = (0..=u16::MAX)
+            .find_map(|high| {
+                let high = high.to_be_bytes();
+                let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message, &high);
+                (0..=u16::MAX).find_map(|low| {
+                    let low = low.to_be_bytes();
+                    let (clear, sum, words) = search.try_counter(&low);
+                    sum_ok(clear, sum).then_some(([high[0], high[1], low[0], low[1]], words))
+                })
             })
             .expect("one-time counter exhausted");
         let search_ns = stopwatch.lap();

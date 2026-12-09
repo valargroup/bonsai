@@ -16,7 +16,7 @@ pub(crate) type Address = [u8; 22];
 
 /// What a hash call computes, stored in the address. Every tree hash and chain step has its own
 /// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
-/// it is kept apart from chain steps by its label prefix and its input length, not its address.
+/// its BLAKE2s personalization and input length separate it from chain steps.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     WotsChain = 0,
