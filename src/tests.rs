@@ -8,9 +8,9 @@ use crate::hash::{
 };
 use crate::params::{
     DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
-    MAX_CONTEXT_BYTES, MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_POSITION_BITS,
-    PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
-    WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    MAX_CONTEXT_BYTES, MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_NODE_PERSONALIZATION,
+    PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES,
+    WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, Error, KeyMode, SigningKey};
@@ -933,7 +933,7 @@ const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "7ab062e03365415d1a10f09ed62b960384b15ef02a7a087eeaddb3355489154e933c2ecd65903150441ff06dc846362b993ad3101a9f77b5596075a9e162a018"
+        "94cf5784b87bf8187ac02faaa2e788edd5eb6bb2cb4a1b36d8582bae9f4890a451ae5b0810a47d4641a7476ea17e2625a792625e8e3bf8a3ccf8c30f0fa5d333"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -1094,8 +1094,9 @@ fn message_hashes_follow_the_specified_layout() {
         MESSAGE_PERSONALIZATION,
         DIGEST_PERSONALIZATION,
         RANDOMIZER_PERSONALIZATION,
+        PRUNED_NODE_PERSONALIZATION,
     ];
-    assert_eq!(BTreeSet::from(personalizations).len(), 3);
+    assert_eq!(BTreeSet::from(personalizations).len(), 4);
 }
 
 #[test]
@@ -1160,7 +1161,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "d070862aaffeaa6a7234ce6ad4c03f7ef50dd236");
+    assert_eq!(hex(&seed[..]), "dc3deb4af6e3ed6fc50a7f9bd3199fdac29c4190");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

@@ -219,7 +219,7 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | Digest personalization `[DGS]` | ASCII `ZPQB2SB160DGS-v1` |
 | Randomizer personalization `[RND]` | ASCII `ZPQB2SB160RND-v1` |
 | Digit label | ASCII `ZPQ-B2SB-160/WOTS/v1` |
-| Derived sibling label | ASCII `ZPQ-B2SB-160/pruned-node/v1` |
+| Derived sibling personalization `[PRN]` | ASCII `ZPQB2SB160PRN-v1` |
 | Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
@@ -228,7 +228,7 @@ All ASCII labels in this specification are literal bytes without a terminator. E
 
 ## 3. Hashes and addresses
 
-Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. Only the first digest stage I, the digest D and the randomizer R set a personalization: the 16 bytes of `[MSG]`, `[DGS]` or `[RND]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. Every other call leaves that field zero. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
+Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. The first digest stage I, the digest D, the randomizer R and the derived sibling each set a personalization. The 16 bytes of `[MSG]`, `[DGS]`, `[RND]` or `[PRN]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. Every other call leaves that field zero. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
 
 The padded public seed is a full nonfinal input block. An implementation may cache its state including the byte counter. Finalize the last block exactly once.
 
@@ -266,16 +266,16 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | T: FORS roots, one-time public key | BLAKE2b-512 | S, 108 zero bytes, A, 18 or 53 nodes | 510 or 1,210 |
 | First digest stage I | BLAKE2b-512 personalized `[MSG]` | R, public key, M' | 62 + \|ctx\| + \|M\| |
 | Digest D | BLAKE2b-512 personalized `[DGS]` | R, S, I | 104 |
-| Parameter hash | BLAKE2b-512 | P | 194 |
+| Parameter hash | BLAKE2b-512 | P | 183 |
 | Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, mode, role, BLAKE2b-512(P) | 85 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf, personalized `[RND]` | S, M', counter | 26 + \|ctx\| + \|M\| |
-| Derived sibling | BLAKE2b-512 keyed by SK.prf | S, derived sibling label, A | 69 |
+| Derived sibling | BLAKE2b-512 keyed by SK.prf, personalized `[PRN]` | S, A | 42 |
 
 The following distinctions separate the roles.
 
 - The three BLAKE2s-256 calls differ in length. Within F, H and T, the address differs in type or words. The two uses of T also differ in length. The digit hash shares type 0 and words (leaf, 0, 0) with the first step of chain 0, so only its label prefix and length set it apart from F.
 - BLAKE2b XORs its parameter block into the initialization vector before the first compression. The parameter block holds the key length and the personalization, so two calls that differ in either start from different chaining values. The security argument assumes that BLAKE2b-512 calls with these distinct parameter blocks behave as independent functions, including when they hash identical bytes.
-- I, D and R each have their own personalization, and every other BLAKE2b call has none. This alone separates I and D from each other and from T and the parameter hash, and separates R from the derived sibling, which is keyed by the same SK.prf.
+- I, D, R and the derived sibling each have their own personalization, and every other BLAKE2b call has none. This alone separates I and D from each other and from T and the parameter hash, and separates R from the derived sibling, which is keyed by the same SK.prf.
 - BLAKE2b initializes with key length 0 for the unkeyed calls, 40 for seed derivation and 20 for the randomizer and derived siblings. These give distinct initial states even when the padded keys coincide. The mode and role bytes separate the four seed derivations.
 - The two unkeyed calls without a personalization differ in length: T is longer than P.
 
@@ -295,7 +295,7 @@ first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte 
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
-P is 194 bytes. Encode each integer as be32 and each personalization, label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 183 bytes. Encode each integer as be32 and each personalization, label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -319,18 +319,18 @@ P is 194 bytes. Encode each integer as be32 and each personalization, label and 
 | 84 | 20 | Digest personalization, length 16 | `ZPQB2SB160DGS-v1` |
 | 104 | 20 | Randomizer personalization, length 16 | `ZPQB2SB160RND-v1` |
 | 124 | 24 | Digit label, length 20 | `ZPQ-B2SB-160/WOTS/v1` |
-| 148 | 31 | Derived sibling label, length 27 | `ZPQ-B2SB-160/pruned-node/v1` |
-| 179 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
+| 148 | 20 | Derived sibling personalization, length 16 | `ZPQB2SB160PRN-v1` |
+| 168 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `7ab062e03365415d1a10f09ed62b960384b15ef02a7a087eeaddb3355489154e933c2ecd65903150441ff06dc846362b993ad3101a9f77b5596075a9e162a018`.
+BLAKE2b-512(P) is `94cf5784b87bf8187ac02faaa2e788edd5eb6bb2cb4a1b36d8582bae9f4890a451ae5b0810a47d4641a7476ea17e2625a792625e8e3bf8a3ccf8c30f0fa5d333`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 
-Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the three personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
+Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the four personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
-3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf over (S || ASCII `ZPQ-B2SB-160/pruned-node/v1` || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using H at (0, h+1, 0). The height-16 result is PK.root.
+3. The top tree is at layer 2, tree 0. For custody, build all 65,536 leaves and fold them to the root in index order. For regular, build only the first 512 leaves and fold them to the height-9 left subtree root. At each height h from 9 through 15, derive the right sibling as the first 20 bytes of BLAKE2b-512 keyed by SK.prf and personalized with `[PRN]` over (S || A), where A is type 2 at the current layer and tree (here layer 2, tree 0) with words (0, h, 1). Combine the accumulated left node and this sibling using H at (0, h+1, 0). The height-16 result is PK.root.
 4. The public key is S || PK.root.
 
 Both SK.seed and SK.prf depend on all 40 bytes of K. Every one-time secret comes from SK.seed, but in regular mode the derived right siblings come from SK.prf and enter the tree roots that the one-time keys of layers 1 and 2 sign. If each seed came from a separate half of K, changing only the second half would make those one-time keys sign two different roots. Here a change to either half gives unrelated SK.seed and SK.prf, so it makes a different key instead.

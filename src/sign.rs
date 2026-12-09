@@ -9,8 +9,8 @@ use crate::hash::{
 };
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
-    PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION,
-    SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
+    PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
+    RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
 use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
@@ -448,8 +448,11 @@ impl SigningKey {
         let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
-            let mut mac = KeyedBlake2b::new(&self.sk_prf[..], &self.public_key[..N]);
-            mac.update(PRUNED_NODE_LABEL);
+            let mut mac = KeyedBlake2b::personalized(
+                &self.sk_prf[..],
+                PRUNED_NODE_PERSONALIZATION,
+                &self.public_key[..N],
+            );
             mac.update(&key.tree_node(h as u32, 1));
             let pair = levels.last_mut().unwrap();
             let mut tag = [0; 64];

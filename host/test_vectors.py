@@ -15,7 +15,7 @@ GRIND_BITS = 0
 LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
-PRUNED_NODE_LABEL = b"ZPQ-B2SB-160/pruned-node/v1"
+PRUNED_NODE_PERSONALIZATION = b"ZPQB2SB160PRN-v1"
 KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
@@ -33,7 +33,7 @@ def parameter_block():
                                      WOTS_COUNTER_BYTES)))
             + b"".join(integer(len(label)) + label
                        for label in (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
-                                     WOTS_LABEL, PRUNED_NODE_LABEL, b"BLAKE2s-256")))
+                                     WOTS_LABEL, PRUNED_NODE_PERSONALIZATION, b"BLAKE2s-256")))
 
 
 def derive_secret(secret, mode, role):
@@ -94,7 +94,7 @@ class Vectors(unittest.TestCase):
         kat = json.loads((VECTORS / "kat.json").read_text())
         self.assertEqual(kat["scheme"], "ZPQ-B2SB-160")
         block = parameter_block()
-        self.assertEqual(len(block), 194)
+        self.assertEqual(len(block), 183)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
         self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
@@ -126,8 +126,9 @@ class Vectors(unittest.TestCase):
                 offset += WOTS_BYTES
                 for height in range(live, full):
                     node_address = address(layer, position, 2, 0, height, 1)
-                    transcript = pk[:NODE_BYTES] + PRUNED_NODE_LABEL + node_address
-                    sibling = hashlib.blake2b(transcript, key=prf, digest_size=64).digest()[:NODE_BYTES]
+                    transcript = pk[:NODE_BYTES] + node_address
+                    sibling = hashlib.blake2b(transcript, key=prf, digest_size=64,
+                                              person=PRUNED_NODE_PERSONALIZATION).digest()[:NODE_BYTES]
                     start = offset + height * NODE_BYTES
                     self.assertEqual(signature[start:start + NODE_BYTES], sibling)
                     expected.append(sibling.hex())
@@ -175,9 +176,10 @@ class Vectors(unittest.TestCase):
                          hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v1").digest())
 
     def test_personalizations_are_distinct_and_sixteen_bytes(self):
-        names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION)
+        names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
+                 PRUNED_NODE_PERSONALIZATION)
         self.assertEqual({len(name) for name in names}, {16})
-        self.assertEqual(len(set(names)), 3)
+        self.assertEqual(len(set(names)), 4)
 
     def test_context_is_bound_to_the_message(self):
         """The fixtures are signed under the empty context and verify under no other."""

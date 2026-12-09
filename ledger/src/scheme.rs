@@ -49,7 +49,7 @@ const MESSAGE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160MSG-v1";
 const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160DGS-v1";
 const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160RND-v1";
 const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
-const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
+const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160PRN-v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
 const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
@@ -82,14 +82,14 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The message-hash personalizations, the scheme labels and the parent hash name in
+/// The BLAKE2b personalizations, the scheme labels and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
     DIGEST_PERSONALIZATION,
     RANDOMIZER_PERSONALIZATION,
     WOTS_LABEL,
-    PRUNED_NODE_LABEL,
+    PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
 const PARAMETER_BLOCK_BYTES: usize = {
@@ -163,7 +163,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x10ZPQB2SB160DGS-v1\
     \x00\x00\x00\x10ZPQB2SB160RND-v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
+    \x00\x00\x00\x10ZPQB2SB160PRN-v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {
@@ -454,9 +454,13 @@ impl Key {
         let mut address = tree.tree_adrs();
         address.tree_height.set(height as u32);
         address.tree_index.set(1);
-        let mut mac = Blake2bMac512::new_from_slice(&self.sk_prf).unwrap();
+        let mut mac = Blake2bMac512::new_with_salt_and_personal(
+            &self.sk_prf,
+            &[],
+            PRUNED_NODE_PERSONALIZATION,
+        )
+        .unwrap();
         mac.update(&self.pk_seed);
-        mac.update(PRUNED_NODE_LABEL);
         mac.update(&address.compressed());
         Array(mac.finalize().into_bytes()[..N].try_into().unwrap())
     }

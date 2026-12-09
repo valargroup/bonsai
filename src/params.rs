@@ -74,22 +74,22 @@ pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZP
 pub const MAX_CONTEXT_BYTES: usize = 255;
 /// Label hashed when deriving one-time-signature digits.
 pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";
-/// Label of the derived right siblings that stand in for a regular key's omitted subtrees.
-pub(crate) const PRUNED_NODE_LABEL: &[u8] = b"ZPQ-B2SB-160/pruned-node/v1";
+/// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
+pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160PRN-v1";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
 /// address layout or how digits are read.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
-/// The scheme labels, the message-hash personalizations and the parent hash name in
+/// The scheme labels, the BLAKE2b personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
     DIGEST_PERSONALIZATION,
     RANDOMIZER_PERSONALIZATION,
     WOTS_LABEL,
-    PRUNED_NODE_LABEL,
+    PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
 /// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
@@ -175,7 +175,7 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x10ZPQB2SB160DGS-v1\
     \x00\x00\x00\x10ZPQB2SB160RND-v1\
     \x00\x00\x00\x14ZPQ-B2SB-160/WOTS/v1\
-    \x00\x00\x00\x1bZPQ-B2SB-160/pruned-node/v1\
+    \x00\x00\x00\x10ZPQB2SB160PRN-v1\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {
