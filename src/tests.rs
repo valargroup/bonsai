@@ -3,8 +3,8 @@
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
 use crate::hash::{
-    fold_path, inner_hash, message_digest, message_hash, Framed, Hashes, PersonalBlake2b, Position,
-    Reader,
+    fold_path, inner_hash, message_digest, message_hash, Hashes, MessageWithContext,
+    PersonalizedBlake2b512, Position, Reader,
 };
 use crate::params::{
     DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
@@ -109,8 +109,8 @@ fn trace(
 ) -> Trace {
     let hashes = Hashes::new(public_key[..N].try_into().unwrap());
     let mut signature = Reader(signature);
-    let framed = Framed::new(context, message).unwrap();
-    let digest = message_digest(&signature.node(), public_key, framed);
+    let message_with_context = MessageWithContext::new(context, message).unwrap();
+    let digest = message_digest(&signature.node(), public_key, message_with_context);
     let fors_public_key = fors::public_key_from_signature(&hashes, &digest, &mut signature);
     let mut signed = fors_public_key;
     let mut index = digest.index;
@@ -373,7 +373,7 @@ fn cases() -> Vec<Case> {
         &signature,
     );
 
-    // The framing 0 || len(ctx) || ctx || M must keep every context apart from every other.
+    // The encoding 0 || len(ctx) || ctx || M must keep every context apart from every other.
     invalid_in(
         "context-added",
         "A valid signature of 32-byte-message, made under the empty context, checked under a \
@@ -1013,8 +1013,9 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
         let position = |counter| {
             let randomizer =
                 randomizer_for(&sk_prf, public_key, &case.message, &case.context, counter);
-            let framed = Framed::new(&case.context, &case.message).unwrap();
-            message_digest(&randomizer, public_key, framed).index
+            let message_with_context =
+                MessageWithContext::new(&case.context, &case.message).unwrap();
+            message_digest(&randomizer, public_key, message_with_context).index
         };
         match mode_of(&case) {
             KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
@@ -1044,7 +1045,7 @@ fn message_hashes_follow_the_specified_layout() {
         (&[0x77; 300], b"ctx"),
         (b"", &[0x11; 255]),
     ] {
-        let framed = Framed::new(context, message).unwrap();
+        let message_with_context = MessageWithContext::new(context, message).unwrap();
         let inner_input = [
             &randomizer[..],
             &public_key[..],
@@ -1053,35 +1054,41 @@ fn message_hashes_follow_the_specified_layout() {
             message,
         ]
         .concat();
-        let inner = PersonalBlake2b::new(b"ZPQB2SB160MSG-v1")
+        let inner = PersonalizedBlake2b512::new(b"ZPQB2SB160MSG-v1")
             .chain_update(&inner_input)
             .finalize();
-        assert_eq!(inner, inner_hash(&randomizer, &public_key, framed));
+        assert_eq!(
+            inner,
+            inner_hash(&randomizer, &public_key, message_with_context)
+        );
 
         let digest_input = [&randomizer[..], &public_key[..N], &inner[..]].concat();
-        let digest = PersonalBlake2b::new(b"ZPQB2SB160DGS-v1")
+        let digest = PersonalizedBlake2b512::new(b"ZPQB2SB160DGS-v1")
             .chain_update(&digest_input)
             .finalize();
-        assert_eq!(digest, message_hash(&randomizer, &public_key, framed));
+        assert_eq!(
+            digest,
+            message_hash(&randomizer, &public_key, message_with_context)
+        );
 
         assert_eq!(inner_input.len(), 62 + context.len() + message.len());
         assert_eq!(digest_input.len(), 104);
     }
     // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQB2SB160MSG-v1"),
     // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQB2SB160DGS-v1").
-    let framed = Framed::new(&[], &[]).unwrap();
+    let message_with_context = MessageWithContext::new(&[], &[]).unwrap();
     assert_eq!(
-        hex(&inner_hash(&randomizer, &public_key, framed)),
+        hex(&inner_hash(&randomizer, &public_key, message_with_context)),
         "46e9437ba1933e00e871d2cc36e74d97429e1d62741299a6c94ecdad6a114de37bffdb7157836d172fa578b10e170f5b7d7941f063d13d4489817f6a390c766c"
     );
     assert_eq!(
-        hex(&message_hash(&randomizer, &public_key, framed)),
+        hex(&message_hash(&randomizer, &public_key, message_with_context)),
         "e75c88983711d69e71bdb9033f48614bfb64e0a84209be3796749e3330e9aa5060180857b92ac56dfc1a16f50132819ef45460f6e1d921e0e74911ca5b229d40"
     );
     // Personalization changes the function: without it the same input hashes differently.
     assert_ne!(
         Blake2b512::digest([&randomizer[..], &public_key[..], &[0, 0]].concat())[..],
-        inner_hash(&randomizer, &public_key, framed)[..]
+        inner_hash(&randomizer, &public_key, message_with_context)[..]
     );
     let personalizations = [
         MESSAGE_PERSONALIZATION,

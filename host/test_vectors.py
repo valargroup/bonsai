@@ -179,7 +179,7 @@ class Vectors(unittest.TestCase):
         self.assertEqual({len(name) for name in names}, {16})
         self.assertEqual(len(set(names)), 3)
 
-    def test_context_framing(self):
+    def test_context_is_bound_to_the_message(self):
         """The fixtures are signed under the empty context and verify under no other."""
         key = (VECTORS / "pk.bin").read_bytes()
         message = (VECTORS / "130.msg").read_bytes()

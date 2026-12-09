@@ -39,8 +39,8 @@ def tree_hashes(seed_bytes):
             seeded_hash(seed_bytes, hashlib.blake2b, 128))
 
 
-def framed_message(message, context):
-    """M' as FIPS 205 pure SLH-DSA frames it: a zero byte, the context length, the context, the message."""
+def message_with_context(message, context):
+    """The message bound to its context (M' in the spec), as in FIPS 205 pure SLH-DSA: a zero byte, the context length, the context, the message."""
     if len(context) > MAX_CONTEXT_BYTES:
         raise ValueError("context longer than 255 bytes")
     return bytes([0, len(context)]) + context + message
@@ -48,7 +48,7 @@ def framed_message(message, context):
 
 def message_hash(randomizer, public_key, message, context=b""):
     """D, after the first stage I. Each stage has its own BLAKE2b personalization; only I takes the message."""
-    first_stage = hashlib.blake2b(randomizer + public_key + framed_message(message, context),
+    first_stage = hashlib.blake2b(randomizer + public_key + message_with_context(message, context),
                                   person=MESSAGE_PERSONALIZATION).digest()
     return hashlib.blake2b(randomizer + public_key[:NODE_BYTES] + first_stage,
                            person=DIGEST_PERSONALIZATION).digest()

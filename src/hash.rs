@@ -158,12 +158,12 @@ pub(crate) struct MessageDigest {
 
 /// Unkeyed BLAKE2b-512 with a 16-byte personalization. The personalization enters the parameter
 /// block, so it changes the initial state and adds no input bytes.
-pub(crate) struct PersonalBlake2b {
+pub(crate) struct PersonalizedBlake2b512 {
     core: Blake2bVarCore,
     buffer: Buffer<Blake2bVarCore>,
 }
 
-impl PersonalBlake2b {
+impl PersonalizedBlake2b512 {
     pub(crate) fn new(personalization: &[u8; PERSONALIZATION_BYTES]) -> Self {
         Self {
             core: Blake2bVarCore::new_with_params(&[], personalization, 0, 64),
@@ -185,44 +185,46 @@ impl PersonalBlake2b {
     }
 }
 
-/// The message M' that the message digest and the randomizer hash, as FIPS 205 frames it in pure
-/// SLH-DSA: a zero byte, the context length as one byte, the context, then the message. It is kept
-/// in pieces and hashed piece by piece, so framing copies and allocates nothing.
+/// A message bound to its signing context: the bytes the message digest and the randomizer
+/// actually hash, called M' in the specification. As in FIPS 205 pure SLH-DSA, they are a zero
+/// byte, the context length as one byte, the context, then the message. The three parts are kept
+/// separate and hashed one after another, so nothing is copied or allocated.
 #[derive(Clone, Copy)]
-pub(crate) struct Framed<'a> {
-    prefix: [u8; 2],
+pub(crate) struct MessageWithContext<'a> {
+    /// The zero byte, then the context length.
+    header: [u8; 2],
     context: &'a [u8],
     message: &'a [u8],
 }
 
-impl<'a> Framed<'a> {
+impl<'a> MessageWithContext<'a> {
     /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](crate::params::MAX_CONTEXT_BYTES).
     pub(crate) fn new(context: &'a [u8], message: &'a [u8]) -> Option<Self> {
         Some(Self {
-            prefix: [0, u8::try_from(context.len()).ok()?],
+            header: [0, u8::try_from(context.len()).ok()?],
             context,
             message,
         })
     }
 
-    /// The bytes of M', in order.
-    pub(crate) fn pieces(&self) -> [&[u8]; 3] {
-        [&self.prefix, self.context, self.message]
+    /// The header, the context and the message, in the order they are hashed.
+    pub(crate) fn parts_in_order(&self) -> [&[u8]; 3] {
+        [&self.header, self.context, self.message]
     }
 }
 
 /// The first stage of the message digest: BLAKE2b-512, personalized for this stage, over the
-/// randomizer, the public key and the framed message.
+/// randomizer, the public key and the message with its context.
 pub(crate) fn inner_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    framed: Framed,
+    message_with_context: MessageWithContext,
 ) -> [u8; 64] {
-    let [prefix, context, message] = framed.pieces();
-    PersonalBlake2b::new(MESSAGE_PERSONALIZATION)
+    let [header, context, message] = message_with_context.parts_in_order();
+    PersonalizedBlake2b512::new(MESSAGE_PERSONALIZATION)
         .chain_update(randomizer)
         .chain_update(public_key)
-        .chain_update(prefix)
+        .chain_update(header)
         .chain_update(context)
         .chain_update(message)
         .finalize()
@@ -233,12 +235,12 @@ pub(crate) fn inner_hash(
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    framed: Framed,
+    message_with_context: MessageWithContext,
 ) -> [u8; 64] {
-    PersonalBlake2b::new(DIGEST_PERSONALIZATION)
+    PersonalizedBlake2b512::new(DIGEST_PERSONALIZATION)
         .chain_update(randomizer)
         .chain_update(&public_key[..N])
-        .chain_update(&inner_hash(randomizer, public_key, framed))
+        .chain_update(&inner_hash(randomizer, public_key, message_with_context))
         .finalize()
 }
 
@@ -246,11 +248,11 @@ pub(crate) fn message_hash(
 pub(crate) fn message_digest(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    framed: Framed,
+    message_with_context: MessageWithContext,
 ) -> MessageDigest {
     #[cfg(feature = "trace")]
     crate::trace::count_message_digest();
-    let digest = message_hash(randomizer, public_key, framed);
+    let digest = message_hash(randomizer, public_key, message_with_context);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {
         fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),

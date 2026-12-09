@@ -285,7 +285,7 @@ fn personal_blake2b(personalization: &[u8; 16], pieces: &[&[u8]]) -> [u8; 64] {
     out
 }
 
-/// Search from zero for a position in the live subtrees. The message is framed with its
+/// Search from zero for a position in the live subtrees. The message is bound to its
 /// `context` as in FIPS 205: a zero byte, the context length, the context, then the message.
 fn find_randomizer(
     sk_prf: &[u8; N],

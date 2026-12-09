@@ -1,5 +1,5 @@
 //! Signature verification.
-use crate::hash::{fold_path, message_digest, Framed, Hashes, Node, Position, Reader};
+use crate::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
 use crate::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use crate::{fors, wots};
 
@@ -15,11 +15,11 @@ use crate::{fors, wots};
 pub fn verify(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
     match (
         public_key.try_into(),
-        Framed::new(context, message),
+        MessageWithContext::new(context, message),
         signature.try_into(),
     ) {
-        (Ok(public_key), Some(framed), Ok(signature)) => {
-            verify_sized(public_key, framed, signature)
+        (Ok(public_key), Some(message_with_context), Ok(signature)) => {
+            verify_sized(public_key, message_with_context, signature)
         }
         _ => false,
     }
@@ -27,14 +27,14 @@ pub fn verify(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8
 
 fn verify_sized(
     public_key: &[u8; PUBLIC_KEY_BYTES],
-    framed: Framed,
+    message_with_context: MessageWithContext,
     signature: &[u8; SIGNATURE_BYTES],
 ) -> bool {
     let (pk_seed, root) = public_key.split_at(N);
     let hashes = Hashes::new(pk_seed.try_into().expect("public key holds two nodes"));
     let mut signature = Reader(signature);
 
-    let digest = message_digest(&signature.node(), public_key, framed);
+    let digest = message_digest(&signature.node(), public_key, message_with_context);
     if digest.grind != 0 {
         return false;
     }

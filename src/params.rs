@@ -70,7 +70,7 @@ pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2S
 /// BLAKE2b personalization of the keyed randomizer derivation.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160RND-v1";
-/// Longest signing context, in bytes. Its length is framed as one byte, as in FIPS 205.
+/// Longest signing context, in bytes. Its length is encoded as one byte before it, as in FIPS 205.
 pub const MAX_CONTEXT_BYTES: usize = 255;
 /// Label hashed when deriving one-time-signature digits.
 pub(crate) const WOTS_LABEL: &[u8] = b"ZPQ-B2SB-160/WOTS/v1";

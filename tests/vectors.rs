@@ -77,12 +77,12 @@ fn rejects_another_context() {
     let key = vector("pk.bin");
     let message = vector("130.msg");
     let signature = vector("130.sig");
-    // The fixtures are signed under the empty context. A context of one zero byte frames
-    // differently, and so does any context over 255 bytes, which no signer accepts.
+    // The fixtures are signed under the empty context. A context of one zero byte gives
+    // different hashed bytes, and so does any context over 255 bytes, which no signer accepts.
     for context in [&[0][..], b"x", &[0; 255], &[0; 256]] {
         assert!(!verify(&key, &message, context, &signature));
     }
-    // Moving bytes between the context and the message changes the framed length byte.
+    // Moving bytes between the context and the message changes the encoded context length byte.
     let (head, tail) = message.split_at(4);
     assert!(!verify(&key, tail, head, &signature));
 }

@@ -4,7 +4,9 @@
 //! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
 //! seeds on drop but is not hardened against side channels or fault injection.
 use crate::backend::KeyedBlake2b;
-use crate::hash::{message_digest, Address, Framed, Hashes, Kind, MessageDigest, Node, Position};
+use crate::hash::{
+    message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
+};
 use crate::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PRUNED_NODE_LABEL, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION,
@@ -177,9 +179,15 @@ impl SigningKey {
     /// The caller enforces the lifetime budget across all copies and restores of this key: 2^21
     /// signatures in regular mode or 2^28 in custody mode.
     pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
-        let framed = Framed::new(context, message).ok_or(Error::ContextTooLong)?;
+        let message_with_context =
+            MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
-        Ok(self.sign_choosing(framed, honest_counter, &mut Stopwatch::off(), &mut trace))
+        Ok(self.sign_choosing(
+            message_with_context,
+            honest_counter,
+            &mut Stopwatch::off(),
+            &mut trace,
+        ))
     }
 
     /// [`Self::sign`], also timing each phase of the signature with `clock`, which returns
@@ -191,10 +199,11 @@ impl SigningKey {
         context: &[u8],
         clock: &mut dyn FnMut() -> u64,
     ) -> Result<([u8; SIGNATURE_BYTES], SignTrace), Error> {
-        let framed = Framed::new(context, message).ok_or(Error::ContextTooLong)?;
+        let message_with_context =
+            MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
         let mut trace = SignTrace::default();
         let signature = self.sign_choosing(
-            framed,
+            message_with_context,
             honest_counter,
             &mut Stopwatch::new(clock),
             &mut trace,
@@ -218,9 +227,14 @@ impl SigningKey {
         context: &[u8],
         sum_ok: impl Fn(usize, bool, u32) -> bool,
     ) -> [u8; SIGNATURE_BYTES] {
-        let framed = Framed::new(context, message).unwrap();
+        let message_with_context = MessageWithContext::new(context, message).unwrap();
         let mut trace = SignTrace::default();
-        self.sign_choosing(framed, sum_ok, &mut Stopwatch::off(), &mut trace)
+        self.sign_choosing(
+            message_with_context,
+            sum_ok,
+            &mut Stopwatch::off(),
+            &mut trace,
+        )
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
@@ -228,12 +242,12 @@ impl SigningKey {
     /// one copy of it on the stack, which small devices need.
     fn sign_choosing(
         &self,
-        framed: Framed,
+        message_with_context: MessageWithContext,
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
         trace: &mut SignTrace,
     ) -> [u8; SIGNATURE_BYTES] {
-        let (randomizer, digest, tries) = self.randomizer(framed);
+        let (randomizer, digest, tries) = self.randomizer(message_with_context);
         trace.randomizer_ns = stopwatch.lap();
         trace.randomizer_tries = tries;
         let mut candidate = Zeroizing::new(vec![0; SIGNATURE_BYTES]);
@@ -276,18 +290,18 @@ impl SigningKey {
     }
 
     /// Tries counters from zero until the position belongs to the prepared top tree. The BLAKE2b
-    /// takes the framed message, so the randomizer depends on it through the secret key. The
+    /// takes the message with its context, so the randomizer depends on it through the secret key. The
     /// counter comes last, so the BLAKE2b state after the message is computed once and each trial
     /// appends four bytes.
     /// Returns the randomizer, its message digest and how many randomizers it tried.
-    fn randomizer(&self, framed: Framed) -> (Node, MessageDigest, u32) {
+    fn randomizer(&self, message_with_context: MessageWithContext) -> (Node, MessageDigest, u32) {
         let mut mac = KeyedBlake2b::personalized(
             &self.sk_prf[..],
             RANDOMIZER_PERSONALIZATION,
             &self.public_key[..N],
         );
-        for piece in framed.pieces() {
-            mac.update(piece);
+        for part in message_with_context.parts_in_order() {
+            mac.update(part);
         }
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
@@ -296,7 +310,7 @@ impl SigningKey {
             attempt.finalize_into(&mut tag);
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
-            let digest = message_digest(&randomizer, &self.public_key, framed);
+            let digest = message_digest(&randomizer, &self.public_key, message_with_context);
             if digest.grind == 0
                 && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
             {
