@@ -14,7 +14,16 @@ Verify a checked-in signature from the repository root with Rust 1.87 or later:
 cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vectors/130.sig
 ```
 
-The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. The following example signs with a public test key:
+The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build.
+
+The signing example uses the unreleased pruning-size API in this checkout. If your project and the Bonsai checkout are sibling directories, add this dependency to your project's `Cargo.toml`.
+
+```toml
+[dependencies]
+zpq-blake2-160 = { path = "../bonsai" }
+```
+
+This example signs and verifies a message with a public test key.
 
 ```rust
 use zpq_blake2_160::{PruningSize, SigningKey};
@@ -27,7 +36,9 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", &signature));
 
 ## Compatibility
 
-For this prerelease, use `zpq-blake2-160 = "=0.4.0-rc.1"`. Restore 0.3.0 keys and verify their signatures with the original implementation. The wire format carries no revision. Follow the public seed guidance when creating new keys. [Changelog](CHANGELOG.md#040-rc1-2026-12-07)
+To restore a key created with the published 0.4.0-rc.1 crate, use `zpq-blake2-160 = "=0.4.0-rc.1"` and the original `KeyMode`. The pruning-size API derives a different key from the same inputs. The current verifier still accepts rc.1 signatures with their original public keys.
+
+Restore 0.3.0 keys and verify their signatures with the original implementation. The wire format carries no revision. Follow the public seed guidance when creating new keys. [Changelog](CHANGELOG.md#040-rc1-2026-12-07)
 
 ## Tests
 
