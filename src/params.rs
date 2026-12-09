@@ -63,7 +63,7 @@ pub const SIGNATURE_BYTES: usize =
 /// Bytes of a BLAKE2b personalization string.
 pub(crate) const PERSONALIZATION_BYTES: usize = 16;
 /// BLAKE2b personalization of the first stage of the message digest. Personalization changes the
-/// initial state, so no input of this call is an input of any other BLAKE2b call in the scheme.
+/// initial state, separating this stage from other BLAKE2b roles even for identical input bytes.
 pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160MSG-v1";
 /// BLAKE2b personalization of the second stage of the message digest.
 pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160DGS-v1";
