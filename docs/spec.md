@@ -215,20 +215,20 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | One-time signature | 53 base-8 digits, seven steps per chain, leading digest bit zero and digit sum 232 |
 | Counter per layer | 4 bytes, big-endian |
 | Context | 0 to 255 bytes |
-| First digest stage personalization `[MSG]` | ASCII `ZPQB2SB160MSG-v1` |
-| Digest personalization `[DGS]` | ASCII `ZPQB2SB160DGS-v1` |
-| Randomizer personalization `[RND]` | ASCII `ZPQB2SB160RND-v1` |
+| First digest stage personalization `[MSG]` | ASCII `ZPQMSGv1` |
+| Digest personalization `[DGS]` | ASCII `ZPQDGSv1` |
+| Randomizer personalization `[RND]` | ASCII `ZPQRNDv1` |
 | Digit personalization `[WOT]` | ASCII `ZPQWOTv1` |
-| Derived sibling personalization `[PRN]` | ASCII `ZPQB2SB160PRN-v1` |
+| Derived sibling personalization `[PRN]` | ASCII `ZPQPRNv1` |
 | Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
-All ASCII labels in this specification are literal bytes without a terminator. The BLAKE2s personalization is eight ASCII bytes and the BLAKE2b personalizations are 16 ASCII bytes. Each fills its personalization field.
+All ASCII labels in this specification are literal bytes without a terminator. Each personalization name is eight ASCII bytes: `ZPQ`, a three-letter role and `v1`. For BLAKE2b, append eight zero bytes to the name to fill the 16-byte field. The WOTS name fills the eight-byte BLAKE2s field directly. These five names are reserved for this profile.
 
 ## 3. Hashes and addresses
 
-Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. The first digest stage I, the digest D, the randomizer R and the derived sibling each set a personalization. The 16 bytes of `[MSG]`, `[DGS]`, `[RND]` or `[PRN]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. The WOTS digit hash sets bytes 24 to 31 of the BLAKE2s parameter block to `[WOT]`. All remaining calls use the default zero personalization. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
+Use [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) sequential BLAKE2s with a 32-byte digest and BLAKE2b with a 64-byte digest. Use their default parameters without salt. The first digest stage I, the digest D, the randomizer R and the derived sibling each set a personalization. The 16 padded bytes of `[MSG]`, `[DGS]`, `[RND]` or `[PRN]` from section 2 fill the personalization field, bytes 48 to 63 of the BLAKE2b parameter block, as [the BLAKE2 specification](https://www.blake2.net/blake2.pdf) defines it and Python's `hashlib.blake2b(person=...)` implements it. The WOTS digit hash sets bytes 24 to 31 of the BLAKE2s parameter block to `[WOT]`. All remaining calls use the default zero personalization. Take the first 20 bytes of the serialized digest only where specified. Configuring a 20-byte output would change the function. Calls are unkeyed unless a key is specified. For keyed calls, encode the exact key length in the BLAKE2 parameter word and process the zero-padded key as the first block. All keyed messages here are nonempty.
 
 The padded public seed is a full nonfinal input block. An implementation may cache its state including the byte counter. Finalize the last block exactly once.
 
@@ -295,7 +295,7 @@ first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte 
 
 where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
-P is 171 bytes. Encode each integer as be32 and each personalization, label and the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
+P is 171 bytes. Encode each integer as be32. Encode each personalization as its be32 field width followed by the full field, including the eight trailing zero bytes for BLAKE2b. Encode the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
 | Offset | Bytes | Field | Value |
 | ---: | ---: | --- | ---: |
@@ -315,14 +315,14 @@ P is 171 bytes. Encode each integer as be32 and each personalization, label and 
 | 52 | 4 | Required digit sum | 232 |
 | 56 | 4 | Leading digit-hash bits required to be zero | 1 |
 | 60 | 4 | Counter bytes | 4 |
-| 64 | 20 | First digest stage personalization, length 16 | `ZPQB2SB160MSG-v1` |
-| 84 | 20 | Digest personalization, length 16 | `ZPQB2SB160DGS-v1` |
-| 104 | 20 | Randomizer personalization, length 16 | `ZPQB2SB160RND-v1` |
+| 64 | 20 | First digest stage personalization, length 16 | `ZPQMSGv1` followed by 8 zero bytes |
+| 84 | 20 | Digest personalization, length 16 | `ZPQDGSv1` followed by 8 zero bytes |
+| 104 | 20 | Randomizer personalization, length 16 | `ZPQRNDv1` followed by 8 zero bytes |
 | 124 | 12 | Digit personalization, length 8 | `ZPQWOTv1` |
-| 136 | 20 | Derived sibling personalization, length 16 | `ZPQB2SB160PRN-v1` |
+| 136 | 20 | Derived sibling personalization, length 16 | `ZPQPRNv1` followed by 8 zero bytes |
 | 156 | 15 | Binary parent hash, length 11 | `BLAKE2s-256` |
 
-BLAKE2b-512(P) is `32a9c52ddbec7be93d6040c71d4d821062cea24e6547bfe3344a7c071da07f9d3c2a9f4eb332bbd352fc8a5d5c8de581ab57cf436ae36dc65bb90b0068d625f1`.
+BLAKE2b-512(P) is `edf0bd5e5b93b2839f6da2094599800ae7c964a6c3e366dc357a8a1d2bce8907b64afd357038e3baad5daeba66cb9a457399ce166d23bcb9a26c48f7df1a3e8a`.
 
 P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
 

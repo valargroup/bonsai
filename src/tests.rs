@@ -473,7 +473,7 @@ fn smallest_counters(
 
 /// The randomizer for one counter, with the BLAKE2b message laid out as the specification gives it:
 /// the public seed, a zero byte, the context length, the context, the message, then the counter,
-/// keyed by SK.prf and personalized with `ZPQB2SB160RND-v1`.
+/// keyed by SK.prf and personalized with `ZPQRNDv1`.
 fn randomizer_for(
     sk_prf: &[u8; N],
     public_key: &[u8],
@@ -488,7 +488,8 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQB2SB160RND-v1").unwrap();
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
+            .unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
@@ -933,7 +934,7 @@ const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
         hex(&Blake2b512::digest(PARAMETER_BLOCK)),
-        "32a9c52ddbec7be93d6040c71d4d821062cea24e6547bfe3344a7c071da07f9d3c2a9f4eb332bbd352fc8a5d5c8de581ab57cf436ae36dc65bb90b0068d625f1"
+        "edf0bd5e5b93b2839f6da2094599800ae7c964a6c3e366dc357a8a1d2bce8907b64afd357038e3baad5daeba66cb9a457399ce166d23bcb9a26c48f7df1a3e8a"
     );
     let key = counting_inputs().secret;
     let mut secrets = Vec::new();
@@ -1054,7 +1055,7 @@ fn message_hashes_follow_the_specified_layout() {
             message,
         ]
         .concat();
-        let inner = PersonalizedBlake2b512::new(b"ZPQB2SB160MSG-v1")
+        let inner = PersonalizedBlake2b512::new(b"ZPQMSGv1\0\0\0\0\0\0\0\0")
             .chain_update(&inner_input)
             .finalize();
         assert_eq!(
@@ -1063,7 +1064,7 @@ fn message_hashes_follow_the_specified_layout() {
         );
 
         let digest_input = [&randomizer[..], &public_key[..N], &inner[..]].concat();
-        let digest = PersonalizedBlake2b512::new(b"ZPQB2SB160DGS-v1")
+        let digest = PersonalizedBlake2b512::new(b"ZPQDGSv1\0\0\0\0\0\0\0\0")
             .chain_update(&digest_input)
             .finalize();
         assert_eq!(
@@ -1074,16 +1075,16 @@ fn message_hashes_follow_the_specified_layout() {
         assert_eq!(inner_input.len(), 62 + context.len() + message.len());
         assert_eq!(digest_input.len(), 104);
     }
-    // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQB2SB160MSG-v1"),
-    // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQB2SB160DGS-v1").
+    // Python: hashlib.blake2b(randomizer + public_key + b"\0\0", person=b"ZPQMSGv1"),
+    // then hashlib.blake2b(randomizer + public_key[:20] + inner, person=b"ZPQDGSv1").
     let message_with_context = MessageWithContext::new(&[], &[]).unwrap();
     assert_eq!(
         hex(&inner_hash(&randomizer, &public_key, message_with_context)),
-        "46e9437ba1933e00e871d2cc36e74d97429e1d62741299a6c94ecdad6a114de37bffdb7157836d172fa578b10e170f5b7d7941f063d13d4489817f6a390c766c"
+        "c951e0910fc667892d8f2ee6eff488e291a4d26966062bfa75a885c58ffa24e0269ceb2289b44e7cd91299319896b40983f8535208453902168d26cf226705c3"
     );
     assert_eq!(
         hex(&message_hash(&randomizer, &public_key, message_with_context)),
-        "e75c88983711d69e71bdb9033f48614bfb64e0a84209be3796749e3330e9aa5060180857b92ac56dfc1a16f50132819ef45460f6e1d921e0e74911ca5b229d40"
+        "e29f88df17589cd030404fa471af7de2508e2396a1a8312a41231532e942e151c7a146c5719194e1456ac0f6d3c4e7db004ecdb152e305eceeb77ceadb55d403"
     );
     // Personalization changes the function: without it the same input hashes differently.
     assert_ne!(
@@ -1184,7 +1185,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "6ecc540c227f6c6bcde4778810314691df21624a");
+    assert_eq!(hex(&seed[..]), "3d6121e01c31c4527ccfdf1dfa0e31214a5040c7");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],

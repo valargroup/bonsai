@@ -5,9 +5,9 @@ import struct
 NODE_BYTES = 20
 HEIGHTS = (16, 8, 8)  # Top first.
 # BLAKE2b personalizations of the two message-digest stages and the randomizer.
-MESSAGE_PERSONALIZATION = b"ZPQB2SB160MSG-v1"
-DIGEST_PERSONALIZATION = b"ZPQB2SB160DGS-v1"
-RANDOMIZER_PERSONALIZATION = b"ZPQB2SB160RND-v1"
+MESSAGE_PERSONALIZATION = b"ZPQMSGv1" + bytes(8)
+DIGEST_PERSONALIZATION = b"ZPQDGSv1" + bytes(8)
+RANDOMIZER_PERSONALIZATION = b"ZPQRNDv1" + bytes(8)
 MAX_CONTEXT_BYTES = 255
 WOTS_PERSONALIZATION = b"ZPQWOTv1"
 WOTS_CHAINS = 53        # Base-8 digits of a 160-bit hash, after the required leading zero bit.

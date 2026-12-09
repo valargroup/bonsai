@@ -22,8 +22,8 @@ def check(port):
         raise ValueError("benchmark key or signature differs from the Rust fixture")
     # Each lower XMSS tree has 127 live parents and one pruned parent.
     parents = 18 * (1024 - 1) + 2 * (127 + 1)
-    signing = dict(F=146281, T=257, Tblk=2307, dig=3464 + 524 + 1006, msg=1860, H=parents)
-    if counts != signing or tries != (1860, 3464, 524, 1006):
+    signing = dict(F=146281, T=257, Tblk=2307, dig=1228 + 7654 + 2769, msg=1838, H=parents)
+    if counts != signing or tries != (1838, 1228, 7654, 2769):
         raise ValueError(f"unexpected signing counters {counts}, tries {tries}")
     print("Benchmark key, signature, six hash counts and four try counts matched.")
 

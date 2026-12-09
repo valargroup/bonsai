@@ -45,11 +45,11 @@ const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 const MESSAGE_BYTES: usize = 36;
 pub const MAX_PIECE_BYTES: usize = WOTS_BYTES;
 /// BLAKE2b personalizations of the two message-digest stages and the randomizer.
-const MESSAGE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160MSG-v1";
-const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160DGS-v1";
-const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160RND-v1";
+const MESSAGE_PERSONALIZATION: &[u8; 16] = b"ZPQMSGv1\0\0\0\0\0\0\0\0";
+const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
+const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQRNDv1\0\0\0\0\0\0\0\0";
 const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
-const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQB2SB160PRN-v1";
+const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQPRNv1\0\0\0\0\0\0\0\0";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe.
 const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
@@ -159,11 +159,11 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x10ZPQB2SB160MSG-v1\
-    \x00\x00\x00\x10ZPQB2SB160DGS-v1\
-    \x00\x00\x00\x10ZPQB2SB160RND-v1\
+    \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x08ZPQWOTv1\
-    \x00\x00\x00\x10ZPQB2SB160PRN-v1\
+    \x00\x00\x00\x10ZPQPRNv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {

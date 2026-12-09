@@ -64,18 +64,21 @@ pub const SIGNATURE_BYTES: usize =
 pub(crate) const PERSONALIZATION_BYTES: usize = 16;
 /// BLAKE2b personalization of the first stage of the message digest. Personalization changes the
 /// initial state, separating this stage from other BLAKE2b roles even for identical input bytes.
-pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160MSG-v1";
+pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQMSGv1\0\0\0\0\0\0\0\0";
 /// BLAKE2b personalization of the second stage of the message digest.
-pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160DGS-v1";
+pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
 /// BLAKE2b personalization of the keyed randomizer derivation.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160RND-v1";
+pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQRNDv1\0\0\0\0\0\0\0\0";
 /// Longest signing context, in bytes. Its length is encoded as one byte before it, as in FIPS 205.
 pub const MAX_CONTEXT_BYTES: usize = 255;
 /// BLAKE2s personalization for deriving one-time-signature digits.
 pub(crate) const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 /// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
-pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQB2SB160PRN-v1";
+pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
+    b"ZPQPRNv1\0\0\0\0\0\0\0\0";
 /// Label of the secret seed derivation. After release, change its version for changes to the
 /// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
 /// address layout or how digits are read.
@@ -171,11 +174,11 @@ const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\xe8\
     \x00\x00\x00\x01\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x10ZPQB2SB160MSG-v1\
-    \x00\x00\x00\x10ZPQB2SB160DGS-v1\
-    \x00\x00\x00\x10ZPQB2SB160RND-v1\
+    \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
+    \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x08ZPQWOTv1\
-    \x00\x00\x00\x10ZPQB2SB160PRN-v1\
+    \x00\x00\x00\x10ZPQPRNv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x0bBLAKE2s-256";
 
 struct BlockWriter {

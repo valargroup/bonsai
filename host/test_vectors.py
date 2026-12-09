@@ -15,7 +15,7 @@ GRIND_BITS = 0
 LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
-PRUNED_NODE_PERSONALIZATION = b"ZPQB2SB160PRN-v1"
+PRUNED_NODE_PERSONALIZATION = b"ZPQPRNv1" + bytes(8)
 KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
@@ -170,14 +170,15 @@ class Vectors(unittest.TestCase):
         pk = bytes(range(40))
         randomizer = bytes(range(20))
         first = randomizer + pk + b"\0\0"
-        second = randomizer + pk[:20] + hashlib.blake2b(first, person=b"ZPQB2SB160MSG-v1").digest()
+        second = randomizer + pk[:20] + hashlib.blake2b(first, person=b"ZPQMSGv1").digest()
         self.assertEqual((len(first), len(second)), (62, 104))
         self.assertEqual(message_hash(randomizer, pk, b""),
-                         hashlib.blake2b(second, person=b"ZPQB2SB160DGS-v1").digest())
+                         hashlib.blake2b(second, person=b"ZPQDGSv1").digest())
 
     def test_personalizations_fill_their_hash_fields(self):
         names = (MESSAGE_PERSONALIZATION, DIGEST_PERSONALIZATION, RANDOMIZER_PERSONALIZATION,
                  PRUNED_NODE_PERSONALIZATION)
+        self.assertEqual([name[8:] for name in names], [bytes(8)] * 4)
         self.assertEqual({len(name) for name in names}, {16})
         self.assertEqual(len(set(names)), 4)
         self.assertEqual(len(WOTS_PERSONALIZATION), 8)
