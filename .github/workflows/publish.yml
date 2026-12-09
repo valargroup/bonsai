@@ -1,0 +1,52 @@
+name: Publish Bonsai to crates.io
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tagged crate version to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-bonsai
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'valargroup/bonsai' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release tag and package version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="refs/tags/zpq-blake2-160-v$VERSION"
+          git check-ref-format "$tag"
+          git show-ref --verify "$tag"
+          release_commit=$(git rev-parse --verify "$tag^{commit}")
+          git merge-base --is-ancestor "$release_commit" "$GITHUB_SHA"
+          git checkout --detach "$release_commit"
+          cargo metadata --locked --no-deps --format-version 1 |
+            jq -e --arg version "$VERSION" 'any(.packages[]; .name == "zpq-blake2-160" and .version == $version)'
+      - name: Verify release package
+        run: cargo publish --dry-run --locked -p zpq-blake2-160
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish release package
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked -p zpq-blake2-160
