@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0-rc.2 (2026-12-09)
 
 ### Breaking changes
 
@@ -10,6 +10,8 @@
 - `vectors/kat.json` drops the `key_label` field, records each case's `context`, and adds context cases.
 
 ### Other changes
+
+- Trace timings saturate at zero if the clock moves backwards.
 
 - The reference signer wipes its secret inputs even when key generation unwinds, and clears derived secrets and temporary signature buffers on drop.
 
