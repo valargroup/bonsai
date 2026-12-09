@@ -79,13 +79,8 @@ pub(crate) const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 /// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
 pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
     b"ZPQPRNv1\0\0\0\0\0\0\0\0";
-/// Label of the secret seed derivation. After release, change its version for changes to the
-/// construction that [`PARAMETER_BLOCK`] does not describe, such as the hash functions, the
-/// address layout or how digits are read.
-#[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
-/// The scheme labels, the hash personalizations and the parent hash name in
+/// The hash personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,

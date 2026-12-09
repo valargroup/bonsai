@@ -16,7 +16,6 @@ LIVE_HEIGHTS = (9, 7, 7)  # Top first, like HEIGHTS.
 WOTS_DIGIT_BITS = 3
 WOTS_LEADING_ZERO_BITS = 1
 PRUNED_NODE_PERSONALIZATION = b"ZPQPRNv1" + bytes(8)
-KEY_LABEL = b"ZPQ-B2SB-160/key/v1"
 PRUNED_POSITION_BITS = 0xFE008080  # Position bits that select an omitted subtree of a regular key.
 
 
@@ -38,7 +37,7 @@ def parameter_block():
 
 def derive_secret(secret, mode, role):
     """SK.seed (role 0) or SK.prf (role 1) from the 40-byte secret. Regular mode is 0, custody 1."""
-    message = KEY_LABEL + bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
+    message = bytes([mode, role]) + hashlib.blake2b(parameter_block()).digest()
     return hashlib.blake2b(message, key=secret, digest_size=64).digest()[:NODE_BYTES]
 
 
@@ -97,7 +96,6 @@ class Vectors(unittest.TestCase):
         self.assertEqual(len(block), 171)
         self.assertEqual(block.hex(), kat["parameter_block"])
         self.assertEqual(hashlib.blake2b(block).hexdigest(), kat["parameter_block_blake2b"])
-        self.assertEqual(KEY_LABEL.decode(), kat["key_label"])
         derived = [case for case in kat["cases"] if "derived_sk_seed" in case]
         self.assertEqual({case["mode"] for case in derived}, {"regular", "custody"})
         for case in derived:

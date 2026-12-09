@@ -8,7 +8,7 @@ use crate::hash::{
     message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
 };
 use crate::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
     RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
@@ -60,8 +60,7 @@ pub(crate) fn derive_secrets(
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
-        let mut mac = KeyedBlake2b::new(&key[..], KEY_LABEL);
-        mac.update(&[mode as u8, role]);
+        let mut mac = KeyedBlake2b::new(&key[..], &[mode as u8, role]);
         mac.update(&parameters);
         let mut tag = Zeroizing::new([0; 64]);
         mac.finalize_into(&mut tag);
@@ -101,7 +100,8 @@ impl Drop for SecretInput<'_> {
 
 impl SigningKey {
     /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode.
-    /// Generate the secret uniformly at random or derive it with a keyed pseudorandom function.
+    /// Use this secret exclusively for Bonsai seed derivation. Generate it uniformly at random
+    /// or derive it with a keyed pseudorandom function on a Bonsai-specific path.
     /// Retain the mode for recovery. Choose a fresh uniform public seed `pk_seed` for each
     /// key, or derive it with a keyed pseudorandom function on a path unique to that key.
     /// Use separate paths across modes and scheme revisions. Key derivation uses

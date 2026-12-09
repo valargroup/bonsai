@@ -50,9 +50,6 @@ const DIGEST_PERSONALIZATION: &[u8; 16] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
 const RANDOMIZER_PERSONALIZATION: &[u8; 16] = b"ZPQRNDv1\0\0\0\0\0\0\0\0";
 const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 const PRUNED_NODE_PERSONALIZATION: &[u8; 16] = b"ZPQPRNv1\0\0\0\0\0\0\0\0";
-/// Label of the secret seed derivation. After release, change its version for changes to the
-/// construction that [`PARAMETER_BLOCK`] does not describe.
-const KEY_LABEL: &[u8] = b"ZPQ-B2SB-160/key/v1";
 
 /// Position bits a randomizer must leave zero: in each layer, the bits that would select a
 /// leaf outside the live subtree.
@@ -82,7 +79,7 @@ const _: () = {
     assert!(PRUNED_POSITION_BITS == 0xFE00_8080);
 };
 
-/// The hash personalizations, the scheme labels and the parent hash name in
+/// The hash personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
@@ -362,7 +359,6 @@ fn regular_seeds(mut key: [u8; 2 * N]) -> (Node, Node) {
     let parameters = Blake2b512::digest(PARAMETER_BLOCK);
     let derive = |role: u8| {
         let mut h = Blake2bMac512::new_from_slice(&key).unwrap();
-        h.update(KEY_LABEL);
         h.update(&[0, role]);
         h.update(&parameters);
         Array(h.finalize().into_bytes()[..N].try_into().unwrap())

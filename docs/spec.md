@@ -220,7 +220,6 @@ The cost is lifetime. A regular key signs at $2^{23}$ positions, not $2^{32}$, a
 | Randomizer personalization `[RND]` | ASCII `ZPQRNDv1` |
 | Digit personalization `[WOT]` | ASCII `ZPQWOTv1` |
 | Derived sibling personalization `[PRN]` | ASCII `ZPQPRNv1` |
-| Key label | ASCII `ZPQ-B2SB-160/key/v1` |
 | Public key | 40 bytes |
 | Signature | 20 + 18 × 220 + 3 × 1,064 + 32 × 20 = 7,812 bytes |
 
@@ -267,7 +266,7 @@ FORS node indices count across all eighteen trees: the node at height j and posi
 | First digest stage I | BLAKE2b-512 personalized `[MSG]` | R, public key, M' | 62 + \|ctx\| + \|M\| |
 | Digest D | BLAKE2b-512 personalized `[DGS]` | R, S, I | 104 |
 | Parameter hash | BLAKE2b-512 | P | 171 |
-| Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | key label, mode, role, BLAKE2b-512(P) | 85 |
+| Secret seeds (section 4) | BLAKE2b-512 keyed by the 40-byte secret K | mode, role, BLAKE2b-512(P) | 66 |
 | Randomizer R | BLAKE2b-512 keyed by SK.prf, personalized `[RND]` | S, M', counter | 26 + \|ctx\| + \|M\| |
 | Derived sibling | BLAKE2b-512 keyed by SK.prf, personalized `[PRN]` | S, A | 42 |
 
@@ -283,7 +282,7 @@ For example, I uses the `[MSG]` personalization and T uses the default all-zero 
 
 ## 4. Key generation
 
-Key generation takes a 40-byte secret K, a 20-byte public seed S and a mode. Encode regular as byte 0 and custody as byte 1. Generate K uniformly at random or derive it with a keyed pseudorandom function.
+Key generation takes a 40-byte secret K, a 20-byte public seed S and a mode. Encode regular as byte 0 and custody as byte 1. Use K exclusively for Bonsai seed derivation. Generate it uniformly at random or derive it with a keyed pseudorandom function on a Bonsai-specific path.
 
 **The public seed.** S MUST be chosen uniformly at random for each key, independently of every other key, or derived from the wallet's secrets by a keyed pseudorandom function under a derivation path used for no other key. No one else may choose it or influence it. S begins every input of F, H and T and enters every digit hash, and the address in those inputs names a layer, tree, leaf, chain and step within a key but not the key itself. Two keys with one S therefore hash with the same function at every address, so each chain value, FORS leaf and tree node of one key is a second-preimage target in the same function as the other key's: an attacker attacks all of them at once, and the work to hit one falls in proportion to the number of keys that share S. A predictable S lets an attacker start that work before the key exists. Restoring the same K and S in both modes breaks this rule in the mildest way: it gives a regular and a custody key with one public seed, whose secrets are unrelated but whose hash functions are shared, which doubles the targets under that seed.
 
@@ -291,9 +290,9 @@ The same uniqueness requirement applies across scheme revisions. The parameter b
 
 For role byte 0 and role byte 1, compute
 
-first20(BLAKE2b-512(key = K, message = ASCII `ZPQ-B2SB-160/key/v1` || mode byte || role byte || BLAKE2b-512(P)))
+first20(BLAKE2b-512(key = K, message = mode byte || role byte || BLAKE2b-512(P)))
 
-where P is the parameter block below. The key is 40 bytes. The message is 85 bytes: the 19-byte key label, the two bytes, then the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
+where P is the parameter block below. The key is 40 bytes. The 66-byte message consists of the mode byte, the role byte and the 64-byte hash. Role 0 gives SK.seed and role 1 gives SK.prf. The mode must be retained for recovery.
 
 P is 171 bytes. Encode each integer as be32. Encode each personalization as its be32 field width followed by the full field, including the eight trailing zero bytes for BLAKE2b. Encode the parent hash name as its be32 length followed by its ASCII bytes. Heights are listed bottom layer first.
 
@@ -324,9 +323,9 @@ P is 171 bytes. Encode each integer as be32. Encode each personalization as its 
 
 BLAKE2b-512(P) is `edf0bd5e5b93b2839f6da2094599800ae7c964a6c3e366dc357a8a1d2bce8907b64afd357038e3baad5daeba66cb9a457399ce166d23bcb9a26c48f7df1a3e8a`.
 
-P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. A change to the construction that P does not describe, such as the address layout or how digits are read, MUST change the key label.
+P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. Any revision that changes what a one-time key signs or reveals MUST have a distinct encoding of P. If the existing fields would otherwise stay identical, extend P with a field identifying the changed rule, such as a revised address layout or digit encoding.
 
-Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the five personalizations, which exist only in this construction. Its secrets therefore differ from the earlier construction's for the same K, and the key label stays at v1.
+Every label and personalization is at v1, and v1 names the construction as of this release, not that of 0.3.0 or of the 0.4.0 release candidate. The scheme is unreleased, so it redefines v1 rather than bumping it. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the five personalizations, which exist only in this construction. Key derivation commits to these fields through BLAKE2b-512(P).
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
@@ -404,4 +403,4 @@ The construction retains address-separated tree hashing, chain steps and FORS pr
 
 ## 9. Test vectors
 
-The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the key label and the parameter block P with its BLAKE2b-512 hash. In `kat.json`, `secret` encodes the 40-byte K and `pk_seed` encodes the 20-byte S in hexadecimal, and every case records its `context`, which is empty unless stated. Honest cases record both inputs, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Honest cases include a 15-byte context and a 255-byte context. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, message, key and length changes, and a context that was added, dropped, moved into the message or is 256 bytes long. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.
+The [vectors](../vectors/) include ten numbered Ledger fixtures and labeled cases for both modes. The file records the parameter block P with its BLAKE2b-512 hash. In `kat.json`, `secret` encodes the 40-byte K and `pk_seed` encodes the 20-byte S in hexadecimal, and every case records its `context`, which is empty unless stated. Honest cases record both inputs, the derived SK.seed and SK.prf, randomizer counter, FORS indices and public key, full position, counters and all three layer roots. Regular cases also record all nine omitted siblings in wire order (one bottom, one middle, seven top). The custody case selects a position with bit 31 set. Honest cases include a 15-byte context and a 255-byte context. Negative cases cover an incorrect digit sum or a set leading bit in each layer, a valid signature of another message, omitted nodes, message, key and length changes, and a context that was added, dropped, moved into the message or is 256 bytes long. The case `second-counter-in-layer-0` is valid and verifiers must accept it, but no signer may produce it: its bottom layer uses the second qualifying counter, so with the honest signature of the same message it releases a second digit set from one one-time key of a public test key. The Rust tests regenerate the vectors and check that every honest counter is the smallest. The independent Python implementation verifies the vectors, repeats the counter check, and rebuilds P, the derived seeds and every honest randomizer from this specification, checking that each randomizer counter is the first that qualifies.

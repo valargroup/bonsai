@@ -7,10 +7,10 @@ use crate::hash::{
     PersonalizedBlake2b512, Position, Reader,
 };
 use crate::params::{
-    DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, KEY_LABEL, LIVE_HEIGHTS,
-    MAX_CONTEXT_BYTES, MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_NODE_PERSONALIZATION,
-    PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES,
-    WOTS_BYTES, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
+    DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, MAX_CONTEXT_BYTES,
+    MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS,
+    PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
+    WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
 use crate::{fors, verify, wots, Error, KeyMode, SigningKey};
@@ -562,10 +562,6 @@ fn json(cases: &[Case]) -> String {
     let mut out = String::from("{\n  \"scheme\": \"ZPQ-B2SB-160\",\n");
     out += &format!("  \"public_key_bytes\": {PUBLIC_KEY_BYTES},\n");
     out += &format!("  \"signature_bytes\": {SIGNATURE_BYTES},\n");
-    out += &format!(
-        "  \"key_label\": \"{}\",\n",
-        core::str::from_utf8(KEY_LABEL).unwrap()
-    );
     out += &format!("  \"parameter_block\": \"{}\",\n", hex(&PARAMETER_BLOCK));
     out += &format!(
         "  \"parameter_block_blake2b\": \"{}\",\n  \"cases\": [\n",
@@ -942,17 +938,15 @@ fn key_derivation_binds_the_published_parameter_block() {
         let derived = derive_secrets(&key, mode);
         for (role, secret) in [(0, *derived.0), (1, *derived.1)] {
             // The BLAKE2b key and message exactly as the specification lays them out.
-            let mut message = b"ZPQ-B2SB-160/key/v1".to_vec();
-            message.extend([mode as u8, role]);
+            let mut message = vec![mode as u8, role];
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
-            assert_eq!((key.len(), message.len()), (40, 85));
+            assert_eq!((key.len(), message.len()), (40, 66));
             let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
-            // The construction with in-band message labels used the same key label with its own
-            // parameter block. Only the block changed, and no secret here may equal one of it.
+            // Reconstruct the published 0.4.0-rc.1 derivation to check revision separation.
             let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
-            old.update(KEY_LABEL);
+            old.update(b"ZPQ-B2SB-160/key/v1");
             old.update(&[mode as u8, role]);
             old.update(&PREVIOUS_PARAMETER_HASH);
             assert_ne!(secret[..], old.finalize().into_bytes()[..N]);
@@ -1185,7 +1179,7 @@ fn key_length_and_digest_length_are_bound_by_initialization() {
     assert_ne!(short, long);
     // The second half of the derivation key is present even when it is all zero.
     let (seed, _) = derive_secrets(&key, KeyMode::Regular);
-    assert_eq!(hex(&seed[..]), "3d6121e01c31c4527ccfdf1dfa0e31214a5040c7");
+    assert_eq!(hex(&seed[..]), "e5c60e278cdd46e7889f86f43f03f0bb7a8afaa3");
     assert_ne!(short[..], Blake2b512::digest(message)[..]);
     assert_eq!(
         short[..20],
