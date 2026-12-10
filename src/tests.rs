@@ -762,6 +762,64 @@ fn each_rule_case_breaks_only_its_rule() {
         .all(|&at| (first_wots..first_wots + WOTS_BYTES).contains(&at)));
 }
 
+/// A signature that is valid except for one byte of the final root. The public key is hashed
+/// into the message digest, so changing a byte of the key's root alone changes every leaf the
+/// signature opens; these are signed with the secret key for the changed public key instead.
+/// Each byte position catches a verifier that compares only part of the root: the first byte
+/// one that skips a prefix, the last one that skips a suffix, the middle one either half.
+#[test]
+fn a_root_that_differs_in_one_byte_is_rejected() {
+    let mut signer = key(counting_inputs());
+    let public_key = signer.public_key();
+    let (message, context) = (b"root differs in one byte", b"ZcashT");
+    for at in [0, N / 2, N - 1] {
+        let mut changed = public_key;
+        changed[N + at] ^= 1;
+        let signature = signer.sign_as(changed, message, context);
+        let trace = trace(&changed, message, context, &signature);
+        assert_eq!(trace.leading_zero, [true; HEIGHTS.len()], "byte {at}");
+        assert_eq!(
+            trace.digit_sums,
+            [WOTS_DIGIT_SUM; HEIGHTS.len()],
+            "byte {at}"
+        );
+        let reached = trace.layer_roots[HEIGHTS.len() - 1];
+        let differing: Vec<usize> = (0..N).filter(|&i| reached[i] != changed[N + i]).collect();
+        assert_eq!(differing, [at], "only root byte {at} differs");
+        assert!(
+            !verify(&changed, message, context, &signature),
+            "root byte {at}"
+        );
+    }
+}
+
+/// Signatures whose digits sum to one less, and one more, than the required sum in one layer,
+/// and to the required sum in the others. Each is consistent everywhere else and recovers the
+/// right root, so only an exact comparison of the digit sum rejects it.
+#[test]
+fn digit_sums_one_off_the_required_sum_are_rejected() {
+    let signer = key(counting_inputs());
+    let public_key = signer.public_key();
+    let message: Vec<u8> = (0..32).collect();
+    for layer in 0..HEIGHTS.len() {
+        for wrong in [WOTS_DIGIT_SUM - 1, WOTS_DIGIT_SUM + 1] {
+            let signature = signer.sign_with(&message, &[], |at, clear, sum| {
+                clear && sum == if at == layer { wrong } else { WOTS_DIGIT_SUM }
+            });
+            let trace = trace(&public_key, &message, &[], &signature);
+            assert_eq!(trace.leading_zero, [true; HEIGHTS.len()]);
+            let mut sums = [WOTS_DIGIT_SUM; HEIGHTS.len()];
+            sums[layer] = wrong;
+            assert_eq!(trace.digit_sums, sums);
+            assert_eq!(trace.layer_roots[HEIGHTS.len() - 1], public_key[N..]);
+            assert!(
+                !verify(&public_key, &message, &[], &signature),
+                "digit sum {wrong} in layer {layer}"
+            );
+        }
+    }
+}
+
 /// Every one-time key signs one fixed node, so it stays safe only if every signature through it
 /// uses the same counter. The honest signer must emit the smallest qualifying counter.
 #[test]

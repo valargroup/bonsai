@@ -237,6 +237,24 @@ impl SigningKey {
         )
     }
 
+    /// Signs as if the key's public key were `public_key`, which must keep this key's public
+    /// seed: the randomizer and the message digest take `public_key`, but the top tree, and so
+    /// the root the signature leads to, stay this key's. Only test builds have it, to build a
+    /// signature that is consistent for `public_key` everywhere except its final root.
+    #[cfg(test)]
+    pub(crate) fn sign_as(
+        &mut self,
+        public_key: [u8; PUBLIC_KEY_BYTES],
+        message: &[u8],
+        context: &[u8],
+    ) -> [u8; SIGNATURE_BYTES] {
+        assert_eq!(public_key[..N], self.public_key[..N], "same public seed");
+        let own = core::mem::replace(&mut self.public_key, public_key);
+        let signature = self.sign(message, context);
+        self.public_key = own;
+        signature.unwrap()
+    }
+
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
     /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
     /// one copy of it on the stack, which small devices need.
