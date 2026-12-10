@@ -18,6 +18,7 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'digit_offset|wots.rs|s/(&digest,\s*)WOTS_LEADING_ZERO_BITS \+ chain \* WOTS_DIGIT_BITS,/${1}chain * WOTS_DIGIT_BITS,/|kani::digits::digit_values_00_09'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }
