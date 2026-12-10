@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `chain::chain_steps` | A chain value with digit d takes exactly 7 - d steps, numbered d to 6, each at its chain-step address and fed the previous output. | every digit 0..=7, any chain and position | one extra step |
 
 ## Stubs, and what they leave unproved
 
