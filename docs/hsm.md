@@ -28,7 +28,7 @@ M' = 0x00 ‖ len(context) ‖ context ‖ message
 
 where `len(context)` is one byte. This is the encoding of FIPS 205 pure SLH-DSA. Bonsai has no pre-hash variant, so the HSM hashes the message it receives.
 
-For Zcash, the message is the 32-byte transaction digest and the context is the six ASCII bytes `ZcashT`. M' is then 40 bytes: `00 06 5a 63 61 73 68 54` followed by the digest. The HSM does not parse transactions. An HSM that holds a key only for Zcash can refuse every other context.
+For each post-quantum transparent input, the host computes that input’s 32-byte variant 0 signature digest as specified in [ZIP 273](https://zips.z.cash/zip-0273#signedmessage). It passes the digest as the message and the six ASCII bytes `ZcashT` as the context. The HSM forms the 40-byte M' by appending the digest to `00 06 5a 63 61 73 68 54`. The HSM does not parse transactions. An HSM that holds a key only for Zcash can refuse every other context.
 
 Signing is deterministic: the same key, message and context always give the same signature. Two rules decide which signature that is, and verifiers check neither:
 
@@ -41,7 +41,7 @@ The signer keeps no state. It has no counter or index to advance and nothing to 
 
 The number of signatures is still limited. A regular key MUST NOT make more than 2^21 signatures and a custody key no more than 2^28, counted across every copy of the key ([specification, section 5](spec.md#5-signing), "Signing budget"; [security notes](security.md#signing-lifetime)). Security falls quickly past the budget, and nothing in a signature shows how many came before it. The HSM does not enforce the budget. The caller does: it counts signatures in storage that survives restarts and restores, updates the count before it releases each signature, reserves capacity atomically when several HSMs share a key, and moves to a new key before the budget runs out.
 
-At a sustained one signature per second, 2^21 lasts about 24 days and 2^28 about 8.5 years. At ten per second, 2^28 lasts about 310 days. Each transparent input is one signature. An exchange should use custody keys.
+At a sustained one signature per second, 2^21 lasts about 24 days and 2^28 about 8.5 years. At ten per second, 2^28 lasts about 310 days. A single-key post-quantum input uses one signature. A [2-of-3 spend](https://zips.z.cash/zip-0273#single-keybody) uses two signatures for one input, charging one to each participating key’s budget. An exchange should use custody keys.
 
 ## Memory and time
 
