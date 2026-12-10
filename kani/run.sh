@@ -18,6 +18,7 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'fold_parity|hash.rs|s/if index & 1 == 0 \{/if index \& 1 == 1 {/|kani::fold_path::fold_path_matches_spec'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }
