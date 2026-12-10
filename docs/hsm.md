@@ -20,7 +20,7 @@ Record the scheme revision with the key as well. The wire format carries none, a
 
 ## Signing
 
-The HSM implements one operation, `sign(message, context)`, which returns a 7,812-byte signature ([specification, section 5](spec.md#5-signing)). The context is 0 to 255 bytes, and a longer one is an error. The signer hashes the message under the context as
+The HSM implements one operation, `sign(message, context)`, which returns a 7,812-byte signature ([specification, section 5](spec.md#5-signing)). The context is 0 to 255 bytes, and a longer one is an error. The randomizer and the message digest both take the context and message as the byte string ([section 3](spec.md#3-hashes-and-addresses))
 
 ```
 M' = 0x00 ‖ len(context) ‖ context ‖ message
@@ -39,30 +39,30 @@ Signing is deterministic: the same key, message and context always give the same
 
 The signer keeps no state. It has no counter or index to advance and nothing to write back after a signature. A restart, a restore from backup or a second HSM holding the same key signs correctly, with no synchronization.
 
-The number of signatures is still limited. A regular key MUST NOT make more than 2^21 signatures and a custody key no more than 2^28, counted across every copy of the key ([specification, section 5](spec.md#5-signing), "Signing budget"; [security notes](security.md#signing-lifetime)). Security falls quickly past the budget, and nothing in a signature shows how many came before it. The HSM does not enforce the budget. The caller does, by counting signatures, reserving capacity atomically when several HSMs share a key, and moving to a new key before the budget runs out.
+The number of signatures is still limited. A regular key MUST NOT make more than 2^21 signatures and a custody key no more than 2^28, counted across every copy of the key ([specification, section 5](spec.md#5-signing), "Signing budget"; [security notes](security.md#signing-lifetime)). Security falls quickly past the budget, and nothing in a signature shows how many came before it. The HSM does not enforce the budget. The caller does: it counts signatures in storage that survives restarts and restores, updates the count before it releases each signature, reserves capacity atomically when several HSMs share a key, and moves to a new key before the budget runs out.
 
 At a sustained one signature per second, 2^21 lasts about 24 days and 2^28 about 8.5 years. At ten per second, 2^28 lasts about 310 days. Each transparent input is one signature. An exchange should use custody keys.
 
 ## Memory and time
 
-A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the rest of its top-tree path from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key.
+A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the seven right siblings above them from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key.
 
 | | Regular | Custody |
 | --- | ---: | ---: |
 | Top-tree leaves built at setup | 512 | 65,536 |
 | Heap held by a prepared key | about 22 KB | about 2.6 MB |
-| Additional heap while signing | about 14 KB | about 19 KB |
+| Additional heap while signing | about 13 KB | about 18 KB |
 | Setup: F calls (one BLAKE2s compression each) | 217,088 | 27,787,264 |
 | Setup: BLAKE2b compressions for public-key compression | 4,608 | 589,824 |
 | Setup: binary parents H (one BLAKE2s compression each) | 518 | 65,535 |
-| Signing, mean: F calls | about 146,000 | about 255,000 |
-| Signing, mean: binary parents H | about 18,700 | about 18,900 |
-| Signing, mean: one-time digit hashes | about 13,700 | about 13,600 |
-| Signing, mean: randomizer candidates | about 390 | 1 |
+| Signing: F calls | 146,281 | 254,825 |
+| Signing: binary parents H | 18,670 | 18,924 |
+| Signing, mean: one-time digit hashes (one BLAKE2s compression each) | about 12,400 | about 12,400 |
+| Signing, mean: randomizer candidates | about 512 | 1 |
 
-The custody key holds every node of its top tree: 131,071 nodes of 20 bytes, 2,621,420 bytes. The signing figures are means over 40 signatures of 32-byte digests under `ZcashT`, counted with the `trace` feature. Custody signing costs more F calls than regular signing because it builds all 256 leaves of each of the two lower trees instead of 128. Regular signing instead tries about 512 randomizer candidates on average, each three BLAKE2b compressions for a 32-byte digest.
+The custody key holds every node of its top tree: 131,071 nodes of 20 bytes, 2,621,420 bytes. The additional heap while signing is the 7,812-byte signature buffer and one rebuilt lower tree at a time. Every signature makes the same number of F and H calls. The digit hashes and randomizer candidates vary with the signature, and the table gives their expected values ([specification, section 5](spec.md#5-signing)): about 4,141 counters per layer, and one randomizer candidate in 512 for a regular key. The `trace` feature counts each of these. Custody signing costs more F calls than regular signing because it builds all 256 leaves of each of the two lower trees instead of 128. Regular signing instead spends three BLAKE2b compressions on each randomizer candidate for a 32-byte digest.
 
-For scale, a Ledger Nano S Plus sets up a regular key in 9.6 s and signs in 8.4 s (median, [measurements](measurements.md#blake2s-parents-in-fors-and-xmss)). Custody setup on the same device would take about 20 minutes. On one core of an Apple M4 Max, custody setup took 2.7 s and each signature a few tens of milliseconds. Leaves are independent, so setup can be spread across cores, as long as the tree is folded in leaf order. The reference signer does this when built with the standard library.
+For scale, a Ledger Nano S Plus sets up a regular key in 9.6 s and signs in 8.4 s (median, [measurements](measurements.md#blake2s-parents-in-fors-and-xmss)). Custody setup on the same device would take about 20 minutes. On one core of an Apple M4 Max, custody setup took about 2.4 s, and a signature took about 15 ms with a regular key and 24 ms with a custody key. Leaves are independent, so setup can be spread across cores, as long as the tree is folded in leaf order. The reference signer does this when built with the standard library.
 
 ## Builds
 
@@ -89,7 +89,7 @@ The [security notes on signing devices](security.md#signing-devices) apply to an
 | --- | --- | --- |
 | `zcash-digest-regular` | regular | A 32-byte digest signed under `ZcashT`. |
 | `zcash-digest-custody` | custody | A 32-byte digest signed under `ZcashT`. |
-| `custody-same-inputs-as-32-byte-message` | custody | The K, S, message and context of `32-byte-message` in custody mode. The public seed is the same and the public root differs. |
+| `custody-same-inputs-as-32-byte-message` | custody | The K, S, message and context of `32-byte-message` in custody mode. The public seed is the same and the public root differs. Only a test key may reuse K and S across modes ([inputs](#inputs)). |
 
 The other fields of an honest case locate a mismatch: the derived SK.seed and SK.prf, the randomizer counter, the FORS leaf indices and public key, the hypertree position, the one-time counters, each layer's root and, for a regular key, the omitted siblings. The ten files `vectors/130.sig` to `vectors/139.sig` are further signatures by the key of `fixture-key-message-130`, of the messages in the matching `.msg` files, under the empty context.
 
