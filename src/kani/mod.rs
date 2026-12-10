@@ -5,6 +5,7 @@
 pub(crate) mod spec;
 
 mod position;
+mod roles;
 
 use crate::hash::Position;
 
