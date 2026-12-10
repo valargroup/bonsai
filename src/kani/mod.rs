@@ -5,6 +5,7 @@
 pub(crate) mod spec;
 
 mod position;
+mod verify_no_panic;
 
 use crate::hash::Position;
 
