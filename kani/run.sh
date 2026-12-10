@@ -18,6 +18,7 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'ctx_len|hash.rs|s/header: \[0, u8::try_from\(context\.len\(\)\)\.ok\(\)\?\]/header: [0, context.len() as u8]/|kani::lengths::verify_rejects_bad_lengths'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }
