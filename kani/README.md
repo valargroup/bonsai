@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `roles::address_roles`, `roles_distinct` | Hypertree nodes, FORS nodes, FORS roots and one-time public keys are hashed at the type and words ZIP 274 gives them, and no two of the roles on the verification path can share an address. | any position, height and index | height and index swapped; FORS nodes typed as hypertree nodes |
 
 ## Stubs, and what they leave unproved
 
