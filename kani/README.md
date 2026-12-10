@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `digit_address::digit_hash_address` | The digit hash uses the one-time key's layer, tree, type 0 and words (leaf, 0, 0), the same address as step 0 of chain 0, as ZIP 274 intends (its personalization, not checked here, keeps them apart). | any position | wrong second word |
 
 ## Stubs, and what they leave unproved
 
