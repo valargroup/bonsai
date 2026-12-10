@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `wots_gate::wots_gate`, `wots_chain_inputs` | A one-time key is recovered exactly when the leading bit is clear and the digits sum to 232, reading only the counter otherwise; chain i gets the i-th chain value, digit i and end step 7, and its end is the i-th input T compresses. | any digits, counter and chain values | required sum 231 |
 
 ## Stubs, and what they leave unproved
 
