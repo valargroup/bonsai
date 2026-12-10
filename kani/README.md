@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `lengths::verify_rejects_bad_lengths` | `verify` returns false for every public key length but 40, signature length but 7,812, and context over 255 bytes. | key 0..=41, signature 0..=7,813, context 0..=257 bytes | context length check dropped |
 
 ## Stubs, and what they leave unproved
 
