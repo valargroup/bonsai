@@ -5,6 +5,7 @@
 pub(crate) mod spec;
 
 mod position;
+mod wots_gate;
 
 use crate::hash::Position;
 
