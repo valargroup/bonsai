@@ -41,6 +41,7 @@ cargo test --locked
 
 - [Specification](docs/spec.md) for parameters, algorithms, and signature layout.
 - [Security notes](docs/security.md) for signing budgets, proof assumptions, and device risks.
+- [HSM integration](docs/hsm.md) for what a hardware security module must implement to sign, and the vectors it must reproduce.
 - [Measurements](docs/measurements.md) for the recorded Ledger timings and raw data.
 - [Sources and licenses](docs/credits.md) for upstream attribution.
 - [Parameter study](https://bonsai.valargroup.dev/) for the design tradeoffs.

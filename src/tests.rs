@@ -23,6 +23,7 @@ use std::{
     env, format, fs,
     path::PathBuf,
     string::{String, ToString},
+    sync::OnceLock,
     vec,
     vec::Vec,
 };
@@ -66,6 +67,30 @@ fn counting_inputs() -> KeyInputs {
     }
 }
 
+/// The inputs of the regular key that signs a transaction digest as Zcash does.
+fn zcash_regular_inputs() -> KeyInputs {
+    KeyInputs {
+        secret: core::array::from_fn(|i| 0xff - i as u8),
+        pk_seed: core::array::from_fn(|i| 0x5a ^ i as u8),
+    }
+}
+
+/// The inputs of the custody key that signs a transaction digest as Zcash does.
+fn zcash_custody_inputs() -> KeyInputs {
+    KeyInputs {
+        secret: core::array::from_fn(|i| 0x3c ^ (i as u8).wrapping_mul(7)),
+        pk_seed: core::array::from_fn(|i| 0xa5 ^ (i as u8).wrapping_mul(13)),
+    }
+}
+
+/// The context under which Zcash signs a transparent input.
+const ZCASH_CONTEXT: &[u8] = b"ZcashT";
+
+/// A stand-in for the 32-byte transaction digest that Zcash passes as the message.
+fn transaction_digest() -> Vec<u8> {
+    (0..32).map(|i| 0xd0 ^ (i * 5) as u8).collect()
+}
+
 fn key(inputs: KeyInputs) -> SigningKey {
     SigningKey::from_seed(KeyMode::Regular, inputs.secret, inputs.pk_seed)
 }
@@ -74,10 +99,13 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[derive(Clone)]
 struct Case {
     name: &'static str,
     comment: &'static str,
     valid: bool,
+    /// The mode of the key that signed. Every invalid case uses a regular key.
+    mode: KeyMode,
     public_key: Vec<u8>,
     message: Vec<u8>,
     context: Vec<u8>,
@@ -163,6 +191,7 @@ fn cases() -> Vec<Case> {
             name,
             comment,
             valid: true,
+            mode: KeyMode::Regular,
             public_key: key.public_key().to_vec(),
             message,
             context,
@@ -212,6 +241,14 @@ fn cases() -> Vec<Case> {
         (0..300).map(|i| (i * 7 % 256) as u8).collect(),
         Vec::new(),
     );
+    honest(
+        ZCASH_REGULAR_CASE,
+        "A regular key signs a 32-byte digest under the context ZcashT, as Zcash signs a \
+         transparent input.",
+        zcash_regular_inputs(),
+        transaction_digest(),
+        ZCASH_CONTEXT.to_vec(),
+    );
 
     let inputs = counting_inputs();
     let signer = key(inputs);
@@ -224,6 +261,7 @@ fn cases() -> Vec<Case> {
                 name,
                 comment,
                 valid: false,
+                mode: KeyMode::Regular,
                 public_key: public_key.to_vec(),
                 message: message.to_vec(),
                 context: context.to_vec(),
@@ -425,6 +463,7 @@ fn cases() -> Vec<Case> {
                   32-byte-message it deliberately releases a second digit set from one \
                   one-time key of a public test key.",
         valid: true,
+        mode: KeyMode::Regular,
         public_key,
         message,
         context: Vec::new(),
@@ -494,20 +533,11 @@ fn randomizer_for(
     mac.finalize().into_bytes()[..N].try_into().unwrap()
 }
 
-/// The mode an honest case was signed in.
-fn mode_of(case: &Case) -> KeyMode {
-    if case.name == "custody-high-position" {
-        KeyMode::Custody
-    } else {
-        KeyMode::Regular
-    }
-}
-
 /// The counter that produced an honest signature's randomizer, found by trying counters upward
 /// from zero with the key's SK.prf.
 fn randomizer_counter(case: &Case) -> u32 {
     let secret = case.inputs.expect("an honest case").secret;
-    let (_, sk_prf) = derive_secrets(&secret, mode_of(case));
+    let (_, sk_prf) = derive_secrets(&secret, case.mode);
     (0..1 << 20)
         .find(|&counter| {
             randomizer_for(
@@ -521,21 +551,60 @@ fn randomizer_counter(case: &Case) -> u32 {
         .expect("the randomizer comes from a counter below 2^20")
 }
 
-/// A custody key's signature at a position with bit 31 set. Setup runs once with the default
-/// number of workers and once on one thread, and both keys must sign identically.
-fn custody_case() -> Case {
+/// The names of the cases that sign a transaction digest under `ZcashT`.
+const ZCASH_REGULAR_CASE: &str = "zcash-digest-regular";
+const ZCASH_CUSTODY_CASE: &str = "zcash-digest-custody";
+
+/// The custody case built from the same inputs, message and context as `32-byte-message`.
+const MODE_CASE: &str = "custody-same-inputs-as-32-byte-message";
+
+/// An honest custody signature, checked against the verifier.
+fn custody_case(
+    name: &'static str,
+    comment: &'static str,
+    signer: &SigningKey,
+    inputs: KeyInputs,
+    message: Vec<u8>,
+    context: Vec<u8>,
+) -> Case {
+    let public_key = signer.public_key();
+    let signature = signer.sign(&message, &context).unwrap();
+    assert!(
+        verify(&public_key, &message, &context, &signature),
+        "{name}"
+    );
+    Case {
+        name,
+        comment,
+        valid: true,
+        mode: KeyMode::Custody,
+        public_key: public_key.to_vec(),
+        message,
+        context,
+        signature: signature.to_vec(),
+        inputs: Some(inputs),
+    }
+}
+
+/// The custody cases, built once per test run because each custody key builds 65,536 leaves.
+fn custody_cases() -> Vec<Case> {
+    static CASES: OnceLock<Vec<Case>> = OnceLock::new();
+    CASES.get_or_init(build_custody_cases).clone()
+}
+
+/// The custody cases, from two custody keys. The first key's setup runs once with the default
+/// number of workers and once on one thread, and both builds must sign identically.
+fn build_custody_cases() -> Vec<Case> {
     let inputs = counting_inputs();
     let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
     let public_key = custody.public_key();
-    let (message, signature) = (0u32..)
-        .find_map(|i| {
-            let message = fixture_message(i);
-            let signature = custody.sign(&message, &[]).unwrap();
-            let info = trace(&public_key, &message, &[], &signature);
-            (info.hypertree_index >= 1 << 31).then_some((message, signature))
+    let high_message = (0u32..)
+        .map(fixture_message)
+        .find(|message| {
+            let signature = custody.sign(message, &[]).unwrap();
+            trace(&public_key, message, &[], &signature).hypertree_index >= 1 << 31
         })
         .unwrap();
-    assert!(verify(&public_key, &message, &[], &signature));
     let mut secret = inputs.secret;
     let (serial, _) = SigningKey::build(
         KeyMode::Custody,
@@ -545,17 +614,42 @@ fn custody_case() -> Case {
         crate::trace::Stopwatch::off,
     );
     assert_eq!(serial.public_key(), public_key);
-    assert_eq!(serial.sign(&message, &[]), Ok(signature));
-    Case {
-        name: "custody-high-position",
-        comment: "Full top tree, position bit 31 set.",
-        valid: true,
-        public_key: public_key.to_vec(),
-        message,
-        context: Vec::new(),
-        signature: signature.to_vec(),
-        inputs: Some(inputs),
-    }
+    assert_eq!(
+        serial.sign(&high_message, &[]),
+        custody.sign(&high_message, &[])
+    );
+
+    let zcash_inputs = zcash_custody_inputs();
+    let zcash = SigningKey::from_seed(KeyMode::Custody, zcash_inputs.secret, zcash_inputs.pk_seed);
+    vec![
+        custody_case(
+            "custody-high-position",
+            "Full top tree, position bit 31 set.",
+            &custody,
+            inputs,
+            high_message,
+            Vec::new(),
+        ),
+        custody_case(
+            MODE_CASE,
+            "The secret, public seed, message and context of 32-byte-message, signed by a \
+             custody key. Key derivation binds the mode, so the public seed matches \
+             32-byte-message but the public root and the signature differ.",
+            &custody,
+            inputs,
+            (0..32).collect(),
+            Vec::new(),
+        ),
+        custody_case(
+            ZCASH_CUSTODY_CASE,
+            "A custody key signs a 32-byte digest under the context ZcashT, as Zcash signs a \
+             transparent input.",
+            &zcash,
+            zcash_inputs,
+            transaction_digest(),
+            ZCASH_CONTEXT.to_vec(),
+        ),
+    ]
 }
 
 fn json(cases: &[Case]) -> String {
@@ -581,7 +675,7 @@ fn json(cases: &[Case]) -> String {
             let public_key = case.public_key.as_slice().try_into().unwrap();
             let trace = trace(public_key, &case.message, &case.context, &case.signature);
             let roots: Vec<_> = trace.layer_roots.iter().map(|r| hex(r)).collect();
-            let mode = mode_of(case);
+            let mode = case.mode;
             let custody = mode == KeyMode::Custody;
             fields.push((
                 "mode",
@@ -640,7 +734,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
     let mut cases = cases();
-    cases.push(custody_case());
+    cases.extend(custody_cases());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
     files
 }
@@ -675,6 +769,55 @@ fn cases_verify_as_labelled() {
             case.name
         );
     }
+}
+
+/// The cases an HSM implementation reproduces. Zcash signs a 32-byte transaction digest under
+/// the context `ZcashT`, and the vectors carry one such signature from each mode. Key derivation
+/// binds the mode, so one secret and public seed give a different key in each mode.
+#[test]
+fn hsm_cases_cover_both_modes() {
+    let mut honest: Vec<Case> = cases()
+        .into_iter()
+        .filter(|case| case.inputs.is_some())
+        .collect();
+    honest.extend(custody_cases());
+    let find = |name: &str| honest.iter().find(|case| case.name == name).unwrap();
+    for (name, mode) in [
+        (ZCASH_REGULAR_CASE, KeyMode::Regular),
+        (ZCASH_CUSTODY_CASE, KeyMode::Custody),
+    ] {
+        let case = find(name);
+        assert_eq!(case.mode, mode, "{name}");
+        assert_eq!(case.message.len(), 32, "{name}");
+        assert_eq!(case.context, b"ZcashT", "{name}");
+    }
+    let custody_keys: BTreeSet<_> = honest
+        .iter()
+        .filter(|case| case.mode == KeyMode::Custody)
+        .map(|case| &case.public_key)
+        .collect();
+    assert_eq!(custody_keys.len(), 2);
+
+    let (regular, custody) = (find("32-byte-message"), find(MODE_CASE));
+    let (regular_inputs, custody_inputs) = (regular.inputs.unwrap(), custody.inputs.unwrap());
+    assert_eq!(regular_inputs.secret, custody_inputs.secret);
+    assert_eq!(regular_inputs.pk_seed, custody_inputs.pk_seed);
+    assert_eq!(
+        (&regular.message, &regular.context),
+        (&custody.message, &custody.context)
+    );
+    assert_eq!(
+        (regular.mode, custody.mode),
+        (KeyMode::Regular, KeyMode::Custody)
+    );
+    assert_eq!(regular.public_key[..N], custody.public_key[..N]);
+    assert_ne!(regular.public_key[N..], custody.public_key[N..]);
+    assert!(!verify(
+        &custody.public_key,
+        &regular.message,
+        &regular.context,
+        &regular.signature
+    ));
 }
 
 /// The cases built to break one rule must be right in every other respect, or a verifier
@@ -818,7 +961,7 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
         .into_iter()
         .filter(|case| case.inputs.is_some())
         .collect();
-    honest.push(custody_case());
+    honest.extend(custody_cases());
     assert!(honest.len() >= 5);
     for case in honest {
         let public_key = case.public_key.as_slice().try_into().unwrap();
@@ -1047,10 +1190,10 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
         .into_iter()
         .filter(|case| case.inputs.is_some())
         .collect();
-    honest.push(custody_case());
+    honest.extend(custody_cases());
     for case in honest {
         let secret = case.inputs.unwrap().secret;
-        let (_, sk_prf) = derive_secrets(&secret, mode_of(&case));
+        let (_, sk_prf) = derive_secrets(&secret, case.mode);
         let counter = randomizer_counter(&case);
         let public_key: &[u8; PUBLIC_KEY_BYTES] = case.public_key.as_slice().try_into().unwrap();
         let position = |counter| {
@@ -1060,7 +1203,7 @@ fn honest_signers_take_the_first_qualifying_randomizer() {
                 MessageWithContext::new(&case.context, &case.message).unwrap();
             message_digest(&randomizer, public_key, message_with_context).index
         };
-        match mode_of(&case) {
+        match case.mode {
             KeyMode::Custody => assert_eq!(counter, 0, "{}", case.name),
             KeyMode::Regular => {
                 assert_eq!(position(counter) & PRUNED_POSITION_BITS, 0, "{}", case.name);

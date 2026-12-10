@@ -4,6 +4,8 @@
 
 ### Other changes
 
+- `vectors/kat.json` adds three honest cases and leaves the existing ones unchanged. `zcash-digest-regular` and `zcash-digest-custody` sign a 32-byte digest under the context `ZcashT`, as Zcash does. `custody-same-inputs-as-32-byte-message` signs the inputs of `32-byte-message` with a custody key, so the two keys share a public seed and differ in the public root. Custody mode now has three cases.
+- [docs/hsm.md](docs/hsm.md) describes what a hardware security module must implement to sign: the inputs, the signing operation, the budgets its caller enforces, the memory and time of each mode, the builds and the vectors to reproduce.
 - Remove the Ledger test signer (`ledger/`), its host scripts and `vectors/ledger-bench.txt`. The Bonsai Ledger signer now lives in the Zcash Ledger app. The recorded Nano S Plus timings stay in the [measurements](docs/measurements.md), which point to the last commit with the firmware for reproduction.
 
 ## 0.4.0-rc.2 (2026-12-09)
