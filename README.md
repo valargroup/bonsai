@@ -26,6 +26,8 @@ let signature = key.sign(b"message", b"example context").unwrap();
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context", &signature));
 ```
 
+`zpq_blake2_160::is_canonical` checks that a signature verifies and that each of its one-time signatures uses the smallest qualifying counter. It is a check for signers and wallets, not a consensus rule.
+
 ## Compatibility
 
 To restore an existing key or verify its signatures, select the revision that created the key. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. RC2 derives different signing secrets from the same inputs. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)

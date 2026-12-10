@@ -13,7 +13,7 @@ use crate::params::{
     WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
 use crate::sign::derive_secrets;
-use crate::{fors, verify, wots, Error, KeyMode, SigningKey};
+use crate::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
 use blake2::{digest::Mac, Blake2bMac512};
 use blake2::{Blake2b512, Blake2s256, Digest};
 use core::cell::Cell;
@@ -597,6 +597,7 @@ fn custody_cases() -> Vec<Case> {
 fn build_custody_cases() -> Vec<Case> {
     let inputs = counting_inputs();
     let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
+    assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let high_message = (0u32..)
         .map(fixture_message)
@@ -933,6 +934,10 @@ fn a_root_that_differs_in_one_byte_is_rejected() {
             !verify(&changed, message, context, &signature),
             "root byte {at}"
         );
+        assert!(
+            !is_canonical(&changed, message, context, &signature),
+            "root byte {at}"
+        );
     }
 }
 
@@ -981,12 +986,71 @@ fn honest_signers_use_the_smallest_counter_in_every_layer() {
             "{}",
             case.name
         );
+        assert!(
+            is_canonical(
+                &case.public_key,
+                &case.message,
+                &case.context,
+                &case.signature
+            ),
+            "{}",
+            case.name
+        );
+    }
+}
+
+/// `is_canonical` accepts exactly the valid signatures whose counters are all the smallest:
+/// every labelled case but the second-counter one, and no signature that takes the second
+/// qualifying counter in any one layer, with or without a signing context.
+#[test]
+fn is_canonical_accepts_only_valid_signatures_with_the_smallest_counters() {
+    for case in cases() {
+        assert_eq!(
+            is_canonical(
+                &case.public_key,
+                &case.message,
+                &case.context,
+                &case.signature
+            ),
+            case.valid && case.name != SECOND_COUNTER_CASE,
+            "{}",
+            case.name
+        );
+    }
+    let signer = key(counting_inputs());
+    let public_key = signer.public_key();
+    let message = b"second counter";
+    for context in [&b""[..], ZCASH_CONTEXT] {
+        let honest = signer.sign(message, context).unwrap();
+        assert!(verify(&public_key, message, context, &honest));
+        assert!(is_canonical(&public_key, message, context, &honest));
+        for layer in 0..HEIGHTS.len() {
+            let passed_over = Cell::new(false);
+            let second_counter = signer.sign_with(message, context, |at, clear, sum| {
+                clear && sum == WOTS_DIGIT_SUM && (at != layer || passed_over.replace(true))
+            });
+            assert!(
+                verify(&public_key, message, context, &second_counter),
+                "layer {layer}"
+            );
+            let mut expected = [true; HEIGHTS.len()];
+            expected[layer] = false;
+            assert_eq!(
+                smallest_counters(&public_key, message, context, &second_counter),
+                expected
+            );
+            assert!(
+                !is_canonical(&public_key, message, context, &second_counter),
+                "layer {layer}"
+            );
+        }
     }
 }
 
 #[test]
 fn signs_and_verifies_messages_of_many_lengths() {
     let signer = key(counting_inputs());
+    assert_eq!(signer.mode(), KeyMode::Regular);
     let public_key = signer.public_key();
     // Exercise BLAKE2b-512 block boundaries in both message-dependent inputs. With the empty
     // context, the first digest stage fills its first block at 66 message bytes and its second
@@ -1011,6 +1075,10 @@ fn signs_and_verifies_messages_of_many_lengths() {
             [true; HEIGHTS.len()],
             "length {length}"
         );
+        assert!(
+            is_canonical(&public_key, &message, &[], &signature),
+            "length {length}"
+        );
         let mut longer = message.clone();
         longer.push(0);
         assert!(
@@ -1032,7 +1100,14 @@ fn contexts_up_to_255_bytes_bind_the_signature() {
         let context = &longest[..length];
         let signature = signer.sign(message, context).unwrap();
         assert!(verify(&public_key, message, context, &signature));
+        assert!(is_canonical(&public_key, message, context, &signature));
         assert!(!verify(
+            &public_key,
+            message,
+            &longest[..length ^ 1],
+            &signature
+        ));
+        assert!(!is_canonical(
             &public_key,
             message,
             &longest[..length ^ 1],
@@ -1045,6 +1120,7 @@ fn contexts_up_to_255_bytes_bind_the_signature() {
         .sign(message, &too_long[..MAX_CONTEXT_BYTES])
         .unwrap();
     assert!(!verify(&public_key, message, &too_long, &signature));
+    assert!(!is_canonical(&public_key, message, &too_long, &signature));
 }
 
 /// A traced key setup and signature give the same key and signature as the untraced calls,
@@ -1335,6 +1411,7 @@ fn signing_continues_when_the_low_counter_bytes_roll_over() {
     assert!(recorded > u32::from(u16::MAX));
     assert_eq!(recorded, bottom_attempts.get() - 1);
     assert!(verify(&public_key, message, &[], &signature));
+    assert!(!is_canonical(&public_key, message, &[], &signature));
 }
 
 #[test]
