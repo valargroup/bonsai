@@ -31,3 +31,6 @@ pub use params::{MAX_CONTEXT_BYTES, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 #[cfg(feature = "sign")]
 pub use sign::{Error, KeyMode, SigningKey};
 pub use verify::verify;
+
+#[cfg(kani)]
+mod kani;

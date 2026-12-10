@@ -37,6 +37,9 @@ cargo test --locked
 (cd host && python3 -m unittest test_vectors test_transport test_fors_keys)
 ```
 
+Kani proofs of the verification path's index, address and length handling are in
+[`kani/`](kani/README.md).
+
 ## Documentation
 
 - [Specification](docs/spec.md) for parameters, algorithms, and signature layout.
