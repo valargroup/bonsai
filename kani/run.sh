@@ -18,6 +18,7 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'sig_overread|verify.rs|s/signature\.take\(height \* N\)/signature.take((height + 1) * N)/|kani::verify_no_panic::verify_no_panic'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }

@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `verify_no_panic::verify_no_panic` | `verify` never panics on a 40-byte key, any 7,812-byte signature and any context up to 255 bytes, and consumes the signature exactly. | any signature bytes, every hash output | layer siblings over-read |
 
 ## Stubs, and what they leave unproved
 
