@@ -29,7 +29,7 @@ jobs:
         run: cargo +1.87 check --locked --all-targets
       - name: Python verifier agrees on every vector
         working-directory: host
-        run: python3 -m unittest test_vectors test_transport test_fors_keys
+        run: python3 -m unittest test_vectors test_fors_keys
 
   # Every feature set a consumer can ship, linted and tested on its own. Cargo unifies features
   # across a dependency graph, so a set that works only beside another one fails here.
@@ -85,36 +85,3 @@ jobs:
             cargo clippy $flags -- -D warnings
             cargo build $flags
           done
-
-  firmware:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Firmware matches the reference signer
-            options: ""
-            check: host/check_emulator.py
-          - name: Thumb-2 matches Rust BLAKE2s before truncation
-            options: "--features bench"
-            check: host/check_compression.py
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Build the Nano S Plus app in the pinned image
-        run: ./ledger/build.sh nanosplus ${{ matrix.options }}
-      - name: Check the emulated firmware against the reference
-        run: |
-          ./ledger/speculos.sh > emulator.log 2>&1 &
-          for _ in $(seq 60); do
-            if (exec 3<>/dev/tcp/127.0.0.1/9999) 2>/dev/null; then break; fi
-            sleep 2
-          done
-          python3 ${{ matrix.check }}
-      - name: Check benchmark counters for one setup and signature
-        if: matrix.options == '--features bench'
-        run: python3 host/check_benchmark.py
-      - name: Emulator log
-        if: failure()
-        run: tail -n 100 emulator.log

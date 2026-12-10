@@ -22,7 +22,7 @@ The signer hashes 18 × 1,023 FORS parents per signature. Its Thumb-2 BLAKE2s pa
 
 ## Reproduction
 
-Build the [streaming Ledger firmware](ledger.md), open the test app, then run:
+The streaming Ledger firmware and its host scripts were removed from this repository. To repeat the run, check out [the last commit that has them](https://github.com/valargroup/bonsai/blob/33a31656ec70653e3e6736dbe205476c2843cc20/docs/ledger.md), build the firmware as its device guide describes, open the test app, then run from that checkout:
 
 ```sh
 python3 host/measure_ledger.py --usb ledger-timing.csv
