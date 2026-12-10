@@ -58,13 +58,29 @@ class Vectors(unittest.TestCase):
         for rule in ("signature-for-another-message", "custody-high-position", "pruned-sibling-changed",
                      "high-bit-bottom", "high-bit-middle", "high-bit-top",
                      *(f"digit-sum-wrong-in-layer-{n}" for n in range(3)),
-                     "second-counter-in-layer-0"):
+                     "second-counter-in-layer-0", "zcash-digest-regular", "zcash-digest-custody",
+                     "custody-same-inputs-as-32-byte-message"):
             self.assertIn(rule, [case["name"] for case in cases])
         for case in cases:
             with self.subTest(case=case["name"]):
                 accepted = verify(*(bytes.fromhex(case[field])
                                     for field in ("public_key", "message", "signature", "context")))
                 self.assertEqual(accepted, case["valid"])
+
+    def test_hsm_cases(self):
+        """Zcash signs a 32-byte digest under ZcashT in either mode, and the mode changes the key."""
+        cases = {case["name"]: case for case in json.loads((VECTORS / "kat.json").read_text())["cases"]}
+        for name, mode in (("zcash-digest-regular", "regular"), ("zcash-digest-custody", "custody")):
+            with self.subTest(case=name):
+                self.assertEqual(cases[name]["mode"], mode)
+                self.assertEqual(bytes.fromhex(cases[name]["context"]), b"ZcashT")
+                self.assertEqual(len(bytes.fromhex(cases[name]["message"])), 32)
+        self.assertEqual(sum(case.get("mode") == "custody" for case in cases.values()), 3)
+        regular, custody = cases["32-byte-message"], cases["custody-same-inputs-as-32-byte-message"]
+        for field in ("secret", "pk_seed", "message", "context"):
+            self.assertEqual(regular[field], custody[field])
+        self.assertEqual(regular["public_key"][:2 * NODE_BYTES], custody["public_key"][:2 * NODE_BYTES])
+        self.assertNotEqual(regular["public_key"], custody["public_key"])
 
     def test_honest_counters_are_the_smallest(self):
         """Signers must use the smallest qualifying counter. Verifiers do not check it."""
