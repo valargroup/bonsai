@@ -20,7 +20,7 @@ Record the scheme revision with the key as well. The wire format carries none, a
 
 ## Signing
 
-The HSM implements one operation, `sign(message, context)`, which returns a 7,812-byte signature ([specification, section 5](spec.md#5-signing)). The context is 0 to 255 bytes, and a longer one is an error. The randomizer and the message digest both take the context and message as the byte string ([section 3](spec.md#3-hashes-and-addresses))
+The HSM implements one operation, `sign(message, context)`, which returns a 7,812-byte signature ([specification, section 5](spec.md#5-signing)). The context is 0 to 255 bytes, and a longer one is an error. The randomizer and the message digest both take the context and message as the byte string ([specification, section 3](spec.md#3-hashes-and-addresses))
 
 ```
 M' = 0x00 ‖ len(context) ‖ context ‖ message
@@ -37,7 +37,7 @@ Signing is deterministic: the same key, message and context always give the same
 
 ## No state, and a budget the caller enforces
 
-The signer keeps no state. It has no counter or index to advance and nothing to write back after a signature. A restart, a restore from backup or a second HSM holding the same key signs correctly, with no synchronization.
+The signer keeps no state. It has no counter or index to advance and nothing to write back after a signature. A restart, a restore from backup or a second HSM holding the same key signs correctly, with no signing state to synchronize. Only the signature count below needs coordination.
 
 The number of signatures is still limited. A regular key MUST NOT make more than 2^21 signatures and a custody key no more than 2^28, counted across every copy of the key ([specification, section 5](spec.md#5-signing), "Signing budget"; [security notes](security.md#signing-lifetime)). Security falls quickly past the budget, and nothing in a signature shows how many came before it. The HSM does not enforce the budget. The caller does: it counts signatures in storage that survives restarts and restores, updates the count before it releases each signature, reserves capacity atomically when several HSMs share a key, and moves to a new key before the budget runs out.
 
@@ -45,7 +45,7 @@ At a sustained one signature per second, 2^21 lasts about 24 days and 2^28 about
 
 ## Memory and time
 
-A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the seven right siblings above them from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key.
+A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the seven right siblings above them from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key. The heap figures below are the reference signer's.
 
 | | Regular | Custody |
 | --- | ---: | ---: |
@@ -53,10 +53,11 @@ A custody key builds all 65,536 leaves of the top tree at setup. A regular key b
 | Heap held by a prepared key | about 22 KB | about 2.6 MB |
 | Additional heap while signing | about 13 KB | about 18 KB |
 | Setup: F calls (one BLAKE2s compression each) | 217,088 | 27,787,264 |
-| Setup: BLAKE2b compressions for public-key compression | 4,608 | 589,824 |
+| Setup: BLAKE2b compressions in T (nine per one-time public key) | 4,608 | 589,824 |
 | Setup: binary parents H (one BLAKE2s compression each) | 518 | 65,535 |
 | Signing: F calls | 146,281 | 254,825 |
 | Signing: binary parents H | 18,670 | 18,924 |
+| Signing: BLAKE2b compressions in T | 2,307 | 4,611 |
 | Signing, mean: one-time digit hashes (one BLAKE2s compression each) | about 12,400 | about 12,400 |
 | Signing, mean: randomizer candidates | about 512 | 1 |
 
@@ -91,6 +92,6 @@ The [security notes on signing devices](security.md#signing-devices) apply to an
 | `zcash-digest-custody` | custody | A 32-byte digest signed under `ZcashT`. |
 | `custody-same-inputs-as-32-byte-message` | custody | The K, S, message and context of `32-byte-message` in custody mode. The public seed is the same and the public root differs. Only a test key may reuse K and S across modes ([inputs](#inputs)). |
 
-The other fields of an honest case locate a mismatch: the derived SK.seed and SK.prf, the randomizer counter, the FORS leaf indices and public key, the hypertree position, the one-time counters, each layer's root and, for a regular key, the omitted siblings. The ten files `vectors/130.sig` to `vectors/139.sig` are further signatures by the key of `fixture-key-message-130`, of the messages in the matching `.msg` files, under the empty context.
+The other fields of an honest case locate a mismatch: the derived SK.seed and SK.prf, the randomizer counter, the FORS leaf indices and public key, the hypertree position, the one-time counters, each layer's root and, for a regular key, the omitted siblings. `vectors/pk.bin` is the public key of `fixture-key-message-130`, and `vectors/130.sig` to `vectors/139.sig` are its signatures of the messages in the matching `.msg` files, under the empty context. `130.sig` is the signature of that case.
 
 An HSM that verifies before it releases a signature must also agree with every other case, valid or not. The case `second-counter-in-layer-0` is valid, but a signer must never produce it. [`host/verify.py`](../host/verify.py) is an independent Python verifier, and [`host/test_vectors.py`](../host/test_vectors.py) rebuilds the derived seeds and randomizers from the specification.
