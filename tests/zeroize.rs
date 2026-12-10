@@ -1,4 +1,5 @@
-//! A signing key wipes its secret seeds and its signature buffers before it frees their memory.
+//! Key constructors wipe the borrowed secret input in place, and a signing key wipes its secret
+//! seeds and its signature buffers before it frees their memory.
 //!
 //! The test runs under an allocator that hands out zeroed blocks and, while the test thread
 //! watches, inspects byte buffers it frees. Stack copies are out of a test's reach; review covers
@@ -114,11 +115,13 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
         [0, 0, 1, 1]
     );
 
+    let mut secret = SECRET;
     let [wiped_seed_boxes, with_secret, signature_buffers, with_signature] = watch(|| {
-        let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
+        let key = SigningKey::from_seed(KeyMode::Regular, &mut secret, PK_SEED);
         black_box(key.sign(b"use the key once", &[]).unwrap());
         drop(key);
     });
+    assert_eq!(secret, [0; 40], "from_seed must wipe the caller's secret");
     assert_eq!(with_secret, 0, "a freed block held a secret seed");
     // Without these counts the test could pass without ever observing the buffers.
     assert_eq!(wiped_seed_boxes, 2, "both seed boxes must be wiped");
@@ -132,7 +135,7 @@ fn a_key_frees_no_memory_that_holds_a_secret_or_a_signature() {
 #[cfg(feature = "trace")]
 #[test]
 fn unwinding_wipes_partial_and_completed_signatures() {
-    let key = SigningKey::from_seed(KeyMode::Regular, SECRET, PK_SEED);
+    let key = SigningKey::from_seed(KeyMode::Regular, &mut { SECRET }, PK_SEED);
     let message = b"interrupt signing";
     let mut reads = 0;
     let _ = key.sign_traced(message, &[], &mut || {
@@ -158,4 +161,33 @@ fn unwinding_wipes_partial_and_completed_signatures() {
         });
         assert_eq!(counts, [0, 0, 1, 0]);
     }
+}
+
+#[cfg(feature = "trace")]
+#[test]
+fn from_seed_traced_wipes_the_secret_on_return_and_unwind() {
+    let mut secret = SECRET;
+    let mut ticks = 0;
+    let (key, _) =
+        SigningKey::from_seed_traced(KeyMode::Regular, &mut secret, PK_SEED, &mut || {
+            ticks += 1;
+            ticks
+        });
+    assert_eq!(
+        secret, [0; 40],
+        "from_seed_traced must wipe the caller's secret"
+    );
+    drop(key);
+
+    let mut secret = SECRET;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = SigningKey::from_seed_traced(KeyMode::Regular, &mut secret, PK_SEED, &mut || {
+            std::panic::resume_unwind(Box::new(()));
+        });
+    }));
+    assert!(result.is_err());
+    assert_eq!(
+        secret, [0; 40],
+        "from_seed_traced must wipe the caller's secret on unwind"
+    );
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- `SigningKey::from_seed` and `SigningKey::from_seed_traced` take `secret: &mut [u8; 40]` instead of `[u8; 40]` by value and wipe the borrowed buffer in place on return or unwind.
+
 ### Other changes
 
 - `vectors/kat.json` adds three honest cases and leaves the existing ones unchanged. `zcash-digest-regular` and `zcash-digest-custody` sign a 32-byte digest under the context `ZcashT`, as Zcash does. `custody-same-inputs-as-32-byte-message` signs the inputs of `32-byte-message` with a custody key, so the two keys share a public seed and differ in the public root. Custody mode now has three cases.

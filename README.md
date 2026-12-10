@@ -19,8 +19,8 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
 
-let (secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
-let key = SigningKey::from_seed(KeyMode::Regular, secret, pk_seed);
+let (mut secret, pk_seed) = ([1; 40], [3; 20]); // Public example only.
+let key = SigningKey::from_seed(KeyMode::Regular, &mut secret, pk_seed);
 // The context separates uses of one key, as in FIPS 205. It may be empty.
 let signature = key.sign(b"message", b"example context").unwrap();
 assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context", &signature));
