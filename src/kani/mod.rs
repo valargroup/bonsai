@@ -4,6 +4,7 @@
 //! code. The BLAKE2 stubs live in `hash::kani_stubs` and `wots::kani_stubs`.
 pub(crate) mod spec;
 
+mod fold_path;
 mod position;
 
 use crate::hash::Position;

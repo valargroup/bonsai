@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `fold_path::fold_path_matches_spec` | The Merkle path fold is ZIP 274's root from a path: pair order by the index's parity, the index halved at each height, and each parent hashed at its node address. | any node and index, 0..=16 siblings | pair order reversed |
 
 ## Stubs, and what they leave unproved
 
