@@ -18,6 +18,8 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'address_le|hash.rs|s/u64::from\(self\.tree\)\.to_be_bytes\(\)/u64::from(self.tree).to_le_bytes()/|kani::address::address_encoding'
+  'address_kind_mod4|hash.rs|s/out\[9\] = kind as u8;/out[9] = kind as u8 & 3;/|kani::address::address_injective'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }
