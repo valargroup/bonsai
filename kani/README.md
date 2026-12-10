@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `address::address_encoding`, `address_injective` | The encoder writes layer, big-endian tree, type and three big-endian words as ZIP 274 lays them out, with its type numbers; two different field tuples never give the same address. | any layer below 256, tree, type and words | tree written little-endian; type truncated to two bits |
 
 ## Stubs, and what they leave unproved
 
