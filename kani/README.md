@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `digits::digit_values_*`, `digit_leading_bit_and_tail`, `digit_sum_exact` | The 53 digits are bits [1+3i, 4+3i) of the digit hash, each at most 7; the leading-bit test reads bit 0; bytes past the first 20 are never read; the digit sum is exact, at most 371, and cannot overflow. | any digit hash output | digits read one bit early |
 
 ## Stubs, and what they leave unproved
 
