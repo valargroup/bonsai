@@ -149,9 +149,9 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.bytes
 };
 
-/// The parameter block as `docs/spec.md` publishes it. The Ledger signer pins the same bytes.
-/// Changing it on purpose means new keys for every input: update this copy, the Ledger copy,
-/// the specification and the vectors together.
+/// The parameter block as `docs/spec.md` publishes it. Changing it on purpose means new keys for
+/// every input: update this copy, the specification, the vectors and any device signer that pins
+/// the same bytes together.
 const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x14\
     \x00\x00\x00\x12\

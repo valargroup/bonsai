@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- Remove the Ledger test signer (`ledger/`), its host scripts and `vectors/ledger-bench.txt`. The Bonsai Ledger signer now lives in the Zcash Ledger app. The recorded Nano S Plus timings stay in the [measurements](docs/measurements.md), which point to the last commit with the firmware for reproduction.
+
 ## 0.4.0-rc.2 (2026-12-09)
 
 ### Breaking changes

@@ -639,16 +639,6 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         files.push((format!("{number}.sig"), signature.to_vec()));
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
-    // The Ledger phase benchmark uses different public fixtures from the streaming app.
-    let mut bench = String::new();
-    for iteration in 0u32..10 {
-        let signer = key(ledger_inputs(iteration, [9, 10, 11]));
-        let mut message = b"keystone pq signature benchmark "[..28].to_vec();
-        message.extend(iteration.to_be_bytes());
-        let fingerprint = Sha256::digest(signer.sign(&message, &[]).unwrap());
-        bench += &format!("{} {}\n", hex(&signer.public_key()), hex(&fingerprint));
-    }
-    files.push(("ledger-bench.txt".to_string(), bench.into_bytes()));
     let mut cases = cases();
     cases.push(custody_case());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));
@@ -983,7 +973,7 @@ const PREVIOUS_PARAMETER_HASH: [u8; 64] = [
 
 /// Key derivation hashes the parameter block, and the specification publishes that hash.
 /// Changing a parameter or label on purpose changes every key: update the specification, the
-/// Ledger signer's copy of the block and the vectors with it.
+/// vectors and any device signer's copy of the block with it.
 #[test]
 fn key_derivation_binds_the_published_parameter_block() {
     assert_eq!(
