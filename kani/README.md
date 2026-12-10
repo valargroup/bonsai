@@ -25,6 +25,7 @@ A single proof can also be run directly:
 | Proof | Property | Bound | Planted bug |
 |---|---|---|---|
 | `position::position_split` | Each layer's tree and leaf are the ones ZIP 274 names for the position J; leaves fit their layer; the three leaves rebuild J. | any 32-bit J | tree index shifted by one bit too few |
+| `digest::digest_split`, `digest_tail_unread`, `digest_bits_partition` | The 18 FORS leaf indices are bits [10t, 10t+10) of the message digest D and the position J is bits [180, 212), most significant bit first; every index is below 1,024; bits after 212 are never read; each of bits 0..212 belongs to exactly one field. | any 64-byte D | a range shifted by one bit; J read one bit late; ranges overlapping |
 
 ## Stubs, and what they leave unproved
 

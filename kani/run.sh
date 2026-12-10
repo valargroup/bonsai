@@ -18,6 +18,9 @@ OUT="$ROOT/target/kani-runs"
 # A bug each proof must catch: name | file under src/ | perl substitution | proof
 PLANTS=(
   'position_shift|hash.rs|s/tree: index >> height,/tree: index >> (height - 1),/|kani::position::position_split'
+  'digest_shift|hash.rs|s/bits\(&digest, tree \* FORS_HEIGHT, FORS_HEIGHT\)/bits(&digest, tree * FORS_HEIGHT + 1, FORS_HEIGHT)/|kani::digest::digest_split'
+  'digest_tail|hash.rs|s/index: bits\(&digest, fors_bits, TOTAL_HEIGHT\)/index: bits(&digest, fors_bits + 1, TOTAL_HEIGHT)/|kani::digest::digest_tail_unread'
+  'digest_overlap|hash.rs|s/bits\(&digest, tree \* FORS_HEIGHT, FORS_HEIGHT\)/bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT + 1)/|kani::digest::digest_bits_partition'
 )
 
 field() { echo "$1" | awk -F'|' -v n="$2" '{print $n}'; }
