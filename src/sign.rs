@@ -12,7 +12,7 @@ use crate::params::{
     PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
     RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
-use crate::trace::{KeygenTrace, SignTrace, Stopwatch, TreeTrace};
+use crate::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
 use alloc::{boxed::Box, vec, vec::Vec};
 use blake2::{Blake2b512, Digest};
@@ -185,15 +185,18 @@ impl SigningKey {
     ///
     /// The caller enforces the lifetime budget across all copies and restores of this key: 2^21
     /// signatures in regular mode or 2^28 in custody mode.
+    // The closure calls `honest_counter` rather than passing the function: the Aeneas model of
+    // the crate starts from `sign`, and Aeneas does not translate a function passed as a value.
+    #[allow(clippy::redundant_closure)]
     pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
         let message_with_context =
             MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
-        let mut trace = SignTrace::default();
+        let mut timing = SignTrace::default();
         Ok(self.sign_choosing(
             message_with_context,
-            honest_counter,
+            |layer, clear, sum| honest_counter(layer, clear, sum),
             &mut Stopwatch::off(),
-            &mut trace,
+            &mut timing,
         ))
     }
 
@@ -263,24 +266,24 @@ impl SigningKey {
     }
 
     /// Signs, giving each layer the first counter from zero upward that `sum_ok` accepts,
-    /// and times each phase with `stopwatch` into `trace`. Returning only the signature keeps
+    /// and times each phase with `stopwatch` into `timing`. Returning only the signature keeps
     /// one copy of it on the stack, which small devices need.
     fn sign_choosing(
         &self,
         message_with_context: MessageWithContext,
         sum_ok: impl Fn(usize, bool, u32) -> bool,
         stopwatch: &mut Stopwatch,
-        trace: &mut SignTrace,
+        timing: &mut SignTrace,
     ) -> [u8; SIGNATURE_BYTES] {
         let (randomizer, digest, tries) = self.randomizer(message_with_context);
-        trace.randomizer_ns = stopwatch.lap();
-        trace.randomizer_tries = tries;
+        timing.randomizer_ns = stopwatch.lap();
+        timing.randomizer_tries = tries;
         let mut candidate = Zeroizing::new(vec![0; SIGNATURE_BYTES]);
         let mut out = candidate.as_mut_slice();
         append(&mut out, &randomizer);
 
         let mut signed = self.fors_sign(&digest, &mut out);
-        trace.fors_ns = stopwatch.lap();
+        timing.fors_ns = stopwatch.lap();
         let mut index = digest.index;
         for layer in 0..HEIGHTS.len() {
             let key = Position::new(layer, index);
@@ -291,14 +294,14 @@ impl SigningKey {
                 &mut out,
                 stopwatch,
             );
-            trace.wots_search_ns[layer] = search_ns;
-            trace.wots_tries[layer] = tries;
-            trace.wots_chains_ns[layer] = stopwatch.lap();
+            timing.wots_search_ns[layer] = search_ns;
+            timing.wots_tries[layer] = tries;
+            timing.wots_chains_ns[layer] = stopwatch.lap();
             let rebuilt = if layer == TOP_LAYER {
                 None
             } else {
                 let (levels, tree) = self.tree(key, 1, stopwatch);
-                trace.lower_trees[layer] = tree;
+                timing.lower_trees[layer] = tree;
                 Some(levels)
             };
             let levels = rebuilt.as_ref().unwrap_or(&self.top);
@@ -307,7 +310,7 @@ impl SigningKey {
             }
             signed = *root(levels);
             index = key.tree;
-            trace.paths_ns += stopwatch.lap();
+            timing.paths_ns += stopwatch.lap();
         }
         assert!(out.is_empty(), "incomplete signature");
         candidate.as_slice().try_into().unwrap()
@@ -440,7 +443,7 @@ impl SigningKey {
         sum_ok: impl Fn(bool, u32) -> bool,
         out: &mut &mut [u8],
         stopwatch: &mut Stopwatch,
-    ) -> (u64, u32) {
+    ) -> (Nanos, u32) {
         let (counter, words) = (0..=u16::MAX)
             .find_map(|high| {
                 let high = high.to_be_bytes();
