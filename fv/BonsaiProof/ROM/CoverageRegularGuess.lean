@@ -27,8 +27,8 @@ of the search itself.
 with a non-honest owner (`otherDigests`). `guessCount` is `guessPot` plus `w / 2^9` for every such
 point that is left of a budget `b`, and its expectation does not grow over the adversary's stage
 (`expected_guessCount_le`). `expected_guessPot_le` is the case of the budget of the `n` hash queries
-that the adversary has left. The budget of the digest queries alone is the form for a finish that
-charges the other queries to another event.
+that the adversary has left. `BonsaiProof/ROM/SharedRegular.lean` uses the budget of the digest
+queries alone, and charges the other queries to another event.
 -/
 
 open OracleSpec OracleComp ENNReal
