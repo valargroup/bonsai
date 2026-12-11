@@ -193,7 +193,8 @@ BonsaiProof/
     ReleaseBounds.lean          -- `custodyBoundC` (`c = 17/8 + 2/2^160 + 2^32`), `regularBoundC` (`c = 45/16 + 2/2^160 + 2^32`)
     Averaging.lean              -- the compression experiment under a uniform compression table: `Table`, `hashesAt`, `fixAdv`, `Natural.simulateQ_compression_table`, `experiment_at`, `advantage_eq_average`, `evalAt`, `evalAt_average`
     IcmAssembly.lean            -- the hops of T6-B at the hash family of a uniform table, with the distinguishing hops as inequalities between averages: `avg`, `stdAdv`, `HopBounds`, `Hops`, `advantage_le_of_hops`
-    TwinGames.lean              -- the games of T6-B at the hash family of a table as programs with a compression oracle: `compImpl`, `forgeRunC`, `forgeRun_stdAdv`, `seedsRunC`, `seedsRun_stdAdv`, `hashesX`, `answerX`, `evalAt_eq`, `avg_evalAt`, `game0X`, `avg_game0`, `hop_key_of_lazy`
+    TwinGames.lean              -- the games of T6-B at the hash family of a table as programs with a compression oracle: `compImpl`, `forgeRunC`, `forgeRun_stdAdv`, `seedsRunC`, `seedsRun_stdAdv`, `hashesX`, `answerX`, `evalAt_eq`, `avg_evalAt`, `hashesC`, `map_hashesC`, `game0X`, `avg_game0`, `hop_key_of_lazy`
     LazyClass.lean              -- the lazily sampled compression function with a log of the fresh samples and their owners: `rhoO`, `runO`, `prEvent_implR_eq`, `classCount`, `sum_classCount_le` (classes share the budget), `prEvent_freshHit_le_classCount`, `prEvent_bind_freshHit_le`, `tsum_mul_le_add_of_prEvent_le`
+    TwinKeyGames.lean           -- G1 and G2 of T6-B as programs with a compression oracle: `routedM`, `evalS`, `game1X`, `avg_game1`, `game2X`, `avg_game2`, `hop_seed_of_lazy`, `hop_prf_of_lazy`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```

@@ -22,6 +22,9 @@ oracle.
   table `g`, the hash family of `g`.
 - `answerX`, `evalAt_eq`, `avg_evalAt`: the average over the tables of an event of a program
   over `xSpec` is its probability with a lazily sampled compression function.
+- `compression_map`, `hashesC`, `map_hashesC`: the hash family composed from compression
+  queries of the program, for the final verification, is under the table `g` the hash family of
+  `g`.
 - `game0X`, `simulateQ_evalAt_game0X`, `avg_game0`: G0 of T6-B as a program with a compression
   oracle, and its average.
 - `hop_key_of_lazy`: the hop for `K` follows from an inequality between the compression
@@ -216,23 +219,69 @@ theorem evalAt_compX (g : Table) :
   simp [compX, evalAt_eq, unifFwdAnswerImpl, answerX]
   rfl
 
+/-! ## The verifier's hash family -/
+
+section Compose
+
+variable {m n : Type → Type} [Monad m] [Monad n]
+
+/-- A monad morphism acts on the composed primitives through the compression queries. -/
+theorem compression_map (F : m →ᵐ n) (Cm : HasQuery Security.Compression.compSpec m)
+    (Cn : HasQuery Security.Compression.compSpec n) (h : ∀ x, F (Cm.query x) = Cn.query x) :
+    (@Hashes.compression m _ Cm).map F = @Hashes.compression n _ Cn := by
+  have hS : ∀ (nn : ℕ) (key person msg : Array UInt8),
+      F (Security.Compression.hashWith (@Security.Compression.compressS m Cm) nn key person msg) =
+        Security.Compression.hashWith (@Security.Compression.compressS n Cn) nn key person msg :=
+    fun nn key person msg => by
+      rw [hashWith_map]
+      exact congrArg (fun C => Security.Compression.hashWith C nn key person msg)
+        (funext fun x => h (.blake2s x))
+  have hB : ∀ (nn : ℕ) (key person msg : Array UInt8),
+      F (Security.Compression.hashWith (@Security.Compression.compressB m Cm) nn key person msg) =
+        Security.Compression.hashWith (@Security.Compression.compressB n Cn) nn key person msg :=
+    fun nn key person msg => by
+      rw [hashWith_map]
+      exact congrArg (fun C => Security.Compression.hashWith C nn key person msg)
+        (funext fun x => h (.blake2b x))
+  simp only [Hashes.map, Hashes.compression]
+  refine congrArg Hashes.mk (funext fun point => ?_)
+  cases point with
+  | blake2s person input => simp only [MonadHom.mmap_bind, MonadHom.mmap_pure, hS]
+  | blake2b person input => exact hB _ _ _ _
+  | blake2bKey40 key person input => exact hB _ _ _ _
+  | blake2bKey20 key person input => exact hB _ _ _ _
+
+end Compose
+
+/-- The hash family composed from compression queries of the program: the hashes of the final
+verification, whose compressions are the adversary's cost. -/
+def hashesC : Hashes (OracleComp xSpec) := @Hashes.compression _ _ ⟨fun x => compX x⟩
+
+/-- **Under the table `g`, the composed hash family is the hash family of `g`.** -/
+theorem map_hashesC (g : Table) : hashesC.map (simulateQ' (evalAt g)) = lifted (hashesAt g) := by
+  refine (compression_map (simulateQ' (evalAt g)) ⟨fun x => compX x⟩ ⟨fun x => pure (g x)⟩
+    fun x => congrArg (fun q : QueryImpl Security.Compression.compSpec ProbComp => q x)
+      (evalAt_compX g)).trans ?_
+  exact (compression_map (MonadHom.pure ProbComp) (tableQuery g) ⟨fun x => pure (g x)⟩
+    fun _ => rfl).symm
+
 /-! ## G0 with a compression oracle -/
 
 /-- **G0 as a program with a compression oracle.** The public seed, SK.seed and SK.prf are
-uniform; the signer and the final verification hash by honest hash queries, and the adversary
-queries compressions. -/
+uniform; the signer hashes by honest hash queries, and the adversary and the final verification
+query compressions. -/
 def game0X (mode : Mode) (A : Security.Compression.Adversary) : OracleComp xSpec Bool := do
   let S ← liftM ($ᵗ Node : ProbComp Node)
   let skSeed ← liftM ($ᵗ Node : ProbComp Node)
   let skPrf ← liftM ($ᵗ Node : ProbComp Node)
-  Run.win <$> seedsRunC unifX compX hashesX hashesX A { mode, S, skSeed, skPrf }
+  Run.win <$> seedsRunC unifX compX hashesC hashesX A { mode, S, skSeed, skPrf }
 
 /-- Under the table `g`, `game0X` is G0 of T6-B at the hash family of `g`. -/
 theorem simulateQ_evalAt_game0X (g : Table) (mode : Mode) (A : Security.Compression.Adversary) :
     simulateQ (evalAt g) (game0X mode A) = game0 (hashesAt g) mode (stdAdv g A) := by
   simp only [game0X, game0, simulateQ_bind, simulateQ_evalAt_liftM, simulateQ_map]
   refine bind_congr fun S => bind_congr fun skSeed => bind_congr fun skPrf => ?_
-  rw [← simulateQ'_apply, map_seedsRunC, map_hashesX, evalAt_unifX, evalAt_compX,
+  rw [← simulateQ'_apply, map_seedsRunC, map_hashesX, map_hashesC, evalAt_unifX, evalAt_compX,
     ← seedsRun_stdAdv, seedsGame_eq_map]
 
 /-- **The average of G0 over the tables** is the probability that `game0X` returns `true` with a
