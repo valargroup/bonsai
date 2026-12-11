@@ -85,9 +85,9 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiProof/README.md`](BonsaiProof/README.md) | | The proof folders file by file: the import order, the namespaces, and the main definitions and theorems of each file |
 | [`BonsaiProof/Generic/`](BonsaiProof/Generic) | `BonsaiProof` | Results for any hash, any tree and any encoding: the extraction lemmas L1 to L5, WOTS-TW (T1, T2), WOTS+C (T8), the preimage results L6 and L7, and the target counts |
 | [`BonsaiProof/Numerics/`](BonsaiProof/Numerics) | `BonsaiProof` | Arithmetic at Bonsai's parameters: the acceptance probability of the counter search, FORS coverage at the signing budgets, and the constants of the security bounds |
-| [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, and completeness |
+| [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, completeness, domain separation, the honest structure, extraction, and the hash calls of the signer |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
-| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` and one `#release` line for each release theorem |
+| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the axioms of the main results that are not release theorems |
 | [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
 
@@ -112,6 +112,17 @@ The roadmap derives the security of SPHINCS+ from results that mention no scheme
 
 `BonsaiProof/Numerics/` has the arithmetic at Bonsai's parameters. The counter search of a one-time signature accepts a counter with probability `|S| / 2^160`, where `S` is the set of the vectors of 53 digits in base 8 with sum 232, so it takes between 4,140 and 4,141 trials on average (NUM1). The average fraction of the digests that the revealed FORS secrets cover is at most `2^-160` at the budget of `2^28` signatures of a custody key and of `2^21` signatures of a regular key (NUM2). The last two files evaluate the constants of the security bounds (NUM3). None of these results is a release theorem; `Audit.lean` prints the axioms of the main ones. [`BonsaiProof/README.md`](BonsaiProof/README.md) lists every file with its main definitions and theorems.
 
+## Lemmas about the specification
+
+`BonsaiProof/Scheme/` proves what the security proofs need to know about the specification itself. Every statement is for an arbitrary hash family in the monad `Id`, a deterministic function, with no oracle and no probability.
+
+- **Domain separation.** Distinct calls of the table of spec section 3 evaluate distinct points: `Call.point` is injective (`point_injective` in [`Encodings.lean`](BonsaiProof/Scheme/Encodings.lean)), with no condition on the public seed or on the inputs. The proof is a decoder that reads a point back into its call. It tells the calls of one primitive apart by their personalization and, for the calls that share one, by the length of their input. The address encoding is injective, and two honest calls of F, H or T of one key with the same role and address are the same call (`HonestCall.eq_of_tweak_eq` in [`Classify.lean`](BonsaiProof/Scheme/Classify.lean)).
+- **Extraction.** A signature that verifies under a key of `keyGen` shows one of a fixed list of events against the values that the honest signer computes: a collision of F, H or T, a collision of the digit hash, a hidden chain value, a preimage of a derived sibling, an exhausted counter search, or FORS secrets that are all honest (`extraction_keyGen` in [`Extraction.lean`](BonsaiProof/Scheme/Extraction.lean), from L1 to L5 of `BonsaiProof/Generic/`). [`ExtractionWotsForgery.lean`](BonsaiProof/Scheme/ExtractionWotsForgery.lean) states it with one event for a forgery against a one-time key, the form that the WOTS+C game counts.
+- **The hash calls of the signer.** Every hash call of key generation and of signing is a call of the key, and an honest call if its role is F, H or T (`classified_keyGen`, `classified_sign`). The sequence of the calls of `sign`, without payloads, keys and outputs, is a function of the key mode, the public key, the message with its context, the signature and the number of rejected randomizer candidates (`observation_sign` in [`Leakage.lean`](BonsaiProof/Scheme/Leakage.lean)); a context of more than 255 bytes is refused before any hash call.
+- **Congruences.** The honest computations give the same results under two hash families and two sets of secrets that agree where the computations use them (`Sim`, `SeedSim`), and when the secret values are read through an interface of cells (`Cells`). The specification commutes with monad morphisms (`Natural`). The game hops and the reductions of the security proofs are instances of these statements.
+
+None of these results is a release theorem; `Audit.lean` prints the axioms of the main ones.
+
 ## Security statements
 
 `BonsaiSpec/Security` states what the development claims, as definitions of type `Prop`.
@@ -122,7 +133,7 @@ The roadmap derives the security of SPHINCS+ from results that mention no scheme
 - `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
 - `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
 
-The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. The file ends with `#print axioms` lines for the generic results and the numerics, which are not release theorems.
+The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. The file ends with `#print axioms` lines for the generic results, the numerics and the main lemmas about the specification, which are not release theorems.
 
 ## Checks
 
