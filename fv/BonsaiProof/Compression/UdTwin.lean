@@ -543,4 +543,34 @@ theorem ud_hop (K : Address → Prop) [DecidablePred K] (Tw : UdAdvC)
   rw [eR, eI]
   exact prTrue_udGameR_le K hp hd
 
+/-! ## The chain addresses of a step -/
+
+/-- The chain addresses of step `k`: the challenge addresses of hybrid `k`. -/
+def stepK (k : ℕ) (a : Address) : Prop := a.type = .chain ∧ a.c = k.toUInt32
+
+instance (k : ℕ) : DecidablePred (stepK k) := fun a =>
+  inferInstanceAs (Decidable (a.type = .chain ∧ a.c = k.toUInt32))
+
+theorem stepK_chainStep (p : Position) (c k : ℕ) : stepK k (p.chainStep c k) := ⟨rfl, rfl⟩
+
+/-- **The classes of the hops of different steps are disjoint.** -/
+theorem udShape_stepK_disjoint {k k' : ℕ} (hk : k < 2 ^ 32) (hk' : k' < 2 ^ 32) (hne : k ≠ k')
+    (x : Security.Compression.Query) (h : udShape (stepK k) x = true) :
+    udShape (stepK k') x = false := by
+  cases x with
+  | blake2b y => exact udShape_blake2b y
+  | blake2s y =>
+    rw [udShape] at h ⊢
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨-, A, X, hm⟩ := h
+    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    refine .inr ?_
+    rintro ⟨A', X', hm'⟩
+    have hF := F_final_inj (S := zeroNode) (hm.symm.trans hm')
+    injection hF with _ hA _
+    have hc : k.toUInt32 = k'.toUInt32 := by rw [← A.2.2, ← A'.2.2, hA]
+    have := congrArg UInt32.toNat hc
+    simp only [Nat.toUInt32_eq, UInt32.toNat_ofNat'] at this
+    omega
+
 end BonsaiProof.Compression
