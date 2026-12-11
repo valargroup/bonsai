@@ -197,5 +197,6 @@ BonsaiProof/
     LazyClass.lean              -- the lazily sampled compression function with a log of the fresh samples and their owners: `rhoO`, `runO`, `prEvent_implR_eq`, `classCount`, `sum_classCount_le` (classes share the budget), `prEvent_freshHit_le_classCount`, `prEvent_bind_freshHit_le`, `tsum_mul_le_add_of_prEvent_le`
     TwinKeyGames.lean           -- G1 and G2 of T6-B as programs with a compression oracle: `routedM`, `evalS`, `game1X`, `avg_game1`, `game2X`, `avg_game2`, `hop_seed_of_lazy`, `hop_prf_of_lazy`
     TwinBudget.lean             -- the compression queries of the twins are at most the cost of the adversary: `Budget`, `Budget.simulateQ_bind`, `Budget.forgeVerify`, `Budget.seedsRunC`, `isQueryBoundP_game0X`, `isQueryBoundP_game1X`, `isQueryBoundP_game2X`
+    HiddenInput.lean            -- the hop for values derived from a hidden input of a BLAKE2s compression: `realImpl`, `idealImpl`, `merge`, `dominated`, `prEvent_real_le`, `prEvent_hidQueried_le`, `prEvent_real_le_ideal_add`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```
