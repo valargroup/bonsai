@@ -1,6 +1,11 @@
 import BonsaiSpec.Security.Statements
 import BonsaiSpec.Security.Compression
 import BonsaiProof.Theorems
+import BonsaiProof.Generic.WotsTwBound
+import BonsaiProof.Generic.WotsCBound
+import BonsaiProof.Generic.PreFromDspr
+import BonsaiProof.Numerics.WotsCAcceptance
+import BonsaiProof.Numerics.ForsCoverage
 
 /-!
 # Audit
@@ -35,6 +40,9 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems are declared
   in the namespace `BonsaiProof`, which this file opens.
+- The last section prints the axioms of the generic results and of the numerics with
+  `#print axioms`. They are not release statements, and the lines are not checks: they put the
+  axioms of each result in the build log.
 -/
 
 namespace Audit
@@ -120,5 +128,25 @@ open BonsaiProof
 /-! ## Completeness -/
 
 #release completeness
+
+/-! ## Generic results and numerics (not release statements)
+
+The results of `BonsaiProof/Generic/` that bound an advantage hold for an arbitrary collection of
+tweakable hash functions: T2 for `d` instances of WOTS-TW, T8 for WOTS+C, and L7 and L6. Each is
+an inequality between advantages against the notions of `BonsaiSpec/Security/Notions.lean`, for
+explicit adversaries, with no random oracle. The numerics of `BonsaiProof/Numerics/` are exact
+values at Bonsai's parameters: the acceptance probability of the WOTS+C counter search and the
+expected number of trials (NUM1), and the average FORS coverage at the signing budgets of custody
+and regular keys (NUM2). T2, T8, L7 and L6 are items of `fv/sphincs-roadmap.typ`; the files of
+`BonsaiProof/Numerics/` define NUM1 and NUM2. -/
+
+#print axioms BonsaiProof.Generic.Wots.WotsTw.advantage_le
+#print axioms BonsaiProof.Generic.Wots.WotsC.advantage_le
+#print axioms BonsaiProof.Generic.OpenPreFromDspr.openPreAdvantage_le
+#print axioms BonsaiProof.Generic.PreFromDspr.preAdvantage_le
+#print axioms BonsaiProof.Numerics.WotsCAcceptance.acceptProb_bonsai
+#print axioms BonsaiProof.Numerics.WotsCAcceptance.trials_bonsai
+#print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_custody_le
+#print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_regular_le
 
 end Audit
