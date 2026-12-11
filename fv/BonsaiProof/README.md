@@ -190,5 +190,7 @@ BonsaiProof/
     SimulationAssembly.lean     -- `domE`, `chargeBound`, `lossC`, `simulates`, `advantage_eq_zero`: the simulation bound
     Transfer.lean               -- `lossS_le`, `lossB`, `boundC_of_bound`: a bound of the idealized model gives the bound of the compression model with `c + 2^32`
     ReleaseBounds.lean          -- `custodyBoundC` (`c = 17/8 + 2/2^160 + 2^32`), `regularBoundC` (`c = 45/16 + 2/2^160 + 2^32`)
+    Averaging.lean              -- the compression experiment under a uniform compression table: `Table`, `hashesAt`, `fixAdv`, `Natural.simulateQ_compression_table`, `experiment_at`, `advantage_eq_average`, `evalAt`, `evalAt_average`
+    IcmAssembly.lean            -- the hops of T6-B at the hash family of a uniform table, with the distinguishing hops as inequalities between averages: `avg`, `stdAdv`, `HopBounds`, `Hops`, `advantage_le_of_hops`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```
