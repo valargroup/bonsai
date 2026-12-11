@@ -8,7 +8,9 @@ The checks that run on source text, without a Lean build:
      its hash in REVIEWED;
   2. no `sorry` in any file;
   3. the standard-model modules (STANDARD_MODEL) do not import, even transitively, the
-     oracle declaration or any other module of ORACLE_MODULES;
+     oracle declaration or any other module of ORACLE_MODULES; the modules of
+     ORACLE_STATEMENTS, which state the standard-model theorem about the oracle experiment,
+     may import the oracle declaration and nothing else of ORACLE_MODULES;
   4. no `axiom` declaration and no use of `native_decide` or `bv_decide` (outside comments).
 The release-theorem and axiom checks need a build and run in Audit.lean.
 """
@@ -28,15 +30,29 @@ REVIEWED_DIRS = ("BonsaiSpec",)
 REVIEWED_FILES = ("BonsaiProof/Theorems.lean",)
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
 # as a function and must not reach the oracle declaration. They are the specification, the
-# notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic and the
-# lemmas about the specification.
+# notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic, the
+# lemmas about the specification and the standard-model theorem.
 STANDARD_MODEL = (
     "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
     "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
+    "BonsaiProof.StandardModel",
 )
+# The oracle declaration.
+ORACLE_DECLARATION = "BonsaiSpec.Security.Oracle"
 # The modules, or prefixes of module names, that the standard-model modules must not import: the
 # oracle declaration and the proof folders of the random-oracle and compression models.
-ORACLE_MODULES = ("BonsaiSpec.Security.Oracle", "BonsaiProof.ROM", "BonsaiProof.Compression")
+ORACLE_MODULES = (ORACLE_DECLARATION, "BonsaiProof.ROM", "BonsaiProof.Compression")
+# The standard-model modules that state a fact about the experiment of
+# BonsaiSpec/Security/Games.lean: the experiment with every hash query answered by a table, and
+# the standard-model theorem in the form of BonsaiSpec/Security/Statements.lean. That experiment
+# is a program over the hash oracles, so these modules import the oracle declaration, through
+# BonsaiSpec/Security/Games.lean or BonsaiSpec/Security/Statements.lean. They may import nothing
+# else of ORACLE_MODULES, and no other standard-model module may import them.
+ORACLE_STATEMENTS = (
+    "BonsaiProof.StandardModel.Bridge",
+    "BonsaiProof.StandardModel.TableExperiment",
+    "BonsaiProof.StandardModel.GamesBound",
+)
 
 
 def lean_files():
@@ -128,7 +144,8 @@ def check_rom_line():
                     continue
                 seen.add(dep)
                 parent[dep] = current
-                if matches(dep, ORACLE_MODULES):
+                if matches(dep, ORACLE_MODULES) and not (
+                        module in ORACLE_STATEMENTS and dep == ORACLE_DECLARATION):
                     chain = [dep]
                     while chain[-1] != module:
                         chain.append(parent[chain[-1]])
