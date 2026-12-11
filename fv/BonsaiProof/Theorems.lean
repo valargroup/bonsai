@@ -4,6 +4,7 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.SharedPrfAssembly
+import BonsaiProof.Compression.ReleaseBounds
 
 /-!
 # Theorems
@@ -168,5 +169,49 @@ theorem regular_release_shared_prf :
       2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
         ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 :=
   BonsaiProof.ROM.regularBoundPrf
+
+/-! ## Security in the compression model
+
+`custody_releaseC` and `regular_releaseC` are the security theorems of the two key modes in the
+model of `BonsaiSpec/Security/Compression.lean`, where the two BLAKE2 compression functions are
+ideal and the cost `q` counts compression queries. They are proven by a simulation
+(`BonsaiProof/Compression/`) from `custody_release_shared_prf` and `regular_release_shared_prf`.
+The constant `c` has the summand `2^32`: the probability that two chains of BLAKE2s have one
+chaining value is quadratic in `q`, and below `2^128` compression queries it is at most
+`2^32 · q / 2^160`. The last term of `η` is the same probability for BLAKE2b, with
+`q + 2^96 qs + 2^64` chaining values. -/
+
+/-- **Security of custody keys in the compression model.** The statement `CustodyBoundC` with
+`c = 17/8 + 2 / 2^160 + 2^32` and `c₀ = 0`: for a single custody key and every adversary that
+makes at most `q` compression queries, including those that verify its output, and at most
+`qs ≤ 2^28` signing queries with a context of at most 255 bytes, each on a message with its
+context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513 + (N² + 5 N) / 2^512`,
+  `N = q + 2^96 qs + 2^64`.
+
+The proof is `custodyBoundC` of `BonsaiProof/Compression/ReleaseBounds.lean`. -/
+theorem custody_releaseC :
+    BonsaiSpec.Security.Compression.CustodyBoundC (17 / 8 + 2 / 2 ^ 160 + 2 ^ 32) 0 fun q qs =>
+      2 / 2 ^ 1496310 + (q * qs : ℕ) / 2 ^ 512 + ((q + qs) ^ 2 : ℕ) / 2 ^ 513 +
+        ((q + qs * 2 ^ 96 + 2 ^ 64) ^ 2 + 5 * (q + qs * 2 ^ 96 + 2 ^ 64) : ℕ) / 2 ^ 512 :=
+  BonsaiProof.Compression.custodyBoundC
+
+/-- **Security of regular keys in the compression model.** The statement `RegularBoundC` with
+`c = 45/16 + 2 / 2^160 + 2^32` and `c₀ = 0`: for a single regular key and every adversary that
+makes at most `q` compression queries, including those that verify its output, and at most
+`qs ≤ 2^21` signing queries with a context of at most 255 bytes, each on a message with its
+context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513`
+  `+ (N² + 5 N) / 2^512`, `N = q + 2^96 qs + 2^64`.
+
+The proof is `regularBoundC` of `BonsaiProof/Compression/ReleaseBounds.lean`. -/
+theorem regular_releaseC :
+    BonsaiSpec.Security.Compression.RegularBoundC (45 / 16 + 2 / 2 ^ 160 + 2 ^ 32) 0 fun q qs =>
+      2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
+        ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 +
+        ((q + qs * 2 ^ 96 + 2 ^ 64) ^ 2 + 5 * (q + qs * 2 ^ 96 + 2 ^ 64) : ℕ) / 2 ^ 512 :=
+  BonsaiProof.Compression.regularBoundC
 
 end BonsaiProof
