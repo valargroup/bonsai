@@ -1,7 +1,7 @@
 # Lean formalization of Bonsai. The layout is described in fv/README.md.
 name = "BonsaiFV"
 version = "0.1.0"
-defaultTargets = ["BonsaiSpec", "BonsaiProof", "vectors"]
+defaultTargets = ["BonsaiSpec", "BonsaiProof", "Refinement", "vectors"]
 
 [leanOptions]
 autoImplicit = false
@@ -13,6 +13,14 @@ relaxedAutoImplicit = false
 name = "VCVio"
 git = "https://github.com/Verified-zkEVM/VCVio"
 rev = "258e173ccae3e1bca659f69e4bd9a4b5cd7787f0"
+
+# The Aeneas Lean library, at the commit of the Aeneas release that fv/scripts/extract.sh pins.
+# It has the toolchain of VCVio (v4.36.0) and the same Mathlib revision.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "0a8562fa5bf989a4ecfd7d89af51f6b70509142b"
+subDir = "backends/lean"
 
 # Executable specification: the hash-generic scheme and its BLAKE2 instance. Imports only Std.
 [[lean_lib]]
@@ -26,6 +34,19 @@ globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+"]
 name = "BonsaiProof"
 allowNonModules = true
 globs = ["BonsaiSpec.Security.+", "BonsaiProof.+", "Audit"]
+
+# The refinement of the Rust verifier: the Lean model of src/ that fv/scripts/extract.sh generates
+# with Aeneas (Extracted/Types.lean and Extracted/Funs.lean), the hand-written definitions of the
+# items it leaves opaque (Extracted/TypesExternal.lean and Extracted/FunsExternal.lean), and the
+# statement and proofs under Refinement/. Imports the Aeneas library and the specification. The
+# two generated files named _Template are not built.
+[[lean_lib]]
+name = "Refinement"
+allowNonModules = true
+globs = [
+  "Extracted.Types", "Extracted.Funs", "Extracted.TypesExternal", "Extracted.FunsExternal",
+  "Refinement.+",
+]
 
 # Writes vectors/kat.json from the specification, or checks the file against it.
 [[lean_exe]]
