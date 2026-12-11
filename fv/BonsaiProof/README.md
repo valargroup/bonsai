@@ -192,5 +192,6 @@ BonsaiProof/
     ReleaseBounds.lean          -- `custodyBoundC` (`c = 17/8 + 2/2^160 + 2^32`), `regularBoundC` (`c = 45/16 + 2/2^160 + 2^32`)
     Averaging.lean              -- the compression experiment under a uniform compression table: `Table`, `hashesAt`, `fixAdv`, `Natural.simulateQ_compression_table`, `experiment_at`, `advantage_eq_average`, `evalAt`, `evalAt_average`
     IcmAssembly.lean            -- the hops of T6-B at the hash family of a uniform table, with the distinguishing hops as inequalities between averages: `avg`, `stdAdv`, `HopBounds`, `Hops`, `advantage_le_of_hops`
+    TwinGames.lean              -- the games of T6-B at the hash family of a table as programs with a compression oracle: `compImpl`, `forgeRunC`, `forgeRun_stdAdv`, `seedsRunC`, `seedsRun_stdAdv`, `hashesX`, `answerX`, `evalAt_eq`, `avg_evalAt`, `game0X`, `avg_game0`, `hop_key_of_lazy`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```
