@@ -94,22 +94,37 @@ pub(crate) fn count_message_digest() {
     MESSAGE_DIGESTS.fetch_add(1, Relaxed);
 }
 
+/// A time in nanoseconds, as a traced call measures it.
+#[cfg(feature = "trace")]
+pub type Nanos = u64;
+
+/// A time that a build without the `trace` feature does not measure: it holds nothing, so
+/// timing a phase compiles to nothing.
+#[cfg(not(feature = "trace"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Nanos;
+
+#[cfg(not(feature = "trace"))]
+impl core::ops::AddAssign for Nanos {
+    fn add_assign(&mut self, _: Self) {}
+}
+
 /// Time spent building one tree, split by what the time went to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TreeTrace {
     /// Computing the live leaves: one one-time public key each, 424 F calls and one T call.
-    pub leaves_ns: u64,
+    pub leaves_ns: Nanos,
     /// Hashing the live leaves up to the root of the live subtree.
-    pub merkle_ns: u64,
+    pub merkle_ns: Nanos,
     /// Deriving each omitted right sibling and folding it in, regular keys only.
-    pub pruned_ns: u64,
+    pub pruned_ns: Nanos,
 }
 
 /// Where the time of one key setup went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeygenTrace {
     /// Deriving SK.seed and SK.prf from the 40-byte secret.
-    pub secrets_ns: u64,
+    pub secrets_ns: Nanos,
     /// Building the top tree, whose root is the public key.
     pub top: TreeTrace,
 }
@@ -118,21 +133,21 @@ pub struct KeygenTrace {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SignTrace {
     /// Searching for a randomizer whose position lies in the prepared trees.
-    pub randomizer_ns: u64,
+    pub randomizer_ns: Nanos,
     /// Randomizers tried, the last one accepted.
     pub randomizer_tries: u32,
     /// Building the eighteen FORS trees and their proofs.
-    pub fors_ns: u64,
+    pub fors_ns: Nanos,
     /// Searching for each layer's one-time counter, bottom layer first.
-    pub wots_search_ns: [u64; 3],
+    pub wots_search_ns: [Nanos; 3],
     /// Counters tried in each layer, the last one accepted.
     pub wots_tries: [u32; 3],
     /// Walking each layer's chains to the signed digits.
-    pub wots_chains_ns: [u64; 3],
+    pub wots_chains_ns: [Nanos; 3],
     /// Rebuilding each of the two lower layers' trees. The top tree is prepared at key setup.
     pub lower_trees: [TreeTrace; 2],
     /// Reading each layer's authentication path out of its tree.
-    pub paths_ns: u64,
+    pub paths_ns: Nanos,
 }
 
 /// Times `calls` calls to F on a fixed public seed, chaining each output into the next input.
@@ -178,13 +193,32 @@ pub fn time_t(
 
 /// Splits a traced call's time into phases by reading the caller's clock between them. An
 /// untraced call holds no clock, and every lap reads zero. Only the signer uses it.
-#[cfg(feature = "sign")]
+#[cfg(all(feature = "sign", feature = "trace"))]
 pub(crate) struct Stopwatch<'a> {
     clock: Option<&'a mut dyn FnMut() -> u64>,
     last: u64,
 }
 
-#[cfg(feature = "sign")]
+/// The stopwatch of a build without the `trace` feature: it holds no clock, and a lap is
+/// [`Nanos`] without a value. The lifetime of [`Stopwatch`] borrows nothing here.
+#[cfg(all(feature = "sign", not(feature = "trace")))]
+pub(crate) struct NoClock;
+
+#[cfg(all(feature = "sign", not(feature = "trace")))]
+pub(crate) type Stopwatch<'a> = NoClock;
+
+#[cfg(all(feature = "sign", not(feature = "trace")))]
+impl NoClock {
+    pub(crate) fn off() -> Self {
+        Self
+    }
+
+    pub(crate) fn lap(&mut self) -> Nanos {
+        Nanos
+    }
+}
+
+#[cfg(all(feature = "sign", feature = "trace"))]
 impl<'a> Stopwatch<'a> {
     pub(crate) fn off() -> Self {
         Self {
