@@ -43,10 +43,12 @@ bound `q * ε` holds on average only, by the uniformity of the first qualifying 
 rejection sampling, and needs a potential whose steps are bounded in expectation; VCVio's
 `OracleComp.expected_credit_of_increments` takes steps bounded on every outcome.
 
-**Use.** The two-phase form applies to the digit hash (`prEvent_directRun_targetHit_le` in
-`BonsaiProof/ROM/DirectRun.lean`): the first phase is the experiment up to the end of the honest
-phase before the adversary, and the target of a digit-hash address is the digit hash of the
-accepted counter, read from the cache at that point.
+**Use.** `BonsaiProof/ROM/DigitTarget.lean` applies the two-phase form to the digit hash, through
+`prEvent_directRun_targetHit_le` of `BonsaiProof/ROM/DirectRun.lean`: the first phase is the
+experiment up to the end of the honest phase before the adversary, and the target of a digit-hash
+address is the digit hash of the accepted counter, read from the cache at that point.
+`BonsaiProof/ROM/SiblingPreimage.lean` applies it to H at the addresses of the derived siblings of
+a regular key.
 
 **Proof.** A potential argument (`Credit` of `BonsaiProof/ROM/HonestCollision.lean`).
 `credit_freshHit` is the potential: for a class `cls` of points that contains every point at which a

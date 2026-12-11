@@ -26,6 +26,7 @@ namespace `BonsaiProof.ROM.Digit`.
   search: it evaluates a counter only after all smaller counters failed.
 - `digitOk_structureOn`, `digitOk_signMessageWithContext`, `digitOk_sign` and
   `not_digit_keyGen` are the statements for the honest computations of a run of the experiment.
+  `BonsaiProof/ROM/DigitTarget.lean` uses them on the run.
 -/
 
 namespace BonsaiProof.ROM
