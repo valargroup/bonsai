@@ -362,6 +362,13 @@ theorem validContext_iff (query : Bytes × Bytes) :
   unfold validContext messageWithContext
   split <;> simp_all
 
+/-- A pair without a message with its context has no valid context. -/
+theorem validContext_of_none {query : Bytes × Bytes}
+    (h : messageWithContext query.1 query.2 = none) : validContext query = false := by
+  cases hv : validContext query with
+  | false => rfl
+  | true => simpa [h] using (validContext_iff query).mp hv
+
 /-- The signing oracle refuses a query whose context is not valid, without a hash query. -/
 theorem signingOracle_of_not_valid (sk : SecretKey) {query : Bytes × Bytes}
     (h : validContext query = false) :

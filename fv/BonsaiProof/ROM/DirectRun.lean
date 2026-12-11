@@ -530,6 +530,21 @@ theorem verifySignature_of_wins {z : Transcript × OwnedCache Owner hashSpec}
   obtain rfl : σ = σ' := Option.some.inj (hσ.symm.trans hσ')
   exact hvs
 
+/-- The verification of a winning run, for a given encoding `M'` of the adversary's context and
+message and a given decoding `σ` of its signature: `M'` is not a signed message with its context,
+and `verifySignature` accepts `σ` on `M'` under every table that agrees with the final cache. -/
+theorem verifySignature_of_wins_of {z : Transcript × OwnedCache Owner hashSpec}
+    (hz : z ∈ support (directRun mode A)) (hwin : z.1.wins = true) {M' : Bytes}
+    (hM' : messageWithContext z.1.ctx z.1.M = some M') {σ : Signature}
+    (hσ : Signature.decode z.1.sig = some σ) :
+    M' ∉ z.1.signedList.map Prod.fst ∧
+      ∀ {f : QueryImpl hashSpec Id}, z.2.cache.AgreesWithFn f →
+        (verifySignature (Hashes.ofTable f) z.1.sk.publicKey M' σ).run = true := by
+  obtain ⟨M'', σ', hM'', hσ', hfresh, hvs⟩ := verifySignature_of_wins hz hwin
+  obtain rfl : M' = M'' := Option.some.inj (hM'.symm.trans hM'')
+  obtain rfl : σ = σ' := Option.some.inj (hσ.symm.trans hσ')
+  exact ⟨hfresh, hvs⟩
+
 /-- **The signing answers of a run.** In a run of the direct finish, with a table `f` that agrees
 with the final cache: every entry of the signing log over messages with their contexts is the
 answer of `signMessageWithContext` under the key of the transcript with the hash functions of
@@ -546,6 +561,37 @@ theorem signedList_of_agrees {z : Transcript × OwnedCache Owner hashSpec}
   have hs' : (sign (Hashes.ofTable f) z.1.sk e₀.1.1 e₀.1.2).run.map Signature.encode = e₀.2 :=
     (natural_signingOracle _ _ _).ofTable_of_ofCache hs hf
   rw [hans, ← hs', sign_run_toOption _ _ hm]
+
+/-- **The signing answers of a run, read from the final cache.** In a run of the direct finish,
+the final cache settles `signMessageWithContext` under the key of the transcript on the message
+of every entry of the signing log over messages with their contexts, and the entry holds its
+answer: the signature bytes, or `none` for an exhausted counter search. -/
+theorem signedList_reads_cache {z : Transcript × OwnedCache Owner hashSpec}
+    (hz : z ∈ support (directRun mode A)) :
+    ∀ e ∈ z.1.signedList, ∃ r : Option SignDetail,
+      signMessageWithContext (Hashes.ofCache z.2.cache) z.1.sk e.1 = some r ∧
+        e.2 = r.map fun d => d.signature.encode := by
+  intro e he
+  obtain ⟨e₀, he₀, hm, hans⟩ := exists_of_mem_signedList he
+  have hs := (transcriptWith_reads_cache (mem_support_run_transcriptWith hz)).2.1 e₀ he₀
+  unfold sign signDetail at hs
+  rw [hm] at hs
+  cases hd : signMessageWithContext (Hashes.ofCache z.2.cache) z.1.sk e.1 with
+  | none => simp [hd] at hs
+  | some r =>
+    refine ⟨r, rfl, ?_⟩
+    simp only [hd] at hs
+    rw [hans]
+    cases r with
+    | none =>
+      have h0 : Except.error SignError.counterExhausted = e₀.2 := by
+        simpa [Except.map] using hs
+      rw [← h0]
+      rfl
+    | some d =>
+      have h0 : Except.ok d.signature.encode = e₀.2 := by simpa [Except.map] using hs
+      rw [← h0]
+      rfl
 
 /-- **The signing budget of a run.** For an adversary with at most `qs` signing queries with a
 valid context, the signing log over messages with their contexts of a run of the direct finish
