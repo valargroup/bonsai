@@ -294,17 +294,16 @@ impl SigningKey {
             trace.wots_search_ns[layer] = search_ns;
             trace.wots_tries[layer] = tries;
             trace.wots_chains_ns[layer] = stopwatch.lap();
-            let rebuilt;
-            let levels = if layer == TOP_LAYER {
-                &self.top
+            let rebuilt = if layer == TOP_LAYER {
+                None
             } else {
                 let (levels, tree) = self.tree(key, 1, stopwatch);
                 trace.lower_trees[layer] = tree;
-                rebuilt = levels;
-                &rebuilt
+                Some(levels)
             };
-            for node in sibling_path(levels, key.leaf) {
-                append(&mut out, node);
+            let levels = rebuilt.as_ref().unwrap_or(&self.top);
+            for height in 0..levels.len() - 1 {
+                append(&mut out, sibling(levels, height, key.leaf));
             }
             signed = *root(levels);
             index = key.tree;
@@ -322,12 +321,10 @@ impl SigningKey {
     fn randomizer(&self, message_with_context: MessageWithContext) -> (Node, MessageDigest, u32) {
         let mut mac = KeyedBlake2b::personalized(
             &self.sk_prf[..],
-            RANDOMIZER_PERSONALIZATION,
+            &RANDOMIZER_PERSONALIZATION,
             &self.public_key[..N],
         );
-        for part in message_with_context.parts_in_order() {
-            mac.update(part);
-        }
+        update_parts(&mut mac, &message_with_context);
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
@@ -336,13 +333,18 @@ impl SigningKey {
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
             let digest = message_digest(&randomizer, &self.public_key, message_with_context);
-            if digest.grind == 0
-                && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
-            {
+            if self.accepts(&digest) {
                 return (randomizer, digest, counter.saturating_add(1));
             }
         }
         unreachable!("randomizer counter exhausted")
+    }
+
+    /// Whether a randomizer with this message digest signs: the grinding bits are zero and the
+    /// position lies in the prepared trees.
+    fn accepts(&self, digest: &MessageDigest) -> bool {
+        digest.grind == 0
+            && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
     }
 
     /// Appends eighteen FORS proofs and returns the FORS public key.
@@ -478,7 +480,7 @@ impl SigningKey {
         for h in live..full {
             let mut mac = KeyedBlake2b::personalized(
                 &self.sk_prf[..],
-                PRUNED_NODE_PERSONALIZATION,
+                &PRUNED_NODE_PERSONALIZATION,
                 &self.public_key[..N],
             );
             mac.update(&key.tree_node(h as u32, 1));
@@ -501,9 +503,9 @@ impl SigningKey {
     }
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];
-        let fill = |start: usize, chunk: &mut [Node]| {
+        let fill = |signer: &Self, key: Position, start: usize, chunk: &mut [Node]| {
             for leaf in start..start + chunk.len() {
-                chunk[leaf - start] = self.wots_public_key(Position {
+                chunk[leaf - start] = signer.wots_public_key(Position {
                     leaf: leaf as u32,
                     ..key
                 });
@@ -514,16 +516,24 @@ impl SigningKey {
             let chunk_size = leaves.len().div_ceil(workers);
             std::thread::scope(|scope| {
                 for (i, chunk) in leaves.chunks_mut(chunk_size).enumerate() {
-                    scope.spawn(move || fill(i * chunk_size, chunk));
+                    scope.spawn(move || fill(self, key, i * chunk_size, chunk));
                 }
             });
             return leaves;
         }
         #[cfg(not(feature = "std"))]
         let _ = workers;
-        fill(0, &mut leaves);
+        fill(self, key, 0, &mut leaves);
         leaves
     }
+}
+
+/// Writes the header, the context and the message to `mac`, in the order they are hashed.
+fn update_parts(mac: &mut KeyedBlake2b, message_with_context: &MessageWithContext) {
+    let [header, context, message] = message_with_context.parts_in_order();
+    mac.update(header);
+    mac.update(context);
+    mac.update(message);
 }
 
 /// The rule an honest signer applies in every layer: the leading bit clear and the digits at
@@ -569,22 +579,24 @@ fn merkle_levels(
         if below.len() == 1 {
             break;
         }
-        let parents = below
-            .chunks_exact(2)
-            .zip(0..)
-            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
-            .collect();
+        let mut parents = Vec::with_capacity(below.len() / 2);
+        for (pair, index) in below.chunks_exact(2).zip(0..) {
+            parents.push(hashes.h(address_at(height, index), &pair[0], &pair[1]));
+        }
         levels.push(parents);
     }
     levels
 }
 
+/// The sibling of the ancestor of `leaf` at `height` (`leaf` itself at height 0).
+fn sibling(levels: &Levels, height: usize, leaf: u32) -> &Node {
+    &levels[height][((leaf >> height) ^ 1) as usize]
+}
+
 /// The sibling of `leaf` and of each of its ancestors below the root, lowest first.
+#[cfg(test)]
 fn sibling_path(levels: &Levels, leaf: u32) -> impl Iterator<Item = &Node> {
-    levels[..levels.len() - 1]
-        .iter()
-        .enumerate()
-        .map(move |(height, nodes)| &nodes[((leaf >> height) ^ 1) as usize])
+    (0..levels.len() - 1).map(move |height| sibling(levels, height, leaf))
 }
 
 fn root(levels: &Levels) -> &Node {

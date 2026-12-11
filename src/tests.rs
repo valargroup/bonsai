@@ -1363,8 +1363,8 @@ fn message_hashes_follow_the_specified_layout() {
     let personalizations = [
         MESSAGE_PERSONALIZATION,
         DIGEST_PERSONALIZATION,
-        RANDOMIZER_PERSONALIZATION,
-        PRUNED_NODE_PERSONALIZATION,
+        &RANDOMIZER_PERSONALIZATION,
+        &PRUNED_NODE_PERSONALIZATION,
     ];
     assert_eq!(BTreeSet::from(personalizations).len(), 4);
 }
@@ -1420,7 +1420,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
     for key in [&key[..20], &key[..]] {
         for len in [1, 123, 124, 125, 127, 128, 129, 256, 300] {
             let message = vec![0x42; len];
-            for personalization in [&b""[..], RANDOMIZER_PERSONALIZATION] {
+            for personalization in [&b""[..], &RANDOMIZER_PERSONALIZATION] {
                 let mut prefix = KeyedBlake2b::personalized(key, personalization, &message[..1]);
                 prefix.update(&[]);
                 prefix.update(&message[1..]);
