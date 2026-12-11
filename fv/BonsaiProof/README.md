@@ -200,5 +200,7 @@ BonsaiProof/
     HiddenInput.lean            -- the hop for values derived from a hidden input of a BLAKE2s compression: `realImpl`, `idealImpl`, `merge`, `dominated`, `prEvent_real_le`, `prEvent_hidQueried_le`, `prEvent_real_le_ideal_add`
     TwinSeed.lean               -- the two ends of the hop for SK.seed as runs of one program with the secrets as queries: `seedBody`, `secReal`, `secLazy`, `game0S`, `game1S`, `avg_game0S`, `avg_game1S`, `hop_seed_of_ends`, `isQueryBoundP_game1S`
     HopSeed.lean                -- the two ends of the hop for SK.seed as the real and the ideal run of a hidden-input hop: `secPt`, `wrapS`, `run_real_eq`, `prodImpl`, `run_prodImpl`, `first20s_uniform`, `ideal_evalDistEq`, `secShape`, `prEvent_real_le_lazy`, `prTrue_game0S_le`
+    HonestShape.lean            -- honest hashes that make no compression of a class: `SafeO`, `LogOutside`, `SafePt`, `SafeX`, `logOutside_runO`, the budget `safe`, `safePt_blake2b`, `safe_two`
+    HopSeedBound.lean           -- the hop for SK.seed averaged over the compression tables, `Hops.seed` with the bound `classCount secShape (game1S mode A) / 2^160`: `safePt_F`, `safePt_H`, `safePt_G`, `safe_game1S`, `hop_seed`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```

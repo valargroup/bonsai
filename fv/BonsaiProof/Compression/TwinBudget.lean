@@ -69,6 +69,18 @@ theorem simulateQ_zero {ι : Type} {spec : OracleSpec.{0, 0} ι} (impl : QueryIm
     rw [simulateQ_bind, simulateQ_spec_query]
     exact b.zero_bind (h t) ih
 
+/-- A program whose queries satisfy `P` costs nothing with a handler that answers the queries
+with `P` at no cost. -/
+theorem simulateQ_zero_of_all {ι : Type} {spec : OracleSpec.{0, 0} ι} (impl : QueryImpl spec m)
+    (P : ι → Prop) (h : ∀ t, P t → b.B 0 (impl t)) {α : Type} {oa : OracleComp spec α}
+    (hall : AllQueriesSatisfy oa P) : b.B 0 (simulateQ impl oa) := by
+  induction oa using OracleComp.inductionOn with
+  | pure x => simpa using b.pure' x
+  | query_bind t k ih =>
+    rw [allQueriesSatisfy_query_bind_iff] at hall
+    rw [_root_.simulateQ_bind, simulateQ_spec_query]
+    exact b.zero_bind (h t hall.1) fun u => ih u (hall.2 u)
+
 /-- **A handler that answers a counted query at cost one and every other query at no cost.** If
 the program followed by `g` makes at most `N` counted queries, and `g'` after the run costs at
 most what `g` makes, the run followed by `g'` costs at most `N`. -/
@@ -142,6 +154,27 @@ def writerT (ω : Type) [EmptyCollection ω] [Append ω] : Budget (WriterT ω m)
     rw [WriterT.run_bind']
     exact b.bind' h fun z => b.map _ (hf z.1)
   mono hnk h := b.mono hnk h
+
+/-- A function of the specification that makes no random choice costs nothing with a hash
+family that costs nothing at the points that the function hashes. -/
+theorem natural_of_all {α : Type} {g : (m : Type → Type) → [Monad m] → Hashes m → m α}
+    (hg : Natural g) (Hm : Hashes m) (P : Games.gameSpec.Domain → Prop)
+    (hall : AllQueriesSatisfy (g (OracleComp Games.gameSpec) Hashes.oracle) P)
+    (hP : ∀ t, P t → ∀ n, t ≠ .inl n) (h : ∀ p, P (.inr p) → b.B 0 (Hm.query p)) :
+    b.B 0 (g m Hm) := by
+  have e := hg.simulateQ_oracle (n := m)
+    (⟨fun t => match t with
+      | .inl n => pure (0 : Fin (n + 1))
+      | .inr p => Hm.query p⟩ : QueryImpl Games.gameSpec m)
+  have e' : Hashes.ofImpl (hashPart (⟨fun t => match t with
+      | .inl n => pure (0 : Fin (n + 1))
+      | .inr p => Hm.query p⟩ : QueryImpl Games.gameSpec m)) = Hm := rfl
+  rw [e'] at e
+  rw [← e]
+  refine b.simulateQ_zero_of_all _ P (fun t ht => ?_) hall
+  rcases t with n | p
+  · exact absurd rfl (hP _ ht n)
+  · exact h p ht
 
 end Budget
 
@@ -255,21 +288,33 @@ theorem Budget.forgeVerify (unif : QueryImpl unifSpec m)
   · change b.B k (WriterT.run _)
     simpa using b.map (fun a => ((out, a), ([] : QueryLog ctxSignSpec))) (hv out k hk)
 
+/-- `seedsRunC` costs at most the cost of the adversary, with compression queries that cost
+one, and with uniform samples, a computation of `PK.root` and a signer that cost nothing. -/
+theorem Budget.seedsRunC_of_signer (unif : QueryImpl unifSpec m)
+    (cq : QueryImpl Security.Compression.compSpec m) (Hs : Hashes m)
+    (hunif : ∀ t, b.B 0 (unif t)) (hcq : ∀ x, b.B 1 (cq x)) (k : Seeds)
+    (hroot : b.B 0 (xmssRoot Hs k 2 0))
+    (hsgn : ∀ root M, b.B 0 (signMsg Hs (keyOf k root) M))
+    {A : Security.Compression.Adversary} {q qs : ℕ} (hA : A.QueryBound q qs) :
+    b.B q (seedsRunC unif cq (@Hashes.compression m _ ⟨fun x => cq x⟩) Hs A k) := by
+  unfold Compression.seedsRunC
+  refine b.zero_bind hroot fun root => ?_
+  have h := b.forgeVerify unif cq
+    (fun M => (·.map Signature.encode) <$> signMsg Hs (keyOf k root) M) hunif hcq
+    (fun M => b.map _ (hsgn root M)) (hA.comp (keyOf k root).publicKey.encode)
+    (fun z valid => (⟨root, z.1.1, z.1.2, z.2, valid && !z.2.wasQueried z.1.1⟩ : Run))
+  simpa only [map_eq_bind_pure_comp, Function.comp_def] using h
+
 /-- **`seedsRunC` costs at most the cost of the adversary**, with compression queries that cost
 one, and with uniform samples and a signer's hash family that cost nothing. -/
 theorem Budget.seedsRunC (unif : QueryImpl unifSpec m)
     (cq : QueryImpl Security.Compression.compSpec m) (Hs : Hashes m)
     (hunif : ∀ t, b.B 0 (unif t)) (hcq : ∀ x, b.B 1 (cq x)) (hHs : ∀ p, b.B 0 (Hs.query p))
     {A : Security.Compression.Adversary} {q qs : ℕ} (hA : A.QueryBound q qs) (k : Seeds) :
-    b.B q (seedsRunC unif cq (@Hashes.compression m _ ⟨fun x => cq x⟩) Hs A k) := by
-  unfold Compression.seedsRunC
-  refine b.zero_bind (b.natural ⟨fun F H => map_xmssRoot F H k 2 0⟩ Hs hHs) fun root => ?_
-  have h := b.forgeVerify unif cq
-    (fun M => (·.map Signature.encode) <$> signMsg Hs (keyOf k root) M) hunif hcq
-    (fun M => b.map _ (b.natural ⟨fun F H => map_signMsg F H (keyOf k root) M⟩ Hs hHs))
-    (hA.comp (keyOf k root).publicKey.encode)
-    (fun z valid => (⟨root, z.1.1, z.1.2, z.2, valid && !z.2.wasQueried z.1.1⟩ : Run))
-  simpa only [map_eq_bind_pure_comp, Function.comp_def] using h
+    b.B q (seedsRunC unif cq (@Hashes.compression m _ ⟨fun x => cq x⟩) Hs A k) :=
+  b.seedsRunC_of_signer unif cq Hs hunif hcq k
+    (b.natural ⟨fun F H => map_xmssRoot F H k 2 0⟩ Hs hHs)
+    (fun root M => b.natural ⟨fun F H => map_signMsg F H (keyOf k root) M⟩ Hs hHs) hA
 
 end Forge
 
