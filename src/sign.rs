@@ -110,11 +110,11 @@ impl SigningKey {
     /// Regular setup builds 512 leaves. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     ///
-    /// The signer wipes its copy of `secret` even if key generation unwinds. The caller
-    /// remains responsible for wiping its own copy. The key wipes both seeds on drop.
+    /// The constructor wipes `secret` in place on return or unwind. The key wipes both derived
+    /// seeds on drop.
     #[must_use]
-    pub fn from_seed(mode: KeyMode, mut secret: [u8; 2 * N], pk_seed: Node) -> Self {
-        Self::build(mode, &mut secret, pk_seed, default_workers, Stopwatch::off).0
+    pub fn from_seed(mode: KeyMode, secret: &mut [u8; 2 * N], pk_seed: Node) -> Self {
+        Self::build(mode, secret, pk_seed, default_workers, Stopwatch::off).0
     }
 
     /// [`Self::from_seed`], also timing each phase of the key setup with `clock`, which
@@ -123,11 +123,11 @@ impl SigningKey {
     #[must_use]
     pub fn from_seed_traced(
         mode: KeyMode,
-        mut secret: [u8; 2 * N],
+        secret: &mut [u8; 2 * N],
         pk_seed: Node,
         clock: &mut dyn FnMut() -> u64,
     ) -> (Self, KeygenTrace) {
-        Self::build(mode, &mut secret, pk_seed, default_workers, || {
+        Self::build(mode, secret, pk_seed, default_workers, || {
             Stopwatch::new(clock)
         })
     }
@@ -628,7 +628,7 @@ mod tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        let key = SigningKey::from_seed(KeyMode::Regular, [1; 2 * N], [3; N]);
+        let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
         for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index);
             let first = fors::first_leaf(tree);

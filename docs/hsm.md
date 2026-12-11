@@ -78,7 +78,7 @@ CI builds both, and the signer with tracing, for `thumbv7em-none-eabihf` (Cortex
 
 The [security notes on signing devices](security.md#signing-devices) apply to an HSM in full. In short:
 
-- **Wiping.** The reference signer wipes its copy of K, the derived seeds, FORS secrets, secret chain values and temporary signature buffers. The HSM must wipe its own copies, and compiler copies on the stack are out of the library's control.
+- **Wiping.** The reference signer wipes the borrowed K buffer in place, the derived seeds, FORS secrets, secret chain values and temporary signature buffers. The HSM must wipe its own copies, and compiler copies on the stack are out of the library's control.
 - **Faults.** One corrupted tree computation, or a skipped one-time counter, gives a signature that still verifies but helps an attacker forge. Verifying a signature before releasing it does not catch a skipped counter. The known defence is to compute the signature twice and release it only if both results match, which roughly doubles signing time. Signing is deterministic, so the two results must be identical.
 - **Power analysis.** The secret seed is hashed tens of thousands of times per signature with known, changing addresses, the setting of published attacks on this family of schemes.
 

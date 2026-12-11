@@ -91,8 +91,8 @@ fn transaction_digest() -> Vec<u8> {
     (0..32).map(|i| 0xd0 ^ (i * 5) as u8).collect()
 }
 
-fn key(inputs: KeyInputs) -> SigningKey {
-    SigningKey::from_seed(KeyMode::Regular, inputs.secret, inputs.pk_seed)
+fn key(mut inputs: KeyInputs) -> SigningKey {
+    SigningKey::from_seed(KeyMode::Regular, &mut inputs.secret, inputs.pk_seed)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -596,7 +596,7 @@ fn custody_cases() -> Vec<Case> {
 /// number of workers and once on one thread, and both builds must sign identically.
 fn build_custody_cases() -> Vec<Case> {
     let inputs = counting_inputs();
-    let custody = SigningKey::from_seed(KeyMode::Custody, inputs.secret, inputs.pk_seed);
+    let custody = SigningKey::from_seed(KeyMode::Custody, &mut { inputs.secret }, inputs.pk_seed);
     assert_eq!(custody.mode(), KeyMode::Custody);
     let public_key = custody.public_key();
     let high_message = (0u32..)
@@ -621,7 +621,11 @@ fn build_custody_cases() -> Vec<Case> {
     );
 
     let zcash_inputs = zcash_custody_inputs();
-    let zcash = SigningKey::from_seed(KeyMode::Custody, zcash_inputs.secret, zcash_inputs.pk_seed);
+    let zcash = SigningKey::from_seed(
+        KeyMode::Custody,
+        &mut { zcash_inputs.secret },
+        zcash_inputs.pk_seed,
+    );
     vec![
         custody_case(
             "custody-high-position",
@@ -1127,8 +1131,12 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     };
     let inputs = counting_inputs();
     crate::trace::reset();
-    let (traced, keygen) =
-        SigningKey::from_seed_traced(KeyMode::Regular, inputs.secret, inputs.pk_seed, &mut clock);
+    let (traced, keygen) = SigningKey::from_seed_traced(
+        KeyMode::Regular,
+        &mut { inputs.secret },
+        inputs.pk_seed,
+        &mut clock,
+    );
     let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
     assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(inputs).public_key());
