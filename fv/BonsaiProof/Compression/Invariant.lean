@@ -1,4 +1,5 @@
 import BonsaiProof.Compression.LazyEager
+import BonsaiProof.ROM.Stopped
 import BonsaiProof.Compression.Decoder
 
 /-!
@@ -129,6 +130,60 @@ theorem preservesInv_bad {σ : Type}
     (h : QueryImpl (Oracle.hashSpec + compSpec) (StateT σ (OracleComp tapeSpec))) :
     QueryImpl.PreservesInv (sem h) (fun s => Bad s.2) :=
   fun t s hs _ hz => bad_mono (le_of_mem_support_sem h t s hz) hs
+
+/-! ## Reading BLAKE2s compressions from a table -/
+
+/-- `Classical.choose` of two equal predicates is the same. -/
+theorem choose_congr {α : Type} {p q : α → Prop} (e : p = q) (hp : ∃ a, p a)
+    (hq : ∃ a, q a) : Classical.choose hp = Classical.choose hq := by
+  subst e
+  rfl
+
+/-- `viewR` at a BLAKE2s compression reads only the BLAKE2s entries of the table. -/
+theorem viewR_s_congr {c c' : tapeSpec.QueryCache}
+    (h₁ : ∀ person msg, c' (.inl (.blake2s person msg)) = c (.inl (.blake2s person msg)))
+    (h₂ : ∀ y, c' (ownPt (.blake2s y)) = c (ownPt (.blake2s y)))
+    (h₃ : ∀ t, c' (tailPt t) = c (tailPt t)) (x : Input UInt32) :
+    viewR c' (.blake2s x) = viewR c (.blake2s x) := by
+  have hI : IsCVs c' = IsCVs c := by
+    funext ch v
+    simp only [IsCVs, h₂]
+  simp only [viewR, QueryCache.ofFn_apply]
+  by_cases h : ∃ ch, IsCVs c ch x.h
+  · have h' : ∃ ch, IsCVs c' ch x.h := hI ▸ h
+    rw [dite_eq_left h, dite_eq_left h', choose_congr (by rw [hI]) h' h]
+    simp only [h₁, h₂, h₃]
+  · have h' : ¬ ∃ ch, IsCVs c' ch x.h := hI ▸ h
+    rw [dite_eq_right h, dite_eq_right h']
+    exact h₂ x
+
+/-- A BLAKE2b point whose start is a start of the scheme is good. -/
+theorem goodPt_of_startOf {p : Point} (hp : ∀ person m, p ≠ .blake2s person m)
+    (h : startOf p ∈ startsB) : GoodPt p := by
+  cases p with
+  | blake2s person m => exact absurd rfl (hp person m)
+  | blake2b person m => exact h
+  | blake2bKey40 key person m => exact h
+  | blake2bKey20 key person m => exact h
+
+/-! ## The part of the bad event that concerns BLAKE2s -/
+
+/-- The part of the bad event that concerns BLAKE2s: its last two cases. -/
+def BadS (c : tapeSpec.QueryCache) : Prop :=
+  (∃ ch₁ ch₂ v, ch₁ ≠ ch₂ ∧ IsCVs c ch₁ v ∧ IsCVs c ch₂ v) ∨
+  (∃ x ch, x.f = true ∧ c (ownPt (.blake2s x)) ≠ none ∧ IsCVs c ch x.h ∧
+    (decodeFinal 0 [ch.2] x.m x.t).isSome)
+
+/-- The bad event of BLAKE2s is a case of the bad event. -/
+theorem bad_of_badS {c : tapeSpec.QueryCache} (h : BadS c) : Bad c := Or.inr (Or.inr (Or.inr h))
+
+/-- The bad event of BLAKE2s reads only the own BLAKE2s entries of the table. -/
+theorem badS_congr {c c' : tapeSpec.QueryCache}
+    (h : ∀ x, c' (ownPt (.blake2s x)) = c (ownPt (.blake2s x))) : BadS c' ↔ BadS c := by
+  have hI : IsCVs c' = IsCVs c := by
+    funext ch v
+    simp only [IsCVs, h]
+  simp only [BadS, hI, h]
 
 /-! ## The domination, as a statement -/
 
