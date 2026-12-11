@@ -85,7 +85,10 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiProof/Generic/`](BonsaiProof/Generic) | `BonsaiProof` | Lemmas for any hash and any tree: chain composition, Merkle path extraction, and extraction on a pruned tree |
 | [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, and completeness |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
-| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` and one `#release` line for each release theorem |
+| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the check that the refinement declares no axiom |
+| [`Extracted/`](Extracted) | `Refinement` | Lean model of the Rust verifier: the files that Aeneas generates, and the hand-written definitions of the items that the extraction leaves opaque |
+| [`Refinement/`](Refinement) | `Refinement` | Refinement of the Rust verifier: byte conversions, the proof, and in `Theorems.lean` the statement `VerifyRefines` with the released theorem `verify_refines` ([`Refinement/README.md`](Refinement/README.md)) |
+| [`scripts/extract.sh`](scripts/extract.sh) | | Generates the files of `Extracted/` from the crate with Charon and Aeneas, or checks them against it |
 | [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
 
@@ -116,6 +119,88 @@ The agreement of the vector files is strong evidence that the Lean specification
 
 The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem.
 
+## The Rust verifier
+
+### Theorem
+
+`verify_refines` in [`Refinement/Theorems.lean`](Refinement/Theorems.lean) states `VerifyRefines` of the same file, and its proof is `verify_eq` in [`Refinement/Verify.lean`](Refinement/Verify.lean):
+
+```lean
+∀ pk m ctx sig : Slice U8,
+  zpq_blake2_160.verify.verify pk m ctx sig =
+    Result.ok (BonsaiSpec.Concrete.verify (ofSlice pk) (ofSlice ctx) (ofSlice m) (ofSlice sig))
+```
+
+- The left side is the Lean model of `verify` in [`src/verify.rs`](../src/verify.rs). Aeneas generates the model from the Rust code.
+- The right side is the verifier of the specification with BLAKE2.
+- `pk`, `m`, `ctx` and `sig` are the public key, the message, the context and the signature. Each is a byte slice of any length. `ofSlice` gives the bytes of a slice.
+- A model returns `ok v`, fails, or diverges. A model fails where the Rust code panics.
+
+### Guarantees
+
+For every public key, message, context and signature:
+
+1. The Rust verifier returns a result. It does not panic. No index is out of bounds, no integer operation overflows, no `expect` fails and no `debug_assert!` fails. It does not run forever.
+2. The result is the result of the specification's `verify` on the same bytes.
+
+Thus the Rust verifier accepts a signature if and only if the specification accepts it. Each theorem about the specification's `verify` with BLAKE2 is also a theorem about the Rust verifier. One such theorem is `completeness`: for a context of at most 255 bytes, the Rust verifier accepts every signature that the specification's signer makes.
+
+### Scope of the proof
+
+The model contains `verify` and every function of the crate that `verify` calls. They are in `src/verify.rs`, `src/hash.rs`, `src/wots.rs`, `src/fors.rs` and `src/params.rs`. The model keeps their loops, iterators, closures, slice operations and integer operations.
+
+The extraction gives no body to the nine methods that call the `blake2` crate: `Hashes::{new, f, h, t}`, `PersonalizedBlake2b512::{new, chain_update, finalize}` and `DigitSearch::{new, digest}`. [`Extracted/FunsExternal.lean`](Extracted/FunsExternal.lean) defines each of them as BLAKE2 of [`BonsaiSpec/Concrete/Blake2.lean`](BonsaiSpec/Concrete/Blake2.lean) on the bytes that the method hashes. The proof shows that the verifier calls them on the bytes, the key and the personalization that the specification hashes.
+
+The model does not fix the width of `usize`: it is 32 or 64 bits. The proof holds for both widths.
+
+### Trusted parts
+
+The theorem is a statement about the model. It is a statement about the Rust code if these parts are correct:
+
+| Part | What is trusted |
+| --- | --- |
+| Charon and Aeneas | The generated model has the behaviour of the Rust functions. |
+| Aeneas Lean library | Its definitions of the functions of `core` that the model calls are correct: slices, arrays, integers, ranges and iterators. |
+| [`Extracted/TypesExternal.lean`](Extracted/TypesExternal.lean), [`Extracted/FunsExternal.lean`](Extracted/FunsExternal.lean) | The hand-written definitions are correct for the Rust items that they replace. They are the nine BLAKE2 methods, the constructors `Position::new` and `MessageWithContext::new`, and six functions of `core` that the Aeneas library does not define. Each file states what its definitions mean. |
+| [`Refinement/Bytes.lean`](Refinement/Bytes.lean) | `ofSlice` gives the bytes of a Rust slice. |
+| [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The statement is the property that this section describes. |
+| `blake2` crate | It computes RFC 7693 BLAKE2. |
+| Rust compiler, Lean kernel | The compiled code has the behaviour of the Rust source. The kernel checks the proof. |
+
+`Position::new` and `MessageWithContext::new` call no hash. They are opaque because Charon cannot name the two hash constructors of `src/hash.rs` without them (`scripts/extract.sh`).
+
+`REVIEWED` records the hash of one hand-written file of this table, `Refinement/Theorems.lean`: a reviewer reads the statement and signs it off. The other three, `Extracted/TypesExternal.lean`, `Extracted/FunsExternal.lean` and `Refinement/Bytes.lean`, are trusted and are not in `REVIEWED`. They are the boundary between the model and the Rust code. The extraction gives no Lean body to the items that the first two define, and the statement reads every Rust byte slice through `ofSlice` of the third. A definition there is correct if it has the behaviour of the Rust item, the `blake2` crate or the Aeneas library that it stands for. To check this is to compare it with that code, not to read the Lean text alone, so a hash of the text does not record that check.
+
+[`Audit.lean`](Audit.lean) checks `verify_refines` with `#release`: its type is `VerifyRefines`, a release statement, and it depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` in the build declares an axiom.
+
+### Not covered
+
+- `is_canonical`, key generation and signing.
+- The feature `trace`. The model is the crate without features. The features `sign` and `std` do not change the functions of the model. The feature `trace` adds counter calls to them.
+- The code of the `blake2` crate.
+- Time, memory use and side channels.
+
+### Rust constructs that Aeneas does not translate
+
+The functions of the model do not use these constructs. If one of them uses such a construct, `scripts/extract.sh` fails or the generated model does not build.
+
+- A mutable borrow that passes through generic code of `core`: `iter_mut().enumerate()`, `chunks_exact_mut(..).zip(..)`, and `bool::then` with a closure that holds a mutable borrow.
+- Two borrows from one call, such as `split_at`, that are in use across a loop with an early `return`.
+
+### Generated files
+
+`scripts/extract.sh` writes `Extracted/Types.lean`, `Extracted/Funs.lean` and the two files named `_Template`. The templates list the opaque items as axioms. No library builds them, and no file imports them.
+
+The script uses the Aeneas release `nightly-2026.12.08-0a8562f` (Charon 0.1.338) and the Rust toolchain `nightly-2026-11-25`. `lakefile.toml` requires the Aeneas Lean library at the commit of that release.
+
+```sh
+rustup toolchain install nightly-2026-11-25 --profile minimal -c rustc-dev,llvm-tools,rust-src
+AENEAS_BIN=/path/to/aeneas-bin scripts/extract.sh           # write the generated files
+AENEAS_BIN=/path/to/aeneas-bin scripts/extract.sh --check   # fail if they differ from src/
+```
+
+`AENEAS_BIN` is the directory of the unpacked release archive `aeneas-linux-x86_64.tar.gz`.
+
 ## Checks
 
-In `fv/`, `lake build --wfail` builds both libraries and the executable `vectors`, and checks every `#release` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules, which include `BonsaiProof/Generic/` and `BonsaiProof/Scheme/`, do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all three.
+In `fv/`, `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/`, `BonsaiProof/Theorems.lean` and `Refinement/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, `native_decide` or `bv_decide`, no file but the two generated templates contains an `axiom` declaration, no file imports a template, and the standard-model modules, which include `BonsaiProof/Generic/`, `BonsaiProof/Scheme/` and the refinement, do not import the random-oracle declaration. `scripts/extract.sh --check` checks that the generated files of `Extracted/` are the ones that Aeneas writes for the crate. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.

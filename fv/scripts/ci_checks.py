@@ -9,7 +9,9 @@ The checks that run on source text, without a Lean build:
   2. no `sorry` in any file;
   3. the standard-model modules (STANDARD_MODEL) do not import, even transitively, the
      oracle declaration or any other module of ORACLE_MODULES;
-  4. no `axiom` declaration and no use of `native_decide` or `bv_decide` (outside comments).
+  4. no `axiom` declaration and no use of `native_decide` or `bv_decide` (outside comments),
+     except the `axiom` declarations of the generated templates (TEMPLATES);
+  5. no file imports a generated template.
 The release-theorem and axiom checks need a build and run in Audit.lean.
 """
 
@@ -24,15 +26,22 @@ SKIP_DIRS = {".lake"}
 # security statements.
 REVIEWED_DIRS = ("BonsaiSpec",)
 # The files outside these directories that a reviewer signs off in REVIEWED: the released theorems,
-# each stated at its full type.
-REVIEWED_FILES = ("BonsaiProof/Theorems.lean",)
+# each stated at its full type, and the refinement statements of the Rust code with their released
+# theorems.
+REVIEWED_FILES = ("BonsaiProof/Theorems.lean", "Refinement/Theorems.lean")
+# The templates that Aeneas generates beside the model (scripts/extract.sh). They declare each
+# opaque item as an `axiom`. No Lake target builds them and no file may import them: the
+# hand-written files Extracted/TypesExternal.lean and Extracted/FunsExternal.lean define the items
+# instead.
+TEMPLATES = ("Extracted/FunsExternal_Template.lean", "Extracted/TypesExternal_Template.lean")
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
 # as a function and must not reach the oracle declaration. They are the specification, the
 # notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic and the
-# lemmas about the specification.
+# lemmas about the specification. The refinement of the Rust verifier is among them.
 STANDARD_MODEL = (
     "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
     "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
+    "Extracted", "Refinement",
 )
 # The modules, or prefixes of module names, that the standard-model modules must not import: the
 # oracle declaration and the proof folders of the random-oracle and compression models.
@@ -173,14 +182,29 @@ def check_forbidden():
         code = strip_comments((FV / rel).read_text())
         for number, line in enumerate(code.splitlines(), 1):
             for pattern, what in FORBIDDEN:
+                if what == "axiom declaration" and rel.as_posix() in TEMPLATES:
+                    continue
                 if pattern.search(line):
                     errors.append(f"{what}: {rel}:{number}")
     return errors
 
 
+def check_templates():
+    templates = {module_name(Path(name)) for name in TEMPLATES}
+    errors = []
+    for rel in lean_files():
+        for dep in imports(rel):
+            if dep in templates:
+                errors.append(f"template imported: {rel} imports {dep}")
+    return errors
+
+
 def main():
     update = "--update-reviewed" in sys.argv[1:]
-    errors = check_reviewed(update) + check_sorry() + check_rom_line() + check_forbidden()
+    errors = (
+        check_reviewed(update) + check_sorry() + check_rom_line() + check_forbidden()
+        + check_templates()
+    )
     for error in errors:
         print(error, file=sys.stderr)
     if errors:

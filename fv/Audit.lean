@@ -1,26 +1,40 @@
 import BonsaiSpec.Security.Statements
 import BonsaiSpec.Security.Compression
 import BonsaiProof.Theorems
+import Extracted.Types
+import Extracted.TypesExternal
+import Extracted.FunsExternal
+import Extracted.Funs
+import Refinement.Bytes
+import Refinement.Convert
+import Refinement.Core
+import Refinement.Hash
+import Refinement.Wots
+import Refinement.Fors
+import Refinement.Verify
+import Refinement.Theorems
 
 /-!
 # Audit
 
 The internal audit of the development. The release theorems are declared in
-`BonsaiProof/Theorems.lean`, each at its full type; this file checks them and declares no theorem.
-It defines the release gate, the command `#release`, which checks a release theorem against the
-release statements of `BonsaiSpec/Security/Statements.lean` and
-`BonsaiSpec/Security/Compression.lean` and against the allowed axioms.
+`BonsaiProof/Theorems.lean` and `Refinement/Theorems.lean`, each at its full type; this file
+checks them and declares no theorem. It defines the release gate, the command `#release`, which
+checks a release theorem against the release statements of `BonsaiSpec/Security/Statements.lean`,
+`BonsaiSpec/Security/Compression.lean` and `Refinement/Theorems.lean` and against the allowed
+axioms.
 
 - `#release thm` reads the declared type `Statement` of `thm` and fails unless all of the
   following hold:
   - (a) `thm` is a theorem, and `Statement` is a proposition whose head is one of the release
     statements (`releaseStatements`: `Completeness`, `CustodyBound` and `RegularBound` of the
-    module `BonsaiSpec.Security.Statements`, and `CustodyBoundC` and `RegularBoundC` of the module
-    `BonsaiSpec.Security.Compression`, each declared in its module), applied to closed arguments
-    (no free variables, metavariables or `sorryAx`). The other definitions of the two modules are
-    parts of these and are not accepted: `Bound` and `BoundC` without `LowerOrder` hold for every
-    scheme with `η = 1`, and with an infinite constant. A reviewer reads `Statement` in
-    `BonsaiProof/Theorems.lean`, and the info line of `#release` prints it again;
+    module `BonsaiSpec.Security.Statements`, `CustodyBoundC` and `RegularBoundC` of the module
+    `BonsaiSpec.Security.Compression`, and `VerifyRefines` of the module `Refinement.Theorems`,
+    each declared in its module), applied to closed arguments (no free variables, metavariables or
+    `sorryAx`). The other definitions of the first two modules are parts of these and are not
+    accepted: `Bound` and `BoundC` without `LowerOrder` hold for every scheme with `η = 1`, and
+    with an infinite constant. A reviewer reads `Statement` in `BonsaiProof/Theorems.lean` or
+    `Refinement/Theorems.lean`, and the info line of `#release` prints it again;
   - (b) `thm` has no hypotheses of its own: it has no universe parameters and its declared type
     is not a `∀` or an implication. The premises of a release statement, the signing budget
     and the adversary's resources, are inside the `BonsaiSpec.Security.Statements` definition,
@@ -32,9 +46,19 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
 
   On success it logs one info line `release: thm : Statement — axioms: …`. On failure it reports
   every failed check in one error, which fails the build.
+- `#no_axiom_declared r₁ … rₙ` fails if a module of the environment whose name has one of the
+  roots `rᵢ` declares an `axiom`, and otherwise logs one info line with these modules. The
+  generated templates of `Extracted/` declare the opaque items of the Rust code as axioms; no Lake
+  target builds them and no file imports them, and the definitions of
+  `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` replace them. This file imports
+  every module of `Extracted/` and `Refinement/` that the build has; a new module is added to the
+  imports.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
-  `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems are declared
-  in the namespace `BonsaiProof`, which this file opens.
+  `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems of that file
+  are declared in the namespace `BonsaiProof`, which this file opens.
+- The last section checks the refinement of the Rust verifier: the `#release` line of
+  `Refinement.verify_refines` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
+  modules of `Extracted/` and `Refinement/`.
 -/
 
 namespace Audit
@@ -45,15 +69,16 @@ open Lean Elab Command Meta
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 /-- The release statements, each with the module that declares it: the definitions of
-`BonsaiSpec.Security.Statements` and `BonsaiSpec.Security.Compression` that a release theorem may
-state. `Bound`, `LowerOrder`, `SecurityLevel`, `Complete`, `BoundC` and `SecurityLevelC` are their
-parts. -/
+`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression` and `Refinement.Theorems` that
+a release theorem may state. `Bound`, `LowerOrder`, `SecurityLevel`, `Complete`, `BoundC` and
+`SecurityLevelC` are their parts. -/
 def releaseStatements : List (Name × Name) :=
   [(``BonsaiSpec.Security.Statements.Completeness, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Statements.CustodyBound, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Statements.RegularBound, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
-    (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression)]
+    (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
+    (``Refinement.VerifyRefines, `Refinement.Theorems)]
 
 /-- The module in which `c` is declared, if it is imported. -/
 def moduleOf? (env : Environment) (c : Name) : Option Name := do
@@ -64,9 +89,9 @@ def moduleOf? (env : Environment) (c : Name) : Option Name := do
 def names (ns : Array Name) : String := ", ".intercalate (ns.toList.map toString)
 
 /-- `#release thm` checks that `thm` is a theorem whose declared type is a release statement of
-`BonsaiSpec.Security.Statements` or `BonsaiSpec.Security.Compression` applied to closed
-arguments, with no hypotheses of its own, and that `thm` depends only on the axioms `propext`,
-`Classical.choice` and `Quot.sound`. It fails unless all checks pass. -/
+`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression` or `Refinement.Theorems`
+applied to closed arguments, with no hypotheses of its own, and that `thm` depends only on the
+axioms `propext`, `Classical.choice` and `Quot.sound`. It fails unless all checks pass. -/
 syntax (name := release) "#release " ident : command
 
 @[command_elab release]
@@ -115,10 +140,35 @@ def elabRelease : CommandElab := fun stx => do
         MessageData.joinSep (errors.toList.map (m!"\n- " ++ ·)) "")
     logInfo m!"release: {.ofConstName thm} : {stmt} — axioms: {names axioms}"
 
+/-- `#no_axiom_declared r₁ … rₙ` fails if a module of the environment whose name has one of the
+roots `rᵢ` declares an `axiom`, and otherwise logs these modules. -/
+syntax (name := noAxiomDeclared) "#no_axiom_declared" (ppSpace ident)+ : command
+
+@[command_elab noAxiomDeclared]
+def elabNoAxiomDeclared : CommandElab := fun stx => do
+  let roots := stx[1].getArgs.map (·.getId)
+  let env ← getEnv
+  let inRoots (n : Name) : Bool := (moduleOf? env n).any (roots.contains ·.getRoot)
+  let declared := env.constants.fold (init := #[]) fun acc n ci =>
+    if ci matches .axiomInfo _ && inRoots n then acc.push n else acc
+  unless declared.isEmpty do
+    throwError m!"the modules of {names roots} declare axioms: {names declared}"
+  let modules := env.header.moduleNames.filter (roots.contains ·.getRoot)
+  logInfo m!"no axiom declared in the {modules.size} modules {names modules}"
+
 open BonsaiProof
 
 /-! ## Completeness -/
 
 #release completeness
+
+/-! ## The refinement of the Rust verifier
+
+`Refinement.verify_refines` of `Refinement/Theorems.lean`: the model of the Rust verifier
+`src/verify.rs` returns the specification's verdict on every input. No module of the model or of
+its proof declares an axiom. -/
+
+#release Refinement.verify_refines
+#no_axiom_declared Extracted Refinement
 
 end Audit

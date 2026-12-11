@@ -1,5 +1,6 @@
 # Reviewed files: one line per file, "<sha256>  <path>", as printed by sha256sum. They are the
-# files of BonsaiSpec/ and BonsaiProof/Theorems.lean, the released theorems.
+# files of BonsaiSpec/, BonsaiProof/Theorems.lean and Refinement/Theorems.lean: the
+# specification, the security statements, the refinement statements and the released theorems.
 # CI fails when one of these files changes and this record does not. Updating a line is the
 # reviewer's sign-off.
 01e8fdd381244110ee48fa4e3c4b7ff9f720d2cfca88223c2e798ed080aed345  BonsaiProof/Theorems.lean
@@ -28,3 +29,4 @@ b07181c76a2b06d797015fc6b45c95fbb934a7003b99cdf720239d4a0eb38ff0  BonsaiSpec/Sch
 7cceaca44c56ed9badfad405533de33900b91c015d2b9b878c88157bfa4349b7  BonsaiSpec/Security/Notions.lean
 20d973dba0d2cd3bdcd1209501a1fecab6256375aa193530d9fc7042ee3ec19a  BonsaiSpec/Security/Oracle.lean
 3b8a82c875c18aa792e07931019572ba9d67e7561b4a20f028323309b43f665b  BonsaiSpec/Security/Statements.lean
+f353a45985acffae24dd432f52bd43bd8a78f0e37734bb2c2d5e5545189aaf2d  Refinement/Theorems.lean
