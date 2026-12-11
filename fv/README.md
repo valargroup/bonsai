@@ -86,8 +86,9 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiProof/Generic/`](BonsaiProof/Generic) | `BonsaiProof` | Results for any hash, any tree and any encoding: the extraction lemmas L1 to L5, WOTS-TW (T1, T2), WOTS+C (T8), the preimage results L6 and L7, and the target counts |
 | [`BonsaiProof/Numerics/`](BonsaiProof/Numerics) | `BonsaiProof` | Arithmetic at Bonsai's parameters: the acceptance probability of the counter search, FORS coverage at the signing budgets, and the constants of the security bounds |
 | [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, completeness, domain separation, the honest structure, extraction, and the hash calls of the signer |
+| [`BonsaiProof/StandardModel/`](BonsaiProof/StandardModel) | `BonsaiProof` | The standard-model theorem T6-B: the game hops, the reductions to the hash-function notions, the bound, and the target and query counts of its adversaries |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
-| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the axioms of the main results that are not release theorems |
+| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the axioms of the standard-model theorem and of the main results that are not release theorems |
 | [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
 
@@ -123,6 +124,29 @@ The roadmap derives the security of SPHINCS+ from results that mention no scheme
 
 None of these results is a release theorem; `Audit.lean` prints the axioms of the main ones.
 
+## The standard-model theorem
+
+`BonsaiProof/StandardModel/` proves T6-B: Theorem T6 of the roadmap for Bonsai. For every hash family `H`, an arbitrary function, and every adversary `A`, the EU-CMA advantage of `A` in the experiment of `BonsaiSpec/Security/Games.lean`, with every hash query answered by `H`, is at most a sum of advantages against hash-function notions plus one term for exhausted counter searches. Each advantage is that of an explicit attack on one primitive, an adversary built from `A` and written out as a program:
+
+| Term | Notion | What the attack does |
+| --- | --- | --- |
+| A-PRF-K, A-PRF-SEED, A-PRF-MSG and A-PRF-SIB | PRF, three advantages | tells the seed derivation from `K`, the secrets from SK.seed, or the randomizers and derived siblings from SK.prf, apart from random values |
+| A-ITSR | ITSR | outputs a message whose FORS indices are all covered by the signed messages |
+| A-TCR-F, A-TCR-H, A-TCR-T18, A-TCR-T53 | SM-TCR | finds another input that collides with an honest call of F, H or T |
+| A-PREU-H | SM-PRE with uniform targets | finds a pair of nodes that H maps to a derived sibling (regular keys; the term is 0 for a custody key) |
+| A-STCR-G, A-UD-F, A-PRE-F | S-TCR(Prop), SM-UD, SM-PRE | forges a one-time signature: a collision of the digit hash, or an attack on a chain (T8 and T2) |
+| A-FORS-SK | SM-DSPR and SM-TCR, by L7 | finds a FORS secret that no signature has revealed |
+
+The table of [`AdvantageBound.lean`](BonsaiProof/StandardModel/AdvantageBound.lean) gives the term and the adversary of each game hop, and `bound` is their sum. The last term, `exhaustion H mode`, is the probability that some one-time key has no qualifying counter for the node that it signs. It depends on no adversary.
+
+The theorem holds for any fixed hash family. It assumes nothing about BLAKE2 and uses no random oracle: it says that an attack on the signature scheme is an attack on one of the notions, with what advantage. A security level follows once each notion has a bound of its own, and the same inequality serves every model in which the notions are bounded. With classical generic bounds for the notions it would give about 155.7 bits; [`CompositionalConstants.lean`](BonsaiProof/Numerics/CompositionalConstants.lean) has the arithmetic. With quantum generic bounds it would give a statement in the quantum random-oracle model, so the theorem is the route to one. This development proves neither set of generic bounds.
+
+The proof works on the message with its context M', the byte string that the scheme hashes. An adversary of the experiment signs and forges pairs of a context and a message; [`ContextExperiment.lean`](BonsaiProof/StandardModel/ContextExperiment.lean) translates it into an adversary on M'. A signing query with a context of more than 255 bytes is refused before any reduction sees it, and a pair is fresh exactly when its M' is. The notions range over all byte strings M'.
+
+The adversaries stay within the target counts of Table 2 of the roadmap at Bonsai's parameters, `q_4` to `q_8` and `q_sib` for the notions with targets, and `q_G`, `q_2` and `q_3` for the one-time signatures. For an adversary with at most `q_s` signing queries with a context of at most 255 bytes, the ITSR adversary makes at most `q_s` queries, and the PRF adversary for SK.prf makes at most `q_s` function queries for a custody key and `2^32 q_s` for a regular key, apart from the derived siblings. That PRF takes a role and input bytes, so the adversary evaluates BLAKE2b keyed by SK.prf only under the two personalizations of the scheme.
+
+T6-B is not a release theorem: it is an inequality between advantages, not a security level. [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) states it for the two key modes (`t6b_custody`, `t6b_regular`), and `Audit.lean` prints its axioms.
+
 ## Security statements
 
 `BonsaiSpec/Security` states what the development claims, as definitions of type `Prop`.
@@ -133,8 +157,8 @@ None of these results is a release theorem; `Audit.lean` prints the axioms of th
 - `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
 - `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
 
-The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. The file ends with `#print axioms` lines for the generic results, the numerics and the main lemmas about the specification, which are not release theorems.
+The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. After them come `#print axioms` lines for the generic results, the numerics and the main lemmas about the specification, and then the standard-model theorem and the counts of its adversaries; none of these is a release theorem.
 
 ## Checks
 
-In `fv/`, `lake build --wfail` builds both libraries and the executable `vectors`, and checks every `#release` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules, which include `BonsaiProof/Generic/`, `BonsaiProof/Numerics/` and `BonsaiProof/Scheme/`, do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all three.
+In `fv/`, `lake build --wfail` builds both libraries and the executable `vectors`, and checks every `#release` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules, which include `BonsaiProof/Generic/`, `BonsaiProof/Numerics/`, `BonsaiProof/Scheme/` and `BonsaiProof/StandardModel/`, do not import the random-oracle declaration. The three files that state the standard-model theorem about the experiment of `BonsaiSpec/Security/Games.lean` import the declaration and nothing else of the random-oracle model ([`BonsaiProof/README.md`](BonsaiProof/README.md)). The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all three.
