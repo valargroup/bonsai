@@ -37,14 +37,33 @@ theorem extract_eq_outOf (H : Hashes Id) (S root : Node) (signed : List Entry) (
     extract H S root signed M sig =
       outOf H (verifyMsg H (PublicKey.encode ⟨S, root⟩) M sig).run S root signed M sig := rfl
 
+/-- The output of `wotsRed` from the output of the adversary against the one-time keys and the
+entry that it names. -/
+noncomputable def twOutE (Hx : Hashes Id) (S : Node) (e : Option Entry)
+    (signedTw : List TwEntry) (out : ℕ × Node × UInt32 × Vector Node 53) :
+    ℕ × Code × Vector Node 53 :=
+  match e with
+  | none => (signedTw.length, default, out.2.2.2)
+  | some e => (signedTw.findIdx (fun e' => e'.1 = e.1),
+      (wotsC Hx).code ((wotsC Hx).G.eval S e.1 (out.2.1, out.2.2.1)), out.2.2.2)
+
 /-- The output of `wotsRed` from the output of the adversary against the one-time keys. -/
 noncomputable def twOut (Hx : Hashes Id) (S : Node) (signedC : List Entry)
     (signedTw : List TwEntry) (out : ℕ × Node × UInt32 × Vector Node 53) :
     ℕ × Code × Vector Node 53 :=
-  match signedC[out.1]? with
-  | none => (signedTw.length, default, out.2.2.2)
-  | some e => (signedTw.findIdx (fun e' => e'.1 = e.1),
-      (wotsC Hx).code ((wotsC Hx).G.eval S e.1 (out.2.1, out.2.2.1)), out.2.2.2)
+  twOutE Hx S signedC[out.1]? signedTw out
+
+/-- The second stage of `wotsRed` is the second stage of the adversary followed by `twOut`. -/
+theorem wotsRed_forge (Hx : Hashes Id) (adv : (wotsC Hx).Adversary) (signedTw : List TwEntry)
+    (st : adv.State × (wotsC Hx).RedState) (S : Node) :
+    ((wotsC Hx).wotsRed adv).forge signedTw st S =
+      adv.forge st.2.1 st.1 S >>= fun out => pure (twOutE Hx S st.2.1[out.1]? signedTw out) := by
+  unfold WotsC.wotsRed
+  refine bind_congr fun out => congrArg pure ?_
+  unfold twOutE
+  rcases h : st.2.1[out.1]? with _ | e
+  · rfl
+  · rfl
 
 /-- The bit of the SM-UD adversary of a hybrid: whether the output of `wotsRed` wins. -/
 noncomputable def udFin (Hx : Hashes Id) (v : Bool) (S root : Node) (signedC : List Entry)
@@ -272,7 +291,7 @@ omit hA in
 theorem twOut_noOut (Hx : Hashes Id) :
     twOut Hx S signedC signedTw (noOut signedC) =
       (signedTw.length, default, Vector.replicate 53 zeroNode) := by
-  simp [twOut, noOut]
+  simp [twOut, twOutE, noOut]
 
 omit hA in
 theorem winsT_length (Hx : Hashes Id) (out : ℕ × Code × Vector Node 53)
