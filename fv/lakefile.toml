@@ -19,13 +19,13 @@ rev = "258e173ccae3e1bca659f69e4bd9a4b5cd7787f0"
 name = "BonsaiSpec"
 globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+"]
 
-# Everything else: games, notions, oracle declaration, statements and proofs.
+# Everything else: games, notions, oracle declaration, statements and the proofs under BonsaiProof/.
 # Imports Mathlib and VCVio.
 # The files are plain Lean files, not `module` files, so that they can import the specification.
 [[lean_lib]]
 name = "BonsaiProof"
 allowNonModules = true
-globs = ["BonsaiSpec.Security.+", "Audit"]
+globs = ["BonsaiSpec.Security.+", "BonsaiProof.+", "Audit"]
 
 # Writes vectors/kat.json from the specification, or checks the file against it.
 [[lean_exe]]

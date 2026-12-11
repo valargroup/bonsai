@@ -23,10 +23,16 @@ SKIP_DIRS = {".lake"}
 # security statements.
 REVIEWED_DIRS = ("BonsaiSpec",)
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
-# as a function and must not reach the oracle declaration.
-STANDARD_MODEL = ("BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions")
-# The modules, or prefixes of module names, that the standard-model modules must not import.
-ORACLE_MODULES = ("BonsaiSpec.Security.Oracle",)
+# as a function and must not reach the oracle declaration. They are the specification, the
+# notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic and the
+# lemmas about the specification.
+STANDARD_MODEL = (
+    "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
+    "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
+)
+# The modules, or prefixes of module names, that the standard-model modules must not import: the
+# oracle declaration and the proof folders of the random-oracle and compression models.
+ORACLE_MODULES = ("BonsaiSpec.Security.Oracle", "BonsaiProof.ROM", "BonsaiProof.Compression")
 
 
 def lean_files():
