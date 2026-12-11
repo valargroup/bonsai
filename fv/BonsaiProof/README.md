@@ -209,5 +209,7 @@ BonsaiProof/
     HopPrf.lean                 -- the hop for SK.prf averaged over the compression tables, `Hops.prf` with the bound `prfErr`, for a program with bounded hidden calls and compressions of BLAKE2b: `ivP`, `kbP`, `prfCalls`, `wrapP`, `keyShape`, `prEvent_prfReal_le_lazy`, `prEvent_game1S_le`, `hop_prf`, `classCount_game1S_le`
     KeyBlockClass.lean          -- the class of the key block of a keyed BLAKE2b: the logged points of the class are compression queries of the program unless an answer is the initial chaining value of a root, `HitIv`, `InvIv`, `KeepsPt`, the budget `keeps`, `keeps_loop`, `keepsO_hashB`, `prEvent_hitIv_le`, `tsum_count_cls_le`
     HopPrfBound.lean            -- the bound of the hop for SK.prf in terms of the class count of `game2P`: `fromIv_keyShape`, `PtOk`, `keepsPt_good`, `keeps_game2P`, `isQueryBoundP_game2P`, `prfErr_le`
+    TwinKey.lean                -- the two ends of the hop for `K` as runs of one program with the seed derivations as queries: `keyProg`, `keyCalls`, `gameKR`, `gameKI`, `simulateQ_evalAt_gameKR`, `simulateQ_evalAt_gameKI`, `avg_gameKR`, `avg_gameKI`, `hop_key_of_ends`
+    HopKey.lean                 -- the hop for `K` averaged over the compression tables, `Hops.key` with the bound `keyErr`, for a program with bounded hidden calls and compressions of BLAKE2b: `prEvent_keyPtK_le`, `prEvent_bind_le_add_const`, `prTrue_gameKR_le`, `hop_key`
   Theorems.lean                 -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```
