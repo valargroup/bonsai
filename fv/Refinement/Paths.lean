@@ -4,10 +4,16 @@ import Refinement.SignCore
 /-!
 # Authentication paths
 
-The paths of the specification, node by node: entry `j` of the path that `subtree` and
-`prunedSubtree` return is the sibling of the ancestor at height `j` of the selected leaf. The
-signer reads these siblings from the levels of a tree (`sign::sibling`), and the root from the
-top level (`sign::root`).
+The authentication paths of the specification node by node, and the functions of `src/sign.rs`
+that read a path and a root from the levels of a tree.
+
+- `subtree_snd` and `prunedSubtree_snd`: entry `j` of the path that `subtree` and
+  `prunedSubtree` return is the sibling of the ancestor at height `j` of the selected leaf.
+  `xmssTree_path` gives the path of the tree of a layer as `pathNode`.
+- `concatNodes_eq_nodesBytes`: the encoding of a path is its nodes in order.
+- `sibling_spec`: `sign::sibling` reads the entry of the path at a height from the levels that
+  `SigningKey::tree` returns.
+- `root_spec`: `sign::root` reads the node of the top level.
 -/
 
 namespace Refinement

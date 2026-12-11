@@ -4,16 +4,21 @@ import Refinement.SignCore
 /-!
 # Refinement of the signer's counter search
 
-The counter search of a one-time signature in `src/wots.rs` reads the first 20 bytes of each
-digit hash as five big-endian words. `WordsOf` relates the words to the bytes, bit by bit. The
-lemmas, in order:
+`SigningKey::wots_sign` in `src/sign.rs` searches the counter of a one-time signature: the
+smallest counter whose digit hash, computed by `DigitSearch` of `src/wots.rs`, passes the
+counter rule. `src/wots.rs` reads the first 20 bytes of each digit hash as five big-endian words,
+and `WordsOf` relates the words to the bytes, bit by bit. The lemmas, in order:
 
-- the digit sum from masks and population counts (`wots::sum_of_digits`) is the sum of the
-  digits (`maskedSum_sum`, `sum_of_digits_spec`);
-- the digits from the words (`wots::digits_from_words`) are the digits of the specification;
-- one attempt (`DigitSearch::try_counter`);
-- the two nested `find_map` of `SigningKey::wots_sign` over the high and the low half of the
-  counter are the smallest-counter search of the specification (`counter_search_spec`).
+- `count_ones_spec`: `u32::count_ones` counts the set bits.
+- `sum_of_digits_spec`: the digit sum from masks and population counts (`wots::sum_of_digits`)
+  is the sum of the 53 digits read from the words (`masks_spec`, `maskedSum_sum`).
+- `digits_from_words_spec`: `wots::digits_from_words` reads the 53 digits from the words.
+- `DigitSearch.try_counter_spec`: one attempt hashes the two low counter bytes and returns
+  whether the leading bit is zero, the digit sum and the words of the digest.
+- `counter_search_spec`: the two nested `find_map` of `wots_sign`, over the high and the low
+  half of the counter (`wots_sign_high_spec`, `wots_sign_low_spec`), return the counter that
+  `smallestCounter` of the specification finds, or `None` when that search is exhausted.
+  `otsAttempt_eq` gives the attempt of the specification with the honest rule, `honestRule`.
 -/
 
 namespace Refinement

@@ -86,8 +86,8 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, and completeness |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
 | [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the check that the refinement declares no axiom |
-| [`Extracted/`](Extracted) | `Refinement` | Lean model of the Rust verifier: the files that Aeneas generates, and the hand-written definitions of the items that the extraction leaves opaque |
-| [`Refinement/`](Refinement) | `Refinement` | Refinement of the Rust verifier: byte conversions, the proof, and in `Theorems.lean` the statement `VerifyRefines` with the released theorem `verify_refines` ([`Refinement/README.md`](Refinement/README.md)) |
+| [`Extracted/`](Extracted) | `Refinement` | Lean model of the Rust verifier and of the Rust signer: the files that Aeneas generates, and the hand-written definitions of the items that the extraction leaves opaque |
+| [`Refinement/`](Refinement) | `Refinement` | Refinement of the Rust verifier and of the Rust signer: byte conversions, the proofs, and in `Theorems.lean` the statements `VerifyRefines` and `SignRefines` with the released theorems `verify_refines` and `sign_refines` ([`Refinement/README.md`](Refinement/README.md)) |
 | [`scripts/extract.sh`](scripts/extract.sh) | | Generates the files of `Extracted/` from the crate with Charon and Aeneas, or checks them against it |
 | [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
@@ -175,8 +175,8 @@ The theorem is a statement about the model. It is a statement about the Rust cod
 
 ### Not covered
 
-- `is_canonical`, key generation and signing.
-- The feature `trace`. The model is the crate without features. The features `sign` and `std` do not change the functions of the model. The feature `trace` adds counter calls to them.
+- `is_canonical` and key generation. Signing is the subject of the section "The Rust signer".
+- The feature `trace`. The model is the crate with the feature `sign` alone. The features `sign` and `std` do not change the functions of the verifier. The feature `trace` adds counter calls to them.
 - The code of the `blake2` crate.
 - Time, memory use and side channels.
 
@@ -201,6 +201,76 @@ AENEAS_BIN=/path/to/aeneas-bin scripts/extract.sh --check   # fail if they diffe
 
 `AENEAS_BIN` is the directory of the unpacked release archive `aeneas-linux-x86_64.tar.gz`.
 
+## The Rust signer
+
+### Theorem
+
+`sign_refines` in [`Refinement/Theorems.lean`](Refinement/Theorems.lean) states `SignRefines` of the same file, and its proof is `signingKey_sign_eq` in [`Refinement/Sign.lean`](Refinement/Sign.lean):
+
+```lean
+∀ (key : sign.SigningKey) (message context : Slice U8),
+  KeyBuilt key →
+  match BonsaiSpec.Concrete.sign (secretKeyOf key) (ofSlice context) (ofSlice message) with
+  | .ok σ =>
+    ∃ signature,
+      sign.SigningKey.sign key message context = Result.ok (.Ok signature) ∧
+      ofArray signature = σ.encode
+  | .error .contextTooLong =>
+    sign.SigningKey.sign key message context = Result.ok (.Err sign.Error.ContextTooLong)
+  | .error .counterExhausted =>
+    sign.SigningKey.sign key message context = Result.fail Error.panic
+```
+
+- `sign.SigningKey.sign` is the Lean model of `SigningKey::sign` in [`src/sign.rs`](../src/sign.rs). Aeneas generates the model from the Rust code. `sign` checks the context with `MessageWithContext::new` and calls `sign_choosing` with a closure that calls `honest_counter`, the counter rule of an honest signer: the leading bit of the digit hash is zero and the 53 digits sum to 232.
+- `KeyBuilt key` is what the theorem assumes about the signing key: the hashes of the key are `Hashes::new` of its public seed, the first 20 bytes of its public key are that seed, and its field `top` holds the levels of the top tree that `SigningKey::tree` builds. `SigningKey::build` makes a key with these properties.
+- `secretKeyOf key` ([`Refinement/Readers.lean`](Refinement/Readers.lean)) is the key in the specification: the mode, the public seed, SK.seed and SK.prf of the Rust key, and PK.root from the last 20 bytes of its public key.
+- `BonsaiSpec.Concrete.sign` is the signer of the specification with BLAKE2. It returns a signature `σ`, whose encoding `σ.encode` has 7,812 bytes, or an error. `ofArray` gives the bytes of a Rust array.
+
+### Guarantees
+
+For every key that satisfies `KeyBuilt`, every message and every context:
+
+1. If the specification returns a signature, `sign` returns `Ok`, and the bytes it returns are the encoding of that signature. It does not panic: no index is out of bounds, no integer operation overflows, no `expect`, `unwrap` or `assert!` fails. It does not run forever.
+2. If the specification returns `contextTooLong`, for a context of more than 255 bytes, `sign` returns `Err(Error::ContextTooLong)`.
+3. If the specification returns `counterExhausted`, when the randomizer search or one of the three one-time counter searches tried all 2^32 counters, `sign` panics, at the `unreachable!` after the randomizer loop or at the `expect` after the counter search of `wots_sign`.
+
+### Scope of the proof
+
+The model is the crate with the feature `sign` alone (`CARGO_ARGS` of [`scripts/extract.sh`](scripts/extract.sh)). It contains `SigningKey::sign` and every function of the crate that it calls, in `src/sign.rs`, `src/hash.rs`, `src/wots.rs`, `src/fors.rs` and `src/params.rs`. The model keeps their loops, the two nested `find_map` of the one-time counter search, closures, slice operations and integer operations.
+
+- **Timing.** Without the feature `trace` the signer has no clock. Its stopwatch is `trace::NoClock`, a unit struct, and a lap returns `trace::Nanos`, also a unit struct. Aeneas translates both to `Unit`, so the times in the model are unit values, and nothing about timing is written by hand.
+- **Threads.** Without the feature `std`, `SigningKey::leaves` fills the leaves of a tree on one thread. `sign_choosing` calls `SigningKey::tree` with one worker, so a build with `std` runs the same code when it signs.
+- **Keyed BLAKE2b.** The signer computes the randomizer and the derived siblings of a regular key with `KeyedBlake2b` of [`src/backend.rs`](../src/backend.rs), keyed BLAKE2b-512. The extraction leaves `src/backend.rs` opaque, and [`Extracted/FunsExternal.lean`](Extracted/FunsExternal.lean) defines its four methods as keyed BLAKE2b of [`BonsaiSpec/Concrete/Blake2.lean`](BonsaiSpec/Concrete/Blake2.lean) on the bytes written. The signer also calls the nine BLAKE2 methods of the verifier. The proof shows that the signer calls each of them on the bytes, the key and the personalization that the specification hashes.
+
+The model does not fix the width of `usize`: it is 32 or 64 bits. The proof holds for both widths.
+
+### Trusted parts
+
+The theorem is a statement about the model. It is a statement about the Rust code if these parts are correct:
+
+| Part | What is trusted |
+| --- | --- |
+| Charon and Aeneas | The generated model has the behaviour of the Rust functions. This includes the items of other crates that `scripts/extract.sh` translates from their source (`INCLUDE`): `Zeroizing` with `new`, `deref` and `deref_mut`, `bool::then_some`, `Option::as_ref`, `&u32 & u32` and the bounds of `RangeTo`. |
+| Aeneas Lean library | Its definitions of the functions of `core` and `alloc` that the model calls are correct: slices, arrays, vectors, integers, ranges and iterators. |
+| [`Extracted/TypesExternal.lean`](Extracted/TypesExternal.lean), [`Extracted/FunsExternal.lean`](Extracted/FunsExternal.lean) | The hand-written definitions are correct for the Rust items that they replace. The signer relies on four groups. BLAKE2: the nine BLAKE2 methods of the verifier, and the type `KeyedBlake2b` with `personalized`, `update`, `finalize_into` and the derived `clone`. The constructors `Position::new` and `MessageWithContext::new`. Functions of `core` and `alloc`: the six of the verifier, and the default `Iterator::find_map`, `u32::count_ones`, `split_off_mut`, `as_flattened`, `Vec::as_slice` and `Vec::as_mut_slice`. The three `zeroize` functions, which fill fields of trait instances and which no function of the model calls. |
+| [`Refinement/Theorems.lean`](Refinement/Theorems.lean), [`Refinement/Readers.lean`](Refinement/Readers.lean) | The statement is the property that this section describes. `KeyBuilt` states the premise on the key. `secretKeyOf` of `Readers.lean`, with `seedsOf`, `modeOf` and `node`, gives the key of the specification that the Rust key holds. |
+| [`Refinement/Bytes.lean`](Refinement/Bytes.lean) | `ofSlice` and `ofArray` give the bytes of a Rust slice and of a Rust array. |
+| `blake2` crate | It computes RFC 7693 BLAKE2, keyed and unkeyed. |
+| Rust compiler, Lean kernel | The compiled code has the behaviour of the Rust source. The kernel checks the proof. |
+
+`REVIEWED` records `Refinement/Theorems.lean`, and with it `KeyBuilt`, and `Refinement/Readers.lean`. `Readers.lean` is a file of its own because the proof files, which `Theorems.lean` imports, use its definitions too. The other hand-written files of the table are not in `REVIEWED`, for the reason that the section "The Rust verifier" gives.
+
+[`Audit.lean`](Audit.lean) checks `sign_refines` with `#release`: its type is `SignRefines`, a release statement, and it depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`.
+
+### Not covered
+
+- Key generation: `SigningKey::build` and `SigningKey::from_seed`, the derivation of the seeds, the public key and the top tree. The theorem takes the key as given, and `KeyBuilt` states what it assumes. `KeyBuilt` does not relate PK.root, the last 20 bytes of the public key, to the top tree: the specification reads PK.root from `secretKeyOf key`, as the Rust signer reads it from the key.
+- Wiping. The model has no drops, so the wipes that `Zeroizing`, `KeyedBlake2b` and `SigningKey` run when they are dropped are not in it, and the theorem says nothing about the secrets left in memory.
+- Threads: the fill of the leaves on several threads, which a build with `std` runs when `SigningKey::tree` has more than one worker, as in key generation.
+- The feature `trace`: the stopwatch with a clock, `SigningKey::sign_traced` and the counts of hash calls.
+- The code of the `blake2` crate, and the code of the `zeroize` crate other than the items that `scripts/extract.sh` translates.
+- Time, memory use and side channels.
+
 ## Checks
 
-In `fv/`, `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/`, `BonsaiProof/Theorems.lean` and `Refinement/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, `native_decide` or `bv_decide`, no file but the two generated templates contains an `axiom` declaration, no file imports a template, and the standard-model modules, which include `BonsaiProof/Generic/`, `BonsaiProof/Scheme/` and the refinement, do not import the random-oracle declaration. `scripts/extract.sh --check` checks that the generated files of `Extracted/` are the ones that Aeneas writes for the crate. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.
+In `fv/`, `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/`, `BonsaiProof/Theorems.lean`, `Refinement/Readers.lean` and `Refinement/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, `native_decide` or `bv_decide`, no file but the two generated templates contains an `axiom` declaration, no file imports a template, and the standard-model modules, which include `BonsaiProof/Generic/`, `BonsaiProof/Scheme/` and the refinement, do not import the random-oracle declaration. `scripts/extract.sh --check` checks that the generated files of `Extracted/` are the ones that Aeneas writes for the crate. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.

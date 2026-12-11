@@ -3,11 +3,19 @@ import Refinement.Paths
 /-!
 # Refinement of the signer's FORS signature
 
-`SigningKey::fors_sign` in `src/sign.rs` builds each of the eighteen FORS trees one leaf at a
-time (`SigningKey::fors_tree`), holding one waiting left node per height. This file proves that
-the root it computes for each tree is the root of the specification's tree, that the public key
-it returns is the FORS public key of the specification, and that it appends the eighteen proofs
-of `forsSign` to the signature buffer.
+`SigningKey::fors_sign` in `src/sign.rs` signs the digest with the eighteen FORS trees at its
+position. `SigningKey::fors_tree` builds one tree one leaf at a time and holds one waiting left
+node per height instead of every level; it returns the root and the siblings of the chosen leaf.
+
+- `fors_secret_spec`: `SigningKey::fors_secret` returns the FORS secret at an absolute leaf
+  index.
+- `fors_tree_spec`: `SigningKey::fors_tree` returns the root of the specification's tree and the
+  siblings of the chosen leaf. `Waiting` and `PathAt` are the invariant of its loop over the
+  leaves (`fors_tree_loop_spec`), and `fors_tree_carry_spec` is its inner loop, which carries a
+  node up to the next waiting height.
+- `fors_sign_spec`: `SigningKey::fors_sign` returns the public key of `forsSign` and appends its
+  eighteen proofs, 3,960 bytes, to the signature buffer (`fors_sign_loop_spec` for its loop over
+  the trees).
 -/
 
 namespace Refinement

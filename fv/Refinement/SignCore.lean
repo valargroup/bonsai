@@ -1,12 +1,19 @@
 import Refinement.Core
 
 /-!
-# The functions of `core` that the signer adds
+# The functions of `core` that the signer adds, and the signature buffer
 
-Lemmas about the functions of `core` and `alloc` that `Extracted/FunsExternal.lean` defines for
-the signer, in the instances that the signer uses: `find_map` over an inclusive range of `u16`, and
-`split_off_mut` in `sign::append`. It also gives the results of three functions of `core` that
-are translated with their bodies: `bool::then_some`, `&u32 & u32` and `Option::as_ref`.
+Lemmas about the functions of `core` that the signer of `src/sign.rs` calls, in the instances
+that it uses, and about `sign::append`, which writes each field of a signature.
+
+- `then_some_eq`, `bitand_ref_eq` and `as_ref_eq`: `bool::then_some`, `&u32 & u32` and
+  `Option::as_ref`, which `scripts/extract.sh` translates from their Rust source.
+- `find_map_u16_spec`: the default `Iterator::find_map` of `Extracted/FunsExternal.lean` over
+  `0..=hi` of `u16` returns the first `Some` of the closure, or `None` when there is none. The
+  counter search of `SigningKey::wots_sign` is two such calls, one inside the other.
+- `append_spec`: `sign::append` writes a field to the front of the part of the buffer that is not
+  written yet, with `split_off_mut`, and leaves the rest. `Writer` states what the backward
+  function of the buffer gives back, and `Writer.comp` composes two writes in order.
 -/
 
 namespace Refinement

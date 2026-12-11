@@ -3,10 +3,24 @@ import Refinement.SignWots
 /-!
 # Refinement of the signer's trees
 
-`SigningKey::tree` in `src/sign.rs` builds the tree of one hypertree layer: the one-time public
-keys of the built leaves (`SigningKey::leaves`), every level above them (`merkle_levels`), and
-for a regular key the derived right siblings above the built height. This file proves that the
-root it returns is `xmssRoot`, the root of the specification's tree.
+`SigningKey::tree` in `src/sign.rs` builds the tree of one hypertree layer and returns every
+level, leaves first: the one-time public keys of the built leaves (`SigningKey::leaves`), every
+level above them (`merkle_levels`), and for a regular key the derived right siblings above the
+built height, each a keyed BLAKE2b tag under SK.prf, with their parents.
+
+- `leaves_spec`: `SigningKey::leaves` returns the leaves `xmssLeaf` of the specification. The
+  model is the build without `std`, where the closure `fill` fills every leaf on one thread
+  (`fill_loop_spec`, `fill_spec`).
+- `merkle_levels_spec`: `merkle_levels` returns the `n + 1` levels of the tree over `2^n` leaves
+  (`LevelsOk`), from its loop over the levels (`merkle_levels_loop_spec`) and its loop over the
+  pairs of a level (`merkle_parents_loop_spec`).
+- `pruned_node_personalization`: the Rust personalization of the derived siblings is the
+  specification's.
+- `tree_spec`: `SigningKey::tree` returns the levels `TreeLevels` of the tree at the position:
+  the root of `xmssRoot` alone in the top level, and below it the nodes of the specification
+  (`LowerLevels`). `tree_loop_spec` is its loop over the heights of the derived siblings, and
+  `treeSpine_eq_xmssRoot` gives the root.
+- `treeLevels_unique`: the levels are determined by the seeds and the position.
 -/
 
 namespace Refinement

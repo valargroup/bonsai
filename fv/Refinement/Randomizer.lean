@@ -4,10 +4,22 @@ import Refinement.SignCore
 /-!
 # Refinement of the randomizer search
 
-`SigningKey::randomizer` in `src/sign.rs` tries the counters from zero until the key accepts the
-position of the message digest. This file proves that it computes `findRandomizer` of the
-specification: the randomizer and the digest of the first accepted counter, and a panic when no
-counter is accepted.
+`SigningKey::randomizer` in `src/sign.rs` hashes SK.prf, the public seed and the message with
+its context with a keyed BLAKE2b (`KeyedBlake2b`), then tries the counters from zero: each
+counter gives a randomizer and a message digest, until `SigningKey::accepts` accepts the
+position of the digest. This file proves that it computes `findRandomizer` of the specification.
+
+- `pruned_position_bits`: `PRUNED_POSITION_BITS` evaluates to `0xFE008080`.
+- `accepts_spec`: `SigningKey::accepts` on a digest without grinding bits is `acceptsPosition`.
+- `update_parts_spec` and `randomizer_eq`: `update_parts` writes the message with its context to
+  the keyed hash, and the tag of a counter gives the randomizer of the specification.
+- `randomizer_body_spec` and `randomizer_loop_spec`: one iteration and the whole loop over
+  `0..=u32::MAX` are the smallest-counter search over the candidates of the specification.
+- `randomizer_spec`: `SigningKey::randomizer` returns the randomizer and the digest of the first
+  accepted counter, and panics at its `unreachable!` when no counter is accepted.
+
+`SkRel` relates the Rust key to the secret key of the specification, and `DigestRel` a Rust
+message digest to the digest of the specification.
 -/
 
 namespace Refinement

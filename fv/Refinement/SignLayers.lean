@@ -10,11 +10,17 @@ The loop of `SigningKey::sign_choosing` in `src/sign.rs` appends one layer of th
 iteration: the one-time signature of the node below under the smallest qualifying counter
 (`SigningKey::wots_sign`), then the authentication path of its one-time key, from the levels of a
 tree that it rebuilds (`SigningKey::tree`) or, in the top layer, from the levels that the key
-holds. The root of that tree is the node that the next layer signs.
+holds (`TopLevels`). The root of that tree is the node that the next layer signs.
 
-This file proves that one iteration appends the encoding of the layer of `xmssSign` and continues
-with the root that `xmssSign` returns, and that it panics when the counter search of `xmssSign`
-is exhausted.
+- `wots_sign_spec` and `wots_sign_fail`: `SigningKey::wots_sign` appends the counter of
+  `otsCounter` and the 53 chain values at their digits (`wots_sign_loop_spec` for the loop over
+  the chains), or panics at its `expect` when that search is exhausted.
+- `path_loop_spec`: the loop over the heights appends the authentication path of the leaf.
+- `sign_layer_spec`, `sign_layer_fail` and `sign_layer`: one iteration of the layer loop
+  appends the encoding of the layer of `xmssSign` and continues with the root that `xmssSign`
+  returns, or panics when the counter search of `xmssSign` is exhausted.
+- `sign_layers_spec`: the whole loop appends the three layers of `signLayers` and gives the
+  buffer back, or panics.
 -/
 
 namespace Refinement

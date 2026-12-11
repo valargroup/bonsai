@@ -4,8 +4,16 @@ import BonsaiProof.Scheme.SpecLemmas
 /-!
 # Refinement of the signer's one-time keys
 
-The chains and the public key of a one-time key in `src/sign.rs`: `SigningKey::secret_chain`
-computes `otsChainValue`, and `SigningKey::wots_public_key` computes `otsLeaf`.
+The one-time keys of `SigningKey` in `src/sign.rs`. `KeyRel signer k` says that the Rust key
+`signer` holds the seeds `k` of the specification: its hashes are prepared from the public seed,
+and its SK.seed, SK.prf and mode are those of `k`.
+
+- `zeroizing_new`, `zeroizing_deref` and `zeroizing_deref_mut`: `Zeroizing`, which the model
+  translates from the `zeroize` crate, returns its value unchanged.
+- `secret_chain_spec`: `SigningKey::secret_chain`, the secret of a chain advanced by its loop over
+  the steps (`secret_chain_loop_spec`), computes `otsChainValue`.
+- `wots_public_key_spec`: `SigningKey::wots_public_key` computes `otsLeaf`, the one-time public
+  key at a position, which is a leaf of the hypertree.
 -/
 
 namespace Refinement
