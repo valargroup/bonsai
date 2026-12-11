@@ -10,11 +10,11 @@ pub(crate) fn public_key_from_signature(
 ) -> Node {
     let key = Position::new(0, digest.index);
     let mut roots = [[0; N]; FORS_TREES];
-    for (tree, root) in roots.iter_mut().enumerate() {
+    for tree in 0..FORS_TREES {
         let index = first_leaf(tree) + digest.fors_leaves[tree];
         let leaf = hashes.f(key.fors_node(0, index), &signature.node());
         let path = signature.take(FORS_HEIGHT * N);
-        *root = fold_path(hashes, leaf, index, path, |height, index| {
+        roots[tree] = fold_path(hashes, leaf, index, path, |height, index| {
             key.fors_node(height, index)
         });
     }

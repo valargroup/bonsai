@@ -55,9 +55,9 @@ impl Position {
         out[0] = self.layer as u8;
         out[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
         out[9] = kind as u8;
-        for (slot, word) in out[10..].chunks_exact_mut(4).zip(words) {
-            slot.copy_from_slice(&word.to_be_bytes());
-        }
+        out[10..14].copy_from_slice(&words[0].to_be_bytes());
+        out[14..18].copy_from_slice(&words[1].to_be_bytes());
+        out[18..22].copy_from_slice(&words[2].to_be_bytes());
         out
     }
 
