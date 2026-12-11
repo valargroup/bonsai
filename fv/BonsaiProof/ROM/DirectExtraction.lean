@@ -20,8 +20,11 @@ than 255 bytes.
 
 The collision classes are bounded in `BonsaiProof/ROM/CollisionBound.lean`. So the advantage is
 at most `q / 2^160` plus the probabilities of the residual events, one for each kind of
-`ResidualKind`: a digit-hash collision, a hidden chain value, a preimage of a derived sibling, an
-exhausted counter search, and FORS secrets that are all honest.
+`ResidualKind`: a digit-hash collision (`DigitTarget.lean`), a hidden chain value
+(`HiddenBound.lean`), a preimage of a derived sibling (`SiblingPreimage.lean`), an exhausted
+counter search (`Exhaustion.lean`), and FORS secrets that are all honest, which is a covered
+digest (`CoverageCustodyBound.lean`, `CoverageRegularBound.lean`) or an unrevealed secret
+(`SecretsSplit.lean`, `HiddenBound.lean`). `DirectAssembly.lean` adds the bounds.
 -/
 
 open OracleSpec OracleComp ENNReal
