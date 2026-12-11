@@ -6,6 +6,9 @@ import BonsaiProof.Generic.WotsCBound
 import BonsaiProof.Generic.PreFromDspr
 import BonsaiProof.Numerics.WotsCAcceptance
 import BonsaiProof.Numerics.ForsCoverage
+import BonsaiProof.Scheme.WotsCAntichain
+import BonsaiProof.Scheme.Classify
+import BonsaiProof.Scheme.Leakage
 
 /-!
 # Audit
@@ -40,9 +43,9 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems are declared
   in the namespace `BonsaiProof`, which this file opens.
-- The last section prints the axioms of the generic results and of the numerics with
-  `#print axioms`. They are not release statements, and the lines are not checks: they put the
-  axioms of each result in the build log.
+- The last two sections print the axioms of the generic results, of the numerics and of the main
+  lemmas about the specification with `#print axioms`. They are not release statements, and the
+  lines are not checks: they put the axioms of each result in the build log.
 -/
 
 namespace Audit
@@ -148,5 +151,26 @@ and regular keys (NUM2). T2, T8, L7 and L6 are items of `fv/sphincs-roadmap.typ`
 #print axioms BonsaiProof.Numerics.WotsCAcceptance.trials_bonsai
 #print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_custody_le
 #print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_regular_le
+
+/-! ## Lemmas about the specification (not release statements)
+
+The lemmas of `BonsaiProof/Scheme/` hold for an arbitrary hash family `H : Hashes Id`, with no
+oracle and no probability. The lines below print the axioms of the main ones: the address
+encoding is injective (ENC1) and distinct calls evaluate distinct points (ENC2); the digit
+vectors of qualifying digit hashes form an antichain (L1 for WOTS+C), and their number is the
+size of the slice of NUM1; a signature that verifies under a key of `keyGen` shows one of the
+events of extraction; two honest calls of F, H or T with one role and one address are one call,
+and every evaluation of `sign` is a call of the key (R5); the trace of `sign` is a function of
+public data and of the number of rejected randomizer candidates (LEAK). The labels are defined
+in the files that prove the results. -/
+
+#print axioms BonsaiProof.Scheme.Encodings.address_encode_injective
+#print axioms BonsaiProof.Scheme.Encodings.point_injective
+#print axioms BonsaiProof.Scheme.WotsCAntichain.l1Property
+#print axioms BonsaiProof.Scheme.WotsCAntichain.card_qualifies
+#print axioms BonsaiProof.Scheme.extraction_keyGen
+#print axioms BonsaiProof.Scheme.HonestCall.eq_of_tweak_eq
+#print axioms BonsaiProof.Scheme.classified_sign
+#print axioms BonsaiProof.Scheme.Leakage.observation_sign
 
 end Audit
