@@ -27,8 +27,11 @@ namespace BonsaiProof.Compression
 open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Security BonsaiSpec.Security.Notions
   BonsaiProof.Scheme BonsaiProof.StandardModel
 
+/-- The addresses of the one-time and FORS secrets. -/
+abbrev SecAddr : Type := {A : Address // IsSecretAddr A}
+
 /-- The one-time and FORS secrets of a key, by their address. -/
-abbrev secN : OracleSpec Address := Address →ₒ Node
+abbrev secN : OracleSpec SecAddr := SecAddr →ₒ Node
 
 /-- The oracles of the proof and the secrets of a key. -/
 abbrev xhSpec := xSpec + secN
@@ -36,8 +39,38 @@ abbrev xhSpec := xSpec + secN
 /-- A computation over the oracles of the proof, among the secrets of a key. -/
 def liftH : OracleComp xSpec →ᵐ OracleComp xhSpec := MonadHom.ofLift _ _
 
-/-- The secret at an address, as a query. -/
-def secQ (A : Address) : OracleComp xhSpec Node := liftM (xhSpec.query (.inr A))
+/-- The secret at an address, as a query. At an address of another type, which the signer does
+not ask for, it is the zero node. -/
+def secQ (A : Address) : OracleComp xhSpec Node :=
+  if h : IsSecretAddr A then liftM (xhSpec.query (.inr ⟨A, h⟩)) else pure zeroNode
+
+theorem secQ_of_secret (A : Address) (hA : IsSecretAddr A) :
+    secQ A = liftM (xhSpec.query (.inr ⟨A, hA⟩)) := by
+  unfold secQ
+  split
+  · rfl
+  · contradiction
+
+section Congr
+
+variable {m : Type → Type} [Monad m]
+
+omit [Monad m] in
+/-- The routed hash family reads the secrets at addresses of type 5 and 6 only. -/
+theorem routedM_congr (Hm : Hashes m) (S : Node) {sec sec' : Address → m Node}
+    (h : ∀ A, IsSecretAddr A → sec A = sec' A) (k20 : Node → PrfInput → m (Vector UInt8 64)) :
+    routedM Hm S sec k20 = routedM Hm S sec' k20 := by
+  simp only [routedM]
+  refine congrArg Hashes.mk (funext fun point => ?_)
+  cases point with
+  | blake2s person input =>
+    dsimp only
+    cases hs : secretCall S (Point.blake2s person input) with
+    | none => rfl
+    | some AX => exact h AX.1 (eq_of_secretCall (X := AX.2) hs).2
+  | _ => rfl
+
+end Congr
 
 /-- **The game from the public seed and SK.prf, with the secrets of the key as queries.** The
 signer hashes by honest hash queries, with F at an address of type 5 or 6 answered by the secret
@@ -50,11 +83,11 @@ def seedBody (mode : Mode) (A : Security.Compression.Adversary) (S skPrf : Node)
 
 /-- The secrets of the key as F of SK.seed `k`, by honest hash queries. -/
 def secReal (S k : Node) : QueryImpl xhSpec (OracleComp xSpec) :=
-  QueryImpl.id' xSpec + (⟨fun A => hashesX.F S A k⟩ : QueryImpl secN (OracleComp xSpec))
+  QueryImpl.id' xSpec + (⟨fun A => hashesX.F S A.1 k⟩ : QueryImpl secN (OracleComp xSpec))
 
 /-- The secrets of the key as a lazily sampled function of the address. -/
 def secLazy (S : Node) : QueryImpl xhSpec M1 :=
-  (QueryImpl.id' xSpec).liftTarget M1 + (⟨fun A => lazy1 (S, A)⟩ : QueryImpl secN M1)
+  (QueryImpl.id' xSpec).liftTarget M1 + (⟨fun A => lazy1 (S, A.1)⟩ : QueryImpl secN M1)
 
 /-- The address of the honest hash that the two ends make first. -/
 def probeAddr : Address := ⟨0, 0, .tree, 0, 0, 0⟩
@@ -106,9 +139,10 @@ theorem realHom_hashes (S k : Node) {Hx : Hashes (OracleComp xSpec)}
   simp only [Hashes.map]
   exact congrArg Hashes.mk (funext fun p => realHom_liftH g S k _)
 
-theorem realHom_secQ (S k : Node) (A : Address) :
+theorem realHom_secQ (S k : Node) (A : Address) (hA : IsSecretAddr A) :
     realHom g S k (secQ A) = pure ((hashesAt g).F S A k).run := by
-  change simulateQ (evalAt g ∘ₛ secReal S k) (liftM (xhSpec.query (.inr A))) = _
+  rw [secQ_of_secret A hA]
+  change simulateQ (evalAt g ∘ₛ secReal S k) (liftM (xhSpec.query (.inr ⟨A, hA⟩))) = _
   rw [simulateQ_spec_query, QueryImpl.apply_compose]
   have h := map_F (simulateQ' (evalAt g)) hashesX S A k
   rw [map_hashesX] at h
@@ -123,8 +157,10 @@ theorem simulateQ_evalAt_game0S (mode : Mode) (A : Security.Compression.Adversar
   rw [← QueryImpl.simulateQ_compose]
   change realHom g S k (seedBody mode A S skPrf) = _
   rw [seedBody, MonadHom.mmap_map, map_seedsRunC, routedM_map,
-    realHom_hashes g S k (map_hashesC g), realHom_hashes g S k (map_hashesX g)]
-  simp only [realHom_liftH, realHom_secQ, key20M_map, realHom_hashes g S k (map_hashesX g)]
+    realHom_hashes g S k (map_hashesC g), realHom_hashes g S k (map_hashesX g),
+    routedM_congr _ S (sec' := fun A => pure ((hashesAt g).F S A k).run)
+      (fun A hA => realHom_secQ g S k A hA)]
+  simp only [realHom_liftH, key20M_map, realHom_hashes g S k (map_hashesX g)]
   rw [show (⟨fun t => simulateQ (evalAt g) (unifX t)⟩ : QueryImpl unifSpec ProbComp) =
       QueryImpl.id' unifSpec from evalAt_unifX g,
     show (⟨fun x => simulateQ (evalAt g) (compX x)⟩ :
@@ -154,9 +190,11 @@ theorem lazyHom_hashes (S : Node) {Hx : Hashes (OracleComp xSpec)}
   simp only [Hashes.map]
   exact congrArg Hashes.mk (funext fun p => lazyHom_liftH g S _)
 
-theorem lazyHom_secQ (S : Node) (A : Address) :
+theorem lazyHom_secQ (S : Node) (A : Address) (hA : IsSecretAddr A) :
     lazyHom g S (secQ A) = secSpec.randomOracle (S, A) := by
-  change evalS g secSpec.QueryCache (simulateQ (secLazy S) (liftM (xhSpec.query (.inr A)))) = _
+  rw [secQ_of_secret A hA]
+  change evalS g secSpec.QueryCache
+    (simulateQ (secLazy S) (liftM (xhSpec.query (.inr ⟨A, hA⟩)))) = _
   rw [simulateQ_spec_query]
   exact evalS_lazy1 g (S, A)
 
@@ -171,8 +209,10 @@ theorem simulateQ_evalAt_game1S (mode : Mode) (A : Security.Compression.Adversar
   refine congrArg (fun x : StateT secSpec.QueryCache ProbComp Bool => x.run' ∅) ?_
   change lazyHom g S (seedBody mode A S skPrf) = _
   rw [seedBody, MonadHom.mmap_map, map_seedsRunC, routedM_map,
-    lazyHom_hashes g S (map_hashesC g), lazyHom_hashes g S (map_hashesX g)]
-  simp only [lazyHom_liftH, lazyHom_secQ, key20M_map, lazyHom_hashes g S (map_hashesX g)]
+    lazyHom_hashes g S (map_hashesC g), lazyHom_hashes g S (map_hashesX g),
+    routedM_congr _ S (sec' := fun A => secSpec.randomOracle (S, A))
+      (fun A hA => lazyHom_secQ g S A hA)]
+  simp only [lazyHom_liftH, key20M_map, lazyHom_hashes g S (map_hashesX g)]
   rw [key20M_lifted, routedM_lifted, seedsGame_eq_map, seedsRun_stdAdv]
   exact congrArg₂ (fun u c => Run.win <$> seedsRunC u c _ _ A _) (evalS_unif g) (evalS_comp g)
 
@@ -234,13 +274,16 @@ theorem simulateQ_secLazy_seedBody (mode : Mode) (A : Security.Compression.Adver
       Hx.map (MonadHom.ofLift (OracleComp xSpec) M1) := fun Hx => by
     simp only [Hashes.map]
     exact congrArg Hashes.mk (funext fun p => simulateQ_secLazy_liftH S _)
-  have hs : ∀ A, simulateQ (secLazy S) (secQ A) = lazy1 (S, A) := fun A =>
-    simulateQ_spec_query _ _
+  have hs : ∀ A, IsSecretAddr A → simulateQ (secLazy S) (secQ A) = lazy1 (S, A) :=
+    fun A hA => by
+      rw [secQ_of_secret A hA]
+      exact simulateQ_spec_query _ _
   have hk : (fun key input => simulateQ (secLazy S) (key20M (hashesX.map liftH) key input)) =
       key20M (hashesX.map (MonadHom.ofLift (OracleComp xSpec) M1)) :=
     funext fun key => funext fun input => simulateQ_secLazy_liftH S _
-  rw [← simulateQ'_apply, seedBody, MonadHom.mmap_map, map_seedsRunC, routedM_map, hH, hH]
-  simp only [simulateQ_secLazy_liftH, hs]
+  rw [← simulateQ'_apply, seedBody, MonadHom.mmap_map, map_seedsRunC, routedM_map, hH, hH,
+    routedM_congr _ S (sec' := fun A => lazy1 (S, A)) hs]
+  simp only [simulateQ_secLazy_liftH]
   rw [hk]
 
 /-- **The compression queries of `game1S`** are at most the cost of the adversary. -/
