@@ -2,10 +2,11 @@ name: FV
 
 # The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
 # Lean build, the check that the Lean specification reproduces vectors/kat.json, and the check
-# that the Lean model of the Rust verifier in fv/Extracted/ is the one that Aeneas generates from
-# the crate. It runs when fv/, vectors/kat.json, the crate (src/, Cargo.*) or this workflow
-# changes. The filter applies to the whole workflow: the extraction job needs src/ and Cargo.*,
-# and a change to them alone also runs the other jobs, whose builds then come from the caches.
+# that the Lean model of the Rust verifier and of the Rust signer in fv/Extracted/ is the one that
+# Aeneas generates from the crate. It runs when fv/, vectors/kat.json, the crate (src/, Cargo.*)
+# or this workflow changes. The filter applies to the whole workflow: the extraction job needs
+# src/ and Cargo.*, and a change to them alone also runs the other jobs, whose builds then come
+# from the caches.
 on:
   push:
     branches: [main]
@@ -109,9 +110,9 @@ jobs:
       - name: Fetch dependencies and the Mathlib cache
         run: lake exe cache get
 
-      # All libraries: the specification, the proofs, and the refinement of the Rust verifier
-      # (the model in Extracted/ and the proofs in Refinement/), with the release checks of
-      # Audit.lean.
+      # All libraries: the specification, the proofs, and the refinement of the Rust verifier and
+      # of the Rust signer (the model in Extracted/ and the proofs in Refinement/), with the
+      # release checks of Audit.lean.
       - name: Build
         run: lake build --wfail
 
@@ -137,9 +138,9 @@ jobs:
             !fv/.lake/build/**/*.setup.json
           key: fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ github.sha }}
 
-  # The model of the Rust verifier (fv/README.md, "The Rust verifier"): the generated files of
-  # fv/Extracted/ must be what Aeneas writes for the crate. The build job builds the model and the
-  # refinement proof over it.
+  # The model of the Rust verifier and of the Rust signer (fv/README.md, "The Rust verifier" and
+  # "The Rust signer"): the generated files of fv/Extracted/ must be what Aeneas writes for the
+  # crate. The build job builds the model and the refinement proofs over it.
   extraction:
     name: Rust verifier model
     runs-on: ubuntu-latest

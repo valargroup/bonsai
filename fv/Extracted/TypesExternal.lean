@@ -1,14 +1,16 @@
 -- Hand-written: the types that fv/scripts/extract.sh leaves without a definition. They are the
 -- types of the `blake2` crate and of the crates below it that the Rust types `Hashes`,
--- `PersonalizedBlake2b512` and `DigitSearch` name, and one iterator of `core` that the Aeneas
--- library does not model. TypesExternal_Template.lean has the declarations they replace.
+-- `PersonalizedBlake2b512` and `DigitSearch` name, one iterator of `core` that the Aeneas
+-- library does not model, and one type of the signer, `KeyedBlake2b`.
+-- TypesExternal_Template.lean has the declarations they replace.
 import Aeneas
 
 /-!
 # External types
 
-`Extracted/Types.lean` imports this file. It defines the nine types that the generated model
-names and that Aeneas does not translate.
+`Extracted/Types.lean` imports this file. It defines the ten types that the generated model
+names and that Aeneas does not translate. The template also declares
+`core::mem::MaybeUninit`, which no generated definition names.
 
 ## The BLAKE2 states
 
@@ -31,6 +33,12 @@ modelled by `Unit`.
 
 `core.array.iter.IntoIter` is the iterator of an array by value, `[T; N]::into_iter()`. Its model
 is the list of the elements not yet returned.
+
+## The type of the signer
+
+`backend.KeyedBlake2b` (`src/backend.rs`) is a keyed BLAKE2b-512 state. Its model is the key, the
+personalization, the bytes written after the key block, and whether it is finalized. The model
+has no drops, so it does not describe the wipe of the state when it is dropped.
 -/
 
 namespace zpq_blake2_160
@@ -82,5 +90,15 @@ def generic_array.GenericArrayImplOdd (_T : Type _) (_U : Type _) : Type := Unit
 
 /-- [typenum::uint::UInt]: a type-level number of `typenum`, without values in the model. -/
 def typenum.uint.UInt (_U : Type _) (_B : Type _) : Type := Unit
+
+/-- [zpq_blake2_160::backend::KeyedBlake2b]: a keyed BLAKE2b-512 state. `key` is the key,
+`person` is the personalization of its parameter block, and `input` is the bytes written after
+the key block. `finalized` says that `finalize_into` has run: the model does not describe the
+Rust state after it. -/
+structure backend.KeyedBlake2b : Type where
+  key : _root_.Array UInt8
+  person : _root_.Array UInt8
+  input : _root_.Array UInt8
+  finalized : Bool
 
 end zpq_blake2_160

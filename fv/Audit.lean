@@ -6,12 +6,22 @@ import Extracted.TypesExternal
 import Extracted.FunsExternal
 import Extracted.Funs
 import Refinement.Bytes
+import Refinement.Readers
 import Refinement.Convert
 import Refinement.Core
 import Refinement.Hash
 import Refinement.Wots
 import Refinement.Fors
 import Refinement.Verify
+import Refinement.SignCore
+import Refinement.SignWots
+import Refinement.Tree
+import Refinement.Search
+import Refinement.Paths
+import Refinement.SignFors
+import Refinement.Randomizer
+import Refinement.SignLayers
+import Refinement.Sign
 import Refinement.Theorems
 
 /-!
@@ -29,12 +39,13 @@ axioms.
   - (a) `thm` is a theorem, and `Statement` is a proposition whose head is one of the release
     statements (`releaseStatements`: `Completeness`, `CustodyBound` and `RegularBound` of the
     module `BonsaiSpec.Security.Statements`, `CustodyBoundC` and `RegularBoundC` of the module
-    `BonsaiSpec.Security.Compression`, and `VerifyRefines` of the module `Refinement.Theorems`,
-    each declared in its module), applied to closed arguments (no free variables, metavariables or
-    `sorryAx`). The other definitions of the first two modules are parts of these and are not
-    accepted: `Bound` and `BoundC` without `LowerOrder` hold for every scheme with `η = 1`, and
-    with an infinite constant. A reviewer reads `Statement` in `BonsaiProof/Theorems.lean` or
-    `Refinement/Theorems.lean`, and the info line of `#release` prints it again;
+    `BonsaiSpec.Security.Compression`, and `VerifyRefines` and `SignRefines` of the module
+    `Refinement.Theorems`, each declared in its module), applied to closed arguments (no free
+    variables, metavariables or `sorryAx`). The other definitions of the first two modules are
+    parts of these and are not accepted: `Bound` and `BoundC` without `LowerOrder` hold for every
+    scheme with `η = 1`, and with an infinite constant. A reviewer reads `Statement` in
+    `BonsaiProof/Theorems.lean` or `Refinement/Theorems.lean`, and the info line of `#release`
+    prints it again;
   - (b) `thm` has no hypotheses of its own: it has no universe parameters and its declared type
     is not a `∀` or an implication. The premises of a release statement, the signing budget
     and the adversary's resources, are inside the `BonsaiSpec.Security.Statements` definition,
@@ -56,9 +67,10 @@ axioms.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems of that file
   are declared in the namespace `BonsaiProof`, which this file opens.
-- The last section checks the refinement of the Rust verifier: the `#release` line of
-  `Refinement.verify_refines` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
-  modules of `Extracted/` and `Refinement/`.
+- The last section checks the refinement of the Rust verifier and of the Rust signer: the
+  `#release` lines of `Refinement.verify_refines` and `Refinement.sign_refines`
+  (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the modules of `Extracted/` and
+  `Refinement/`.
 -/
 
 namespace Audit
@@ -78,7 +90,8 @@ def releaseStatements : List (Name × Name) :=
     (``BonsaiSpec.Security.Statements.RegularBound, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
     (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
-    (``Refinement.VerifyRefines, `Refinement.Theorems)]
+    (``Refinement.VerifyRefines, `Refinement.Theorems),
+    (``Refinement.SignRefines, `Refinement.Theorems)]
 
 /-- The module in which `c` is declared, if it is imported. -/
 def moduleOf? (env : Environment) (c : Name) : Option Name := do
@@ -162,13 +175,17 @@ open BonsaiProof
 
 #release completeness
 
-/-! ## The refinement of the Rust verifier
+/-! ## The refinement of the Rust verifier and of the Rust signer
 
 `Refinement.verify_refines` of `Refinement/Theorems.lean`: the model of the Rust verifier
-`src/verify.rs` returns the specification's verdict on every input. No module of the model or of
-its proof declares an axiom. -/
+`src/verify.rs` returns the specification's verdict on every input.
+`Refinement.sign_refines`: for every built key, the model of `SigningKey::sign` of `src/sign.rs`
+returns the encoding of the specification's signature, refuses the contexts that the
+specification refuses, or panics when the specification's counter search is exhausted. No module
+of the model or of its proofs declares an axiom. -/
 
 #release Refinement.verify_refines
+#release Refinement.sign_refines
 #no_axiom_declared Extracted Refinement
 
 end Audit
