@@ -645,20 +645,6 @@ theorem mem_support_ro {t : TapePt} {c : tapeSpec.QueryCache}
   rw [QueryImpl.withCaching_run_eq_cacheQuery uniformSampleImpl hz]
   exact QueryCache.cacheQuery_self _ _ _
 
-/-- At a point that is not good, `pts` is empty. -/
-theorem pts_of_not_good {p : Point} (hg : ¬ GoodPt p) : pts p = [] := by
-  cases p with
-  | blake2s person msg =>
-    simp only [pts]
-    split_ifs with h
-    · split
-      · next b m₂ hbl => exact absurd ⟨h, b, m₂, hbl⟩ hg
-      · rfl
-    · rfl
-  | blake2b person msg => simp [pts, show (0, person) ∉ startsB from hg]
-  | blake2bKey40 key person msg => simp [pts, show (40, person) ∉ startsB from hg]
-  | blake2bKey20 key person msg => simp [pts, show (20, person) ∉ startsB from hg]
-
 /-- **The final compression of an honest hash.** From a table without the bad event in which the
 chain of the first block of a good BLAKE2s point ends in `h`, the eager game, reading the last 12
 digest bytes and the answer at the point, is dominated by the final compression at `h`. -/
@@ -765,7 +751,7 @@ theorem domE_hon_notGood (p : Point) (hg : ¬ GoodPt p) (s : GState)
       Pr{let z ← (implR (.inr (.inl p))).run (viewE s)}[Q z] := by
   refine le_trans (le_of_eq ?_) zero_le
   refine prEvent_eq_zero_of_forall_mem_support _ _ fun z hz hQ => hQ.2 ?_
-  rw [DomH.sem_progE_hon_run, DomS.pts_of_not_good hg] at hz
+  rw [DomH.sem_progE_hon_run, pts_of_not_good hg] at hz
   simp only [support_map, Set.mem_image, OracleSpec.queryAll_nil, pure_bind] at hz
   obtain ⟨r, hr, rfl⟩ := hz
   rw [DomH.run_tFin] at hr

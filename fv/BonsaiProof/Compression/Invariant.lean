@@ -166,6 +166,20 @@ theorem goodPt_of_startOf {p : Point} (hp : ∀ person m, p ≠ .blake2s person 
   | blake2bKey40 key person m => exact h
   | blake2bKey20 key person m => exact h
 
+/-- At a point that is not good, `pts` is empty. -/
+theorem pts_of_not_good {p : Point} (hg : ¬ GoodPt p) : pts p = [] := by
+  cases p with
+  | blake2s person msg =>
+    simp only [pts]
+    split_ifs with h
+    · split
+      · next b m₂ hbl => exact absurd ⟨h, b, m₂, hbl⟩ hg
+      · rfl
+    · rfl
+  | blake2b person msg => simp [pts, show (0, person) ∉ startsB from hg]
+  | blake2bKey40 key person msg => simp [pts, show (40, person) ∉ startsB from hg]
+  | blake2bKey20 key person msg => simp [pts, show (20, person) ∉ startsB from hg]
+
 /-! ## The part of the bad event that concerns BLAKE2s -/
 
 /-- The part of the bad event that concerns BLAKE2s: its last two cases. -/
