@@ -82,7 +82,11 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiSpec/Scheme/`](BonsaiSpec/Scheme) | `BonsaiSpec` | Hash-generic specification: parameters, addresses, WOTS+C, FORS, the hypertree, key generation, signing, verification and the signature codec |
 | [`BonsaiSpec/Concrete/`](BonsaiSpec/Concrete) | `BonsaiSpec` | RFC 7693 BLAKE2s and BLAKE2b, and the scheme run with them |
 | [`BonsaiSpec/Security/`](BonsaiSpec/Security) | `BonsaiProof` | Random-oracle declaration, EU-CMA experiment, hash-function notions, compression model, assumptions and security statements |
-| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` |
+| [`BonsaiProof/Generic/`](BonsaiProof/Generic) | `BonsaiProof` | Lemmas for any hash and any tree: chain composition, Merkle path extraction, and extraction on a pruned tree |
+| [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, and completeness |
+| [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
+| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` and one `#release` line for each release theorem |
+| [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
 
 ## Specification
@@ -90,6 +94,15 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 The specification in `BonsaiSpec/Scheme` takes the hash family as a parameter, `H : Hashes m` for a monad `m`, and uses Bonsai's fixed scheme dimensions. Every hash of the scheme is one of ten calls of four primitives, each with a personalization: unkeyed BLAKE2s-256 truncated to 20 bytes, unkeyed BLAKE2b-512, and BLAKE2b-512 keyed by 40 or by 20 bytes. A personalization is part of the point that a call evaluates, so calls with different personalizations are different functions. Signing and verification take a context of at most 255 bytes with the message. The same definition runs with BLAKE2 for the reference outputs and with hash oracles in the security games.
 
 `BonsaiSpec/Concrete` defines BLAKE2 by RFC 7693, with the personalization field of the BLAKE2 specification, and checks it against the examples of the RFC and against digests computed with Python's `hashlib`. The [executable reference](BonsaiSpec/Concrete/Scheme.lean) is the BLAKE2 instance `Hashes.blake2` of the hash family and key generation, signing and verification with it; `BonsaiSpec/Scheme` imports no hash function. The `BonsaiSpec` library imports nothing beyond Lean's standard library.
+
+## Vectors and completeness
+
+Two checks say that the specification is the scheme and that it is consistent.
+
+- **Vectors.** `lake exe vectors --check ../vectors/kat.json` computes [`vectors/kat.json`](../vectors/kat.json) from the specification with BLAKE2 ([`Vectors.lean`](Vectors.lean)) and compares it with the file byte for byte. The Rust tests write the same file from the Rust signer and fail when the file on disk differs. So the two agree on the 36 cases of the file: the public key, the derived seeds, the intermediate values and the 7,812 signature bytes of ten honest signatures, by regular and custody keys, with and without a context, and the verdict of `verify` on all 36, which include a signature with a wrong digit sum or a set leading bit in each layer, single-bit changes across the signature, the message and the public key, wrong lengths, and a context that is added, dropped, moved into the message or too long.
+- **Completeness.** `completeness` in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) is a release theorem: for every hash family, both key modes, every context of at most 255 bytes and every message, the bytes of a signature that `sign` produces under a key of `keyGen` are accepted by `verify` under the public key, the same context and the same message. Its proof is `verify_sign` in [`BonsaiProof/Scheme/Functional.lean`](BonsaiProof/Scheme/Functional.lean), over the lemmas of `BonsaiProof/Scheme/` and `BonsaiProof/Generic/`. It uses no property of the hash, so it holds for BLAKE2 and for the oracles of the security games alike.
+
+The agreement of the vector files is strong evidence that the Lean specification and the Rust code compute the same scheme, but it is not unconditional: it covers these fixtures only, and says nothing about other keys, messages or contexts. The Lean specification is much shorter and cleaner than the Rust code, which is why it is the one to read.
 
 ## Security statements
 
@@ -101,8 +114,8 @@ The specification in `BonsaiSpec/Scheme` takes the hash family as a parameter, `
 - `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
 - `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
 
-`Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`.
+The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem.
 
 ## Checks
 
-In `fv/`, `lake build --wfail` builds both libraries, and `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs both.
+In `fv/`, `lake build --wfail` builds both libraries and the executable `vectors`, and checks every `#release` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules, which include `BonsaiProof/Generic/` and `BonsaiProof/Scheme/`, do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all three.
