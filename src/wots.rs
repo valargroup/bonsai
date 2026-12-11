@@ -163,8 +163,8 @@ pub(crate) fn public_key_from_digits(
     signature: &mut Reader,
 ) -> Node {
     let mut endpoints = [[0; N]; WOTS_CHAINS];
-    for (index, endpoint) in endpoints.iter_mut().enumerate() {
-        *endpoint = chain(
+    for index in 0..WOTS_CHAINS {
+        endpoints[index] = chain(
             hashes,
             key,
             index,
@@ -185,6 +185,9 @@ pub(crate) fn public_key_from_signature(
     signature: &mut Reader,
 ) -> Option<Node> {
     let (clear, digits) = digits(hashes, key, message, signature.take(WOTS_COUNTER_BYTES));
-    (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
-        .then(|| public_key_from_digits(hashes, key, &digits, signature))
+    if clear && digit_sum(&digits) == WOTS_DIGIT_SUM {
+        Some(public_key_from_digits(hashes, key, &digits, signature))
+    } else {
+        None
+    }
 }
