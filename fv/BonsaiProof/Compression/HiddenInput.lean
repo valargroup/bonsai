@@ -15,11 +15,13 @@ calls (`hidSpec I`), one for each index of a type `I`. The point of the hidden c
 `i` with the secret `s` is `pt i s`, and `sec i` is the secret of the index `i`.
 
 - `realImpl pt sec`: one lazily sampled compression function answers the compression queries
-  and, at `pt i (sec i)`, the hidden call of `i`.
+  and, at `pt i (sec i)`, the hidden call of `i`. Its log holds the fresh samples of the
+  compression queries. Without the log it is `romImpl` on the program with the hidden calls as
+  compression queries (`substImpl`, `map_run_realImpl`).
 - `idealImpl`: the compression queries go to the lazily sampled compression function with its
   log, and the hidden calls to an independent lazily sampled function of the index. It does not
   mention `pt` or `sec`.
-- `merge pt sec`: the table of the real handler for a state of the ideal one.
+- `merge pt sec`: the state of the real handler for a state of the ideal one.
 - `HidQueried pt sec`: the table of the compression function holds the point of a hidden call.
 
 **Statements.**
@@ -27,8 +29,10 @@ calls (`hidSpec I`), one for each index of a type `I`. The point of the hidden c
 - `dominated`: the ideal handler dominates the real one through `merge` until `HidQueried`
   (`QueryImpl.DominatedUntilBad` of VCVio), if hidden calls of different indices have different
   points.
-- `prEvent_real_le`: an event of the output of the real run is at most the event in the ideal
-  run plus the probability of `HidQueried` in the ideal run.
+- `prEvent_real_le`: an event of the output and the log of the real run is at most the event in
+  the ideal run plus the probability of `HidQueried` in the ideal run. The events of the log
+  are what the transfer of a class count between two games needs
+  (`tsum_mul_le_add_of_prEvent_le`).
 - `prEvent_hidQueried_le`: for secrets drawn so that a query is the point of a hidden call with
   probability at most `ε`, a table holds such a point with probability at most `ε` times the
   number of its logged points of the shape of these points.
@@ -64,9 +68,14 @@ def substImpl : QueryImpl (ohSpec I) (OracleComp Security.Compression.gameSpec) 
     | .inr i => liftM (Security.Compression.gameSpec.query (.inr (.blake2s (pt i (sec i)))))⟩
 
 /-- **The real handler**: one lazily sampled compression function answers the compression
-queries and the hidden calls. -/
-noncomputable def realImpl : QueryImpl (ohSpec I) (StateT compSpec.QueryCache ProbComp) :=
-  compSpec.romImpl ∘ₛ substImpl pt sec
+queries and the hidden calls. The log holds the fresh samples of the compression queries, not
+those of the hidden calls. -/
+noncomputable def realImpl : QueryImpl (ohSpec I) (StateT OCache ProbComp) :=
+  ⟨fun t => match t with
+    | .inl t => ownedRomImpl Bool compSpec t
+    | .inr i => StateT.mk fun s =>
+        (fun z => (z.1, (⟨z.2, s.log⟩ : OCache))) <$>
+          (compSpec.randomOracle (.blake2s (pt i (sec i)))).run s.cache⟩
 
 variable [DecidableEq I]
 
@@ -99,8 +108,9 @@ noncomputable def mergeCache (c : compSpec.QueryCache) (d : (hidSpec I).QueryCac
     | none => c (.blake2s y)
   | .blake2b y => c (.blake2b y)
 
-/-- The table of the real handler for a state of the ideal one. -/
-noncomputable def merge (st : HidState I) : compSpec.QueryCache := mergeCache pt sec st.1.cache st.2
+/-- The state of the real handler for a state of the ideal one. -/
+noncomputable def merge (st : HidState I) : OCache :=
+  ⟨mergeCache pt sec st.1.cache st.2, st.1.log⟩
 
 /-- A compression query was made at the point of a hidden call. -/
 def HidQueried (st : HidState I) : Prop :=
@@ -214,29 +224,14 @@ theorem mergeCache_cacheQuery_hid (hinj : ∀ i i', pt i (sec i) = pt i' (sec i'
 /-! ## The steps of the two handlers -/
 
 omit [DecidableEq I] in
-theorem realImpl_run_unif (n : ℕ) (c : compSpec.QueryCache) :
-    (realImpl pt sec (.inl (.inl n))).run c = (·, c) <$> (unifSpec.query n : ProbComp _) := by
-  change (simulateQ compSpec.romImpl
-    (liftM (Security.Compression.gameSpec.query (.inl n)))).run c = _
-  rw [simulateQ_spec_query]
-  simp [unifFwdImpl]
+theorem realImpl_run_inl (t : oSpec.Domain) (s : OCache) :
+    (realImpl pt sec (.inl t)).run s = (ownedRomImpl Bool compSpec t).run s := rfl
 
 omit [DecidableEq I] in
-theorem realImpl_run_comp (q : Bool × Security.Compression.Query) (c : compSpec.QueryCache) :
-    (realImpl pt sec (.inl (.inr q))).run c = (compSpec.randomOracle q.2).run c := by
-  change (simulateQ compSpec.romImpl
-    (liftM (Security.Compression.gameSpec.query (.inr q.2)))).run c = _
-  rw [simulateQ_spec_query]
-  rfl
-
-omit [DecidableEq I] in
-theorem realImpl_run_hid (i : I) (c : compSpec.QueryCache) :
-    (realImpl pt sec (.inr i)).run c =
-      (compSpec.randomOracle (.blake2s (pt i (sec i)))).run c := by
-  change (simulateQ compSpec.romImpl
-    (liftM (Security.Compression.gameSpec.query (.inr (.blake2s (pt i (sec i))))))).run c = _
-  rw [simulateQ_spec_query]
-  rfl
+theorem realImpl_run_hid (i : I) (s : OCache) :
+    (realImpl pt sec (.inr i)).run s =
+      (fun z => (z.1, (⟨z.2, s.log⟩ : OCache))) <$>
+        (compSpec.randomOracle (.blake2s (pt i (sec i)))).run s.cache := rfl
 
 theorem idealImpl_run_inl (t : oSpec.Domain) (st : HidState I) :
     (idealImpl (I := I) (.inl t)).run st =
@@ -259,7 +254,7 @@ theorem dominated (hinj : ∀ i i', pt i (sec i) = pt i' (sec i') → i = i') :
     exact hb ⟨i, h⟩
   rcases t with (n | ⟨o, x⟩) | i
   · left
-    rw [idealImpl_run_inl, ownedRomImpl_run_inl, realImpl_run_unif]
+    rw [idealImpl_run_inl, ownedRomImpl_run_inl, realImpl_run_inl, ownedRomImpl_run_inl]
     simp only [Functor.map_map]
     exact EvalDistEq.rfl
   · cases hx : st.1.cache x with
@@ -269,10 +264,10 @@ theorem dominated (hinj : ∀ i i', pt i (sec i) = pt i' (sec i') → i = i') :
         subst hi
         rw [hmain i] at hx
         cases hx
-      have hm : merge pt sec st x = some u := by
+      have hm : (merge pt sec st).cache x = some u := by
         rw [merge, mergeCache_of_not_hid _ _ hnh, hx]
-      rw [idealImpl_run_inl, ownedRomImpl_run_of_some o hx, realImpl_run_comp,
-        OracleSpec.randomOracle, QueryImpl.withCaching_run_some _ hm]
+      rw [idealImpl_run_inl, ownedRomImpl_run_of_some o hx, realImpl_run_inl,
+        ownedRomImpl_run_of_some o hm]
       simp only [map_pure]
       exact EvalDistEq.rfl
     | none =>
@@ -286,16 +281,16 @@ theorem dominated (hinj : ∀ i i', pt i (sec i) = pt i' (sec i') → i = i') :
         exact ⟨i, by simp [OwnedCache.record]⟩
       · left
         have hnh : ∀ i, x ≠ .blake2s (pt i (sec i)) := fun i hi => hh ⟨i, hi⟩
-        have hm : merge pt sec st x = none := by
+        have hm : (merge pt sec st).cache x = none := by
           rw [merge, mergeCache_of_not_hid _ _ hnh, hx]
-        rw [idealImpl_run_inl, ownedRomImpl_run_of_none o hx, realImpl_run_comp,
-          OracleSpec.randomOracle, QueryImpl.withCaching_run_none _ hm]
+        rw [idealImpl_run_inl, ownedRomImpl_run_of_none o hx, realImpl_run_inl,
+          ownedRomImpl_run_of_none o hm]
         simp only [Functor.map_map, merge, OwnedCache.record, mergeCache_cacheQuery _ _ hnh]
         exact EvalDistEq.rfl
   · cases hd : st.2 i with
     | some u =>
       left
-      have hm : merge pt sec st (.blake2s (pt i (sec i))) = some u := by
+      have hm : (merge pt sec st).cache (.blake2s (pt i (sec i))) = some u := by
         rw [merge, mergeCache_hid hinj, hd]
         rfl
       rw [idealImpl_run_hid, realImpl_run_hid, OracleSpec.randomOracle, OracleSpec.randomOracle,
@@ -304,7 +299,7 @@ theorem dominated (hinj : ∀ i i', pt i (sec i) = pt i' (sec i') → i = i') :
       exact EvalDistEq.rfl
     | none =>
       left
-      have hm : merge pt sec st (.blake2s (pt i (sec i))) = none := by
+      have hm : (merge pt sec st).cache (.blake2s (pt i (sec i))) = none := by
         rw [merge, mergeCache_hid hinj, hd]
         exact hmain i
       rw [idealImpl_run_hid, realImpl_run_hid, OracleSpec.randomOracle, OracleSpec.randomOracle,
@@ -352,18 +347,81 @@ theorem covered_of_mem_support_ideal {α : Type} (oa : OracleComp (ohSpec I) α)
       rcases idealImpl_step_cases t st hz with h | ⟨o, x, u, -, h⟩ <;> rw [h]
       exacts [hs, covered_record hs u]) oa st hs z hz
 
-/-- **Real against ideal.** An event of the output with the real hidden calls is at most the
-event with the ideal ones, plus the probability that the ideal run makes a compression query at
-the point of a hidden call. -/
+/-- **Real against ideal.** An event of the output and the log with the real hidden calls is at
+most the event with the ideal ones, plus the probability that the ideal run makes a compression
+query at the point of a hidden call. -/
 theorem prEvent_real_le (hinj : ∀ i i', pt i (sec i) = pt i' (sec i') → i = i') {α : Type}
-    (oa : OracleComp (ohSpec I) α) (s : OCache) (P : α → Prop) :
-    Pr{let z ← (simulateQ (realImpl pt sec) oa).run s.cache}[P z.1] ≤
-      Pr{let z ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[P z.1] +
+    (oa : OracleComp (ohSpec I) α) (s : OCache)
+    (P : α × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let z ← (simulateQ (realImpl pt sec) oa).run s}[P (z.1, z.2.log)] ≤
+      Pr{let z ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[P (z.1, z.2.1.log)] +
         Pr{let z ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[HidQueried pt sec z.2] := by
   have h := (dominated hinj).prEvent_simulateQ_run_le_map_or_bad (fun _ _ _ _ _ => trivial)
-    preservesInv_hidQueried oa (s, ∅) trivial (fun z => P z.1)
-  rw [show merge pt sec (s, ∅) = s.cache from mergeCache_empty _] at h
+    preservesInv_hidQueried oa (s, ∅) trivial (fun z => P (z.1, z.2.log))
+  rw [show merge pt sec (s, ∅) = s from by rw [merge, mergeCache_empty]] at h
   exact h.trans (prEvent_or_le _ _ _)
+
+omit [DecidableEq I] in
+/-- **Without the log, the real handler is the lazily sampled compression function** on the
+program with the hidden calls as compression queries. -/
+theorem map_run_realImpl {α : Type} (oa : OracleComp (ohSpec I) α) (s : OCache) :
+    Prod.map id OwnedCache.cache <$> (simulateQ (realImpl pt sec) oa).run s =
+      (simulateQ compSpec.romImpl (simulateQ (substImpl pt sec) oa)).run s.cache := by
+  rw [← QueryImpl.simulateQ_compose]
+  refine OracleComp.map_run_simulateQ_eq_of_query_map_eq_inv' (realImpl pt sec)
+    (compSpec.romImpl ∘ₛ substImpl pt sec) (fun _ => True) OwnedCache.cache
+    (fun _ _ _ _ _ => trivial) (fun t s _ => ?_) oa s trivial
+  rcases t with (n | ⟨o, x⟩) | i
+  · rw [realImpl_run_inl, ownedRomImpl_run_inl]
+    change _ = (simulateQ compSpec.romImpl
+      (liftM (Security.Compression.gameSpec.query (.inl n)))).run s.cache
+    rw [simulateQ_spec_query]
+    simp [unifFwdImpl]
+  · change _ = (simulateQ compSpec.romImpl
+      (liftM (Security.Compression.gameSpec.query (.inr x)))).run s.cache
+    rw [simulateQ_spec_query, realImpl_run_inl]
+    cases hx : s.cache x with
+    | some u =>
+      rw [ownedRomImpl_run_of_some o hx]
+      exact ((QueryImpl.withCaching_run_some _ hx).trans (by simp)).symm
+    | none =>
+      rw [ownedRomImpl_run_of_none o hx]
+      refine Eq.trans ?_ (QueryImpl.withCaching_run_none _ hx).symm
+      simp [OwnedCache.record]
+  · change _ = (simulateQ compSpec.romImpl
+      (liftM (Security.Compression.gameSpec.query (.inr (.blake2s (pt i (sec i))))))).run s.cache
+    rw [simulateQ_spec_query, realImpl_run_hid]
+    exact (Functor.map_map _ _ _).trans (id_map _)
+
+/-! ## Programs without hidden calls -/
+
+omit [DecidableEq I] in
+/-- The real handler on a program without hidden calls is the lazily sampled compression
+function with its log. -/
+theorem simulateQ_realImpl_liftM {α : Type} (x : OracleComp oSpec α) :
+    simulateQ (realImpl pt sec) (liftM x : OracleComp (ohSpec I) α) =
+      simulateQ (ownedRomImpl Bool compSpec) x :=
+  QueryImpl.simulateQ_liftM_eq_of_query _ _ (fun t => simulateQ_spec_query _ (Sum.inl t)) x
+
+/-- The ideal handler on a program without hidden calls is the lazily sampled compression
+function with its log, and leaves the answers of the hidden calls. -/
+theorem run_simulateQ_idealImpl_liftM {α : Type} (x : OracleComp oSpec α) (st : HidState I) :
+    (simulateQ (idealImpl (I := I)) (liftM x : OracleComp (ohSpec I) α)).run st =
+      (fun z => (z.1, (z.2, st.2))) <$> (simulateQ (ownedRomImpl Bool compSpec) x).run st.1 := by
+  have e : simulateQ (idealImpl (I := I)) (liftM x : OracleComp (ohSpec I) α) =
+      simulateQ (⟨fun t => idealImpl (I := I) (.inl t)⟩ :
+        QueryImpl oSpec (StateT (HidState I) ProbComp)) x :=
+    QueryImpl.simulateQ_liftM_eq_of_query _ _ (fun t => simulateQ_spec_query _ (Sum.inl t)) x
+  rw [e]
+  clear e
+  induction x using OracleComp.inductionOn generalizing st with
+  | pure a => simp
+  | query_bind t k ih =>
+    simp only [simulateQ_bind, simulateQ_spec_query, StateT.run_bind]
+    change (idealImpl (I := I) (.inl t)).run st >>= _ = _
+    rw [idealImpl_run_inl]
+    refine (bind_map_left _ _ _).trans ((bind_congr fun z => ?_).trans (map_bind _ _ _).symm)
+    exact ih z.1 (z.2, st.2)
 
 end Hidden
 
@@ -401,18 +459,21 @@ theorem prEvent_real_le_ideal_add {ms : ProbComp (I → Sct)} {ε : ℝ≥0∞}
     (hε : ∀ x : Security.Compression.Query,
       Pr{let sec ← ms}[∃ i, x = .blake2s (pt i (sec i))] ≤ ε)
     (hshape : ∀ i s, shape (.blake2s (pt i s)) = true) {α : Type}
-    (oa : OracleComp (ohSpec I) α) (s : OCache) (hs : s.Covered) (P : α → Prop) :
-    Pr{let sec ← ms; let z ← (simulateQ (realImpl pt sec) oa).run s.cache}[P z.1] ≤
-      Pr{let z ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[P z.1] +
+    (oa : OracleComp (ohSpec I) α) (s : OCache) (hs : s.Covered)
+    (P : α × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let sec ← ms; let z ← (simulateQ (realImpl pt sec) oa).run s}[P (z.1, z.2.log)] ≤
+      Pr{let z ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[P (z.1, z.2.1.log)] +
         ε * ∑' z, Pr{let u ← (simulateQ (idealImpl (I := I)) oa).run (s, ∅)}[u = z] *
           (z.2.1.log.countP fun e => shape e.2 : ℕ) := by
   set X := (simulateQ (idealImpl (I := I)) oa).run (s, ∅) with hX
   have hA := prEvent_bind_le_add_of_forall_le' ms
-    (fun sec => (simulateQ (realImpl pt sec) oa).run s.cache) (fun _ => X) (fun _ => X)
-    (fun _ z => P z.1) (fun _ z => P z.1) (fun sec z => HidQueried pt sec z.2)
+    (fun sec => (simulateQ (realImpl pt sec) oa).run s) (fun _ => X) (fun _ => X)
+    (fun _ z => P (z.1, z.2.log)) (fun _ z => P (z.1, z.2.1.log))
+    (fun sec z => HidQueried pt sec z.2)
     fun sec => prEvent_real_le (fun i i' h => hinj i i' _ _ h) oa s P
   refine hA.trans (add_le_add ?_ ?_)
-  · exact prEvent_bind_le_of_forall_le' ms (fun _ => X) (fun _ z => P z.1) fun _ => le_rfl
+  · exact prEvent_bind_le_of_forall_le' ms (fun _ => X) (fun _ z => P (z.1, z.2.1.log))
+      fun _ => le_rfl
   · have hswap := prEvent_bind_bind_swap ms X fun sec z => pure (HidQueried pt sec z.2)
     have e := prEvent_bind_eq_tsum X (fun z => (fun sec => (z, sec)) <$> ms)
       fun y => HidQueried pt y.2 y.1.2
