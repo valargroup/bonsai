@@ -1,7 +1,7 @@
 # Lean formalization of Bonsai. The layout is described in fv/README.md.
 name = "BonsaiFV"
 version = "0.1.0"
-defaultTargets = ["BonsaiSpec", "BonsaiProof"]
+defaultTargets = ["BonsaiSpec", "BonsaiProof", "vectors"]
 
 [leanOptions]
 autoImplicit = false
@@ -26,3 +26,8 @@ globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+"]
 name = "BonsaiProof"
 allowNonModules = true
 globs = ["BonsaiSpec.Security.+", "Audit"]
+
+# Writes vectors/kat.json from the specification, or checks the file against it.
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"
