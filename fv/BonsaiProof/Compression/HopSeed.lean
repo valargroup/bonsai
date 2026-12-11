@@ -272,4 +272,103 @@ theorem ideal_evalDistEq (S : Node) {α : Type} (x : OracleComp xhSpec α) (s : 
     Functor.map_map] at h
   exact h
 
+/-! ## The class of the hop -/
+
+open Classical in
+/-- **The class of the hop for SK.seed**: the final compressions of BLAKE2s with the counter 106
+whose block is that of an address of type 5 or 6 and a node. -/
+noncomputable def secShape : Security.Compression.Query → Bool
+  | .blake2s x => x.f && decide (x.t = counter 106) &&
+      decide (∃ (A : SecAddr) (X : Node), x.m = block (A.1.encode ++ X.toArray) 0)
+  | .blake2b _ => false
+
+theorem secShape_secPt (cv : Vector UInt32 8) (A : SecAddr) (k : Node) :
+    secShape (.blake2s (secPt cv A k)) = true := by
+  simp only [secShape, secPt, decide_true, Bool.and_self, Bool.true_and]
+  exact decide_eq_true ⟨A, k, rfl⟩
+
+/-- The point of a hidden call determines the address and SK.seed. -/
+theorem secPt_inj {cv : Vector UInt32 8} {A A' : SecAddr} {k k' : Node}
+    (h : secPt cv A k = secPt cv A' k') : A = A' ∧ k = k' := by
+  have hm : (block (A.1.encode ++ k.toArray) 0 : Vector UInt32 16) =
+      block (A'.1.encode ++ k'.toArray) 0 := congrArg Input.m h
+  have hF := F_final_inj (S := zeroNode) hm
+  injection hF with _ hA hk
+  exact ⟨Subtype.ext hA, hk⟩
+
+/-- A compression query is the point of a hidden call for a uniform SK.seed with probability at
+most `2^-160`. -/
+theorem prEvent_secPt_le (cv : Vector UInt32 8) (x : Security.Compression.Query) :
+    Pr{let sec ← (fun (k : Node) (_ : SecAddr) => k) <$> ($ᵗ Node : ProbComp Node)}[
+      ∃ A, x = .blake2s (secPt cv A (sec A))] ≤ 1 / 2 ^ 160 := by
+  rw [prEvent_map]
+  by_cases hx : ∃ A k₀, x = .blake2s (secPt cv A k₀)
+  · obtain ⟨A₀, k₀, rfl⟩ := hx
+    refine (prEvent_mono _ _ (fun k : Node => k = k₀) fun k hk => ?_).trans ?_
+    · obtain ⟨A, hA⟩ := hk
+      exact (secPt_inj (Query.blake2s.inj hA)).2.symm
+    · rw [SampleableType.prEvent_uniformSample_eq_singleton_natCard, WotsCAntichain.natCard_node, one_div,
+        Nat.cast_pow, Nat.cast_ofNat]
+  · refine le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun k _ hk => ?_) zero_le
+    obtain ⟨A, hA⟩ := hk
+    exact hx ⟨A, k, hA⟩
+
+/-! ## The hop from a table with the chaining value of the seed block -/
+
+/-- An event of the output of a run with the log is the event of the run under `implR`. -/
+theorem prEvent_runO_fst {α : Type} (x : OracleComp xSpec α) (s : OCache) (P : α → Prop) :
+    Pr{let z ← runO x s}[P z.1] = Pr{let z ← (simulateQ implR x).run s.cache}[P z.1] := by
+  rw [← map_runO, prEvent_map]
+  rfl
+
+/-- **The hop from a state that holds the chaining value after the seed block.** With a uniform
+SK.seed, the real end returns `true` with at most the probability of the ideal end, plus
+`2^-160` times the expected number of logged points of the class in the ideal end. -/
+theorem prEvent_real_le_lazy (mode : Mode) (A : Security.Compression.Adversary) (S skPrf : Node)
+    {cv : Vector UInt32 8} {s₁ : OCache} (hcv : s₁.cache (.blake2s (seedQuery S)) = some cv)
+    (hcov : s₁.Covered) :
+    Pr{let z ← ($ᵗ Node : ProbComp Node) >>= fun k =>
+        runO (simulateQ (secReal S k) (seedBody mode A S skPrf)) s₁}[z.1 = true] ≤
+      Pr{let z ← runO ((simulateQ (secLazy S) (seedBody mode A S skPrf)).run' ∅) s₁}[
+          z.1 = true] +
+        1 / 2 ^ 160 *
+          ∑' z, Pr{let u ← runO ((simulateQ (secLazy S) (seedBody mode A S skPrf)).run' ∅) s₁}[
+            u = z] * (z.2.log.countP fun e => secShape e.2 : ℕ) := by
+  set body := seedBody mode A S skPrf
+  set Q := simulateQ wrapS body
+  -- The real end.
+  have hreal : ∀ k : Node, Pr{let z ← runO (simulateQ (secReal S k) body) s₁}[z.1 = true] =
+      Pr{let z ← (simulateQ (realImpl (secPt cv) fun _ => k) Q).run s₁}[z.1 = true] := fun k => by
+    refine (prEvent_runO_fst (simulateQ (secReal S k) body) s₁ (· = true)).trans ?_
+    rw [run_real_eq S k cv body hcv, ← map_run_realImpl]
+    exact prEvent_map _ _ _
+  have hinj : ∀ (i i' : SecAddr) (s s' : Node), secPt cv i s = secPt cv i' s' → i = i' :=
+    fun _ _ _ _ h => (secPt_inj h).1
+  have hH := prEvent_real_le_ideal_add (pt := secPt cv)
+    (ms := (fun (k : Node) (_ : SecAddr) => k) <$> ($ᵗ Node : ProbComp Node))
+    (ε := 1 / 2 ^ 160) secShape hinj (prEvent_secPt_le cv) (secShape_secPt cv) Q s₁ hcov
+    (fun y => y.1 = true)
+  -- The real end is the real run of the hidden-input hop.
+  have e1 : Pr{let z ← (($ᵗ Node : ProbComp Node) >>= fun k =>
+        runO (simulateQ (secReal S k) body) s₁)}[z.1 = true] =
+      Pr{let z ← (((fun (k : Node) (_ : SecAddr) => k) <$> ($ᵗ Node : ProbComp Node)) >>=
+        fun sec => (simulateQ (realImpl (secPt cv) sec) Q).run s₁)}[z.1 = true] := by
+    rw [bind_map_left, prEvent_bind_eq_tsum, prEvent_bind_eq_tsum]
+    exact tsum_congr fun k => by rw [hreal k]
+  -- The ideal end is the ideal run.
+  have hW : (fun z : Bool × HidState SecAddr => (z.1, z.2.1)) <$>
+        (simulateQ (idealImpl (I := SecAddr)) Q).run (s₁, ∅) =ᵈ
+      id <$> runO ((simulateQ (secLazy S) body).run' ∅) s₁ := by
+    rw [id_map, StateT.run'_eq, runO_map]
+    exact ideal_evalDistEq S body s₁
+  have e2 : Pr{let z ← (simulateQ (idealImpl (I := SecAddr)) Q).run (s₁, ∅)}[z.1 = true] =
+      Pr{let z ← runO ((simulateQ (secLazy S) body).run' ∅) s₁}[z.1 = true] := by
+    have h := hW.prEvent_eq fun y => y.1 = true
+    rwa [prEvent_map, id_map] at h
+  have e3 := tsum_prEvent_mul_congr_of_evalDistEq hW fun y : Bool × OCache =>
+    ((y.2.log.countP fun e => secShape e.2 : ℕ) : ℝ≥0∞)
+  simp only [id] at e3
+  rw [e1, ← e2, ← e3]
+  simpa only [prEvent_norm] using hH
+
 end BonsaiProof.Compression
