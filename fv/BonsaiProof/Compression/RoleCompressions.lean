@@ -116,7 +116,8 @@ theorem F_compression [HasQuery compSpec m] (S : Node) (A : Address) (X : Node) 
       let y ← compressS ⟨h, block (A.encode ++ X.toArray) 0, counter 106, true⟩
       pure (first20s y)) := by
   have hr : (A.encode ++ X.toArray).size = 42 := by simp
-  show Hashes.compression.query (.blake2s noPersonalization (S.toArray ++ zeros 44 ++ A.encode ++ X.toArray)) = _
+  show Hashes.compression.query
+    (.blake2s noPersonalization (S.toArray ++ zeros 44 ++ A.encode ++ X.toArray)) = _
   rw [show S.toArray ++ zeros 44 ++ A.encode ++ X.toArray = seedInput S ++ (A.encode ++ X.toArray)
     by simp [seedInput, Array.append_assoc]]
   simp only [Hashes.compression]

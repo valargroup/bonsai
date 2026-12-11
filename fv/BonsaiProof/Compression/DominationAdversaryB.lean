@@ -2,9 +2,10 @@ import BonsaiProof.Compression.Invariant
 import BonsaiProof.Compression.UniformChaining
 
 /-!
-# the domination at a BLAKE2b compression of the adversary
+# The domination at a BLAKE2b compression of the adversary
 
-The domination of the compression experiment by the eager game (`BonsaiProof/Compression/Invariant.lean`, `DomE`) at
+The domination of the compression experiment by the eager game
+(`BonsaiProof/Compression/Invariant.lean`, `DomE`) at
 one class of queries: a BLAKE2b compression of the adversary. The eager game runs the simulator
 step `stepB` against the table; the compression experiment makes one query to the lazily sampled
 compression function at the table `viewE s`. On every outcome whose final table is not bad, the
@@ -169,7 +170,8 @@ theorem stepB_fin_none {x : Input UInt64} {core : SimCore} {kk : StartB}
 entry at `p`, read as words. -/
 theorem stepB_fin_some {x : Input UInt64} {core : SimCore} {kk : StartB}
     {P : List (Vector UInt64 16)} (h : core.chains x.h = some (kk, P)) (hf : x.f = true)
-    {p : Point} (hd : ((decodeFinal kk.1 P x.m x.t).bind fun km => pointB kk.2 km.1 km.2) = some p) :
+    {p : Point}
+    (hd : ((decodeFinal kk.1 P x.m x.t).bind fun km => pointB kk.2 km.1 km.2) = some p) :
     (stepB x).run core = (fun u => (u, core)) <$> finB p := by
   simp [stepB, h, hf, hd]
 
@@ -430,7 +432,8 @@ theorem viewR_cacheQuery_fin
     {c : tapeSpec.QueryCache} (hb : ¬ Bad c)
     (hmid : ∀ ch v, c (midPt ch) = some v → ch.2 ≠ []) {x : Input UInt64} {kk : StartB}
     {P : List (Vector UInt64 16)} (hcv : IsCV c (kk, P) x.h) (hf : x.f = true) {p : Point}
-    (hd : ((decodeFinal kk.1 P x.m x.t).bind fun km => pointB kk.2 km.1 km.2) = some p) (r : p.Out) :
+    (hd : ((decodeFinal kk.1 P x.m x.t).bind fun km => pointB kk.2 km.1 km.2) = some p)
+    (r : p.Out) :
     viewR (c.cacheQuery (.inl p) r) =
       (viewR c).cacheQuery (.blake2b x) (wordsOf UInt64 (outBytes p r)) := by
   have hc' := isCV_cacheQuery_inl c p r
@@ -570,7 +573,8 @@ theorem isCV_of_cacheQuery_mid {c : tapeSpec.QueryCache} {ch' : ChainPt} {y : Ve
 /-- `bodyB` is absent if the hash entry of the decoded point, the chaining value of the longer
 chain and the own answer are. -/
 theorem bodyB_eq_none {c : tapeSpec.QueryCache} {ch : ChainPt} {y : Input UInt64}
-    (hfin : ∀ p, ((decodeFinal ch.1.1 ch.2 y.m y.t).bind fun km => pointB ch.1.2 km.1 km.2) = some p →
+    (hfin : ∀ p,
+      ((decodeFinal ch.1.1 ch.2 y.m y.t).bind fun km => pointB ch.1.2 km.1 km.2) = some p →
       c (.inl p) = none)
     (hmid : c (midPt (ch.1, ch.2 ++ [y.m])) = none) (hown : c (ownPt (.blake2b y)) = none) :
     bodyB c ch y = none := by

@@ -268,12 +268,14 @@ private theorem compressBlocksWith_noSign {W : Type} [Word W]
 /-- A BLAKE2s compression makes no signing query. -/
 private theorem compS_noSign (x : Input UInt32) :
     IsQueryBoundP (compressS x : OracleComp advSpecC _) IsSignQC 0 :=
-  (isQueryBoundP_query_iff _ _ _).2 fun h => by simp [IsSignQC, Security.Compression.isSignQuery] at h
+  (isQueryBoundP_query_iff _ _ _).2 fun h => by
+    simp [IsSignQC, Security.Compression.isSignQuery] at h
 
 /-- A BLAKE2b compression makes no signing query. -/
 private theorem compB_noSign (x : Input UInt64) :
     IsQueryBoundP (compressB x : OracleComp advSpecC _) IsSignQC 0 :=
-  (isQueryBoundP_query_iff _ _ _).2 fun h => by simp [IsSignQC, Security.Compression.isSignQuery] at h
+  (isQueryBoundP_query_iff _ _ _).2 fun h => by
+    simp [IsSignQC, Security.Compression.isSignQuery] at h
 
 /-- A step of `composeGame` makes no signing query. -/
 private theorem composeGame_noSign (t : Games.gameSpec.Domain) :

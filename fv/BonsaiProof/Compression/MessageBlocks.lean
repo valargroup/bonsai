@@ -2,11 +2,10 @@ import BonsaiSpec.Concrete.Blake2
 import Mathlib
 
 /-!
-# blocks determine the message
+# Blocks determine the message
 
-The padded blocks of RFC 7693 section 3.3 and the message length determine the message. This is
-the injectivity of the map from an input to its compressions that the per-role lemmas of B6-C use
-(ENC3: the map from input to block is injective).
+The padded blocks of RFC 7693 section 3.3 and the message length determine the message (ENC3:
+the map from input to block is injective).
 
 - `LEWord`: the word reading `wordLE` of section 2.4 reads exactly the `w / 8` bytes from its
   offset, and the byte extraction of the digest (`Blake2.hash`) reads each of them back. Both

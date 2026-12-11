@@ -676,8 +676,8 @@ theorem blocks_ne_nil {W : Type} [Word W] [LEWord W] (key msg : Array UInt8) :
   · by_cases hm : msg.size = 0
     · simp [hk, hm]
     · have : 0 < (msg.size + bb W - 1) / bb W := Nat.div_pos (by omega) hbb
-      simp only [hk, hm, and_false, ite_false, ite_true, List.nil_append, ne_eq, List.map_eq_nil_iff,
-        List.range_eq_nil]
+      simp only [hk, hm, and_false, ite_false, ite_true, List.nil_append, ne_eq,
+        List.map_eq_nil_iff, List.range_eq_nil]
       omega
   · simp [hk]
 
@@ -763,7 +763,8 @@ theorem hash_bound (p : Point) {γ : Type} (k : p.Out → OracleComp advSpecC γ
 
 /-- Each step of `composeImpl`: a hash query makes at least one compression query before its
 continuation may get every value; another query makes none. -/
-theorem composeImpl_step (t : advSpecH.Domain) {β : Type} (k : advSpecH.Range t → OracleComp advSpecC β)
+theorem composeImpl_step (t : advSpecH.Domain) {β : Type}
+    (k : advSpecH.Range t → OracleComp advSpecC β)
     (n : ℕ) (h : IsQueryBoundP (composeImpl t >>= k) IsCompQ n) :
     (IsHashQ t → 0 < n) ∧ ∀ u, IsQueryBoundP (k u) IsCompQ (if IsHashQ t then n - 1 else n) := by
   rcases t with (m | p) | M

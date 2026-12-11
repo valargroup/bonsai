@@ -4,7 +4,7 @@ import VCVio.OracleComp.SimSemantics.StateT.Measure
 import VCVio.OracleComp.SimSemantics.StateT.UntilBad
 
 /-!
-# the lazy and the eager game
+# The lazy and the eager game
 
 The two games between the compression experiment and the experiment of the simulated adversary
 (`BonsaiProof/Compression/ProofGames.lean`), and the two exact steps between them.

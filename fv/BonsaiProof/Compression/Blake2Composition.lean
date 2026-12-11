@@ -2,11 +2,12 @@ import BonsaiSpec.Security.Compression
 import BonsaiSpec.Concrete.Scheme
 
 /-!
-# the composition is BLAKE2
+# The composition is BLAKE2
 
 `BonsaiSpec/Security/Compression.lean` composes BLAKE2 from a compression function exactly as
-`BonsaiSpec/Concrete/Blake2.lean` does: with the compression function `F` of RFC 7693 in place of the ideal
-one, `hashWith` is `Blake2.hash`, and `Scheme.Hashes.compression` is `Scheme.Hashes.blake2`.
+`BonsaiSpec/Concrete/Blake2.lean` does: with the compression function `F` of RFC 7693 in place of
+the ideal one, `hashWith` is `Blake2.hash`, and `Scheme.Hashes.compression` is
+`Scheme.Hashes.blake2`.
 
 - `F_counter_mod`: `F` reads the counter modulo `2 ^ (2 * w)`, for BLAKE2s and BLAKE2b.
 - `compressBlocksWith_F`, `hashWith_F`: the loop and the digest with `F` are those of
@@ -53,7 +54,8 @@ theorem F_counter_mod_b (h : Vector UInt64 8) (m : Vector UInt64 16) (t : Nat) (
     congr 1
     omega
   · show UInt64.ofNat ((t % 2 ^ 128) >>> 64) = UInt64.ofNat (t >>> 64)
-    rw [← UInt64.ofNat_mod_size (x := (t % 2 ^ 128) >>> 64), ← UInt64.ofNat_mod_size (x := t >>> 64)]
+    rw [← UInt64.ofNat_mod_size (x := (t % 2 ^ 128) >>> 64),
+      ← UInt64.ofNat_mod_size (x := t >>> 64)]
     congr 1
     simp only [Nat.shiftRight_eq_div_pow]
     omega

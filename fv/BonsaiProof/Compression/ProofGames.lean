@@ -88,7 +88,8 @@ def xExp (mode : Mode) (A : Security.Compression.Adversary) (K : Vector UInt8 40
 def rhoR : QueryImpl xSpec (OracleComp Security.Compression.gameSpec) :=
   ⟨fun t => match t with
     | .inl n => liftM (Security.Compression.gameSpec.query (.inl n))
-    | .inr (.inl p) => (Hashes.compression : Hashes (OracleComp Security.Compression.gameSpec)).query p
+    | .inr (.inl p) =>
+      (Hashes.compression : Hashes (OracleComp Security.Compression.gameSpec)).query p
     | .inr (.inr x) => liftM (Security.Compression.gameSpec.query (.inr x))⟩
 
 /-- The handler of the compression experiment: the honest hashes are composed from compressions,

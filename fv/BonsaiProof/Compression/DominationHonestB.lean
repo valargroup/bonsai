@@ -2,9 +2,10 @@ import BonsaiProof.Compression.Invariant
 import BonsaiProof.Compression.UniformChaining
 
 /-!
-# the domination at an honest BLAKE2b hash
+# The domination at an honest BLAKE2b hash
 
-The domination of the compression experiment by the eager game (`DomE`, `BonsaiProof/Compression/Invariant.lean`) at a
+The domination of the compression experiment by the eager game (`DomE`,
+`BonsaiProof/Compression/Invariant.lean`) at a
 query of an honest BLAKE2b hash, unkeyed or keyed with 40 or 20 bytes. The eager game samples the
 chaining values inside the hash (`pts`), then reads the hash entry; the compression experiment
 composes the hash from compressions, each a query to the lazily sampled compression function.
@@ -242,7 +243,8 @@ theorem viewR_cacheMid
 
 /-- Adding the chaining value of `(kk, P ++ [b])` to a table of `Ok` in which `(kk, P)` has a
 chaining value and `(kk, P ++ [b])` none keeps it `Ok`. -/
-theorem ok_cacheMid {c : tapeSpec.QueryCache} (hc : Ok c) {kk : StartB} {P : List (Vector UInt64 16)}
+theorem ok_cacheMid {c : tapeSpec.QueryCache} (hc : Ok c) {kk : StartB}
+    {P : List (Vector UInt64 16)}
     {b : Vector UInt64 16} {h y : Vector UInt64 8} (hcv : IsCV c (kk, P) h)
     (habs : c (midPt (kk, P ++ [b])) = none) :
     Ok (c.cacheQuery (midPt (kk, P ++ [b])) y) := by
@@ -419,15 +421,18 @@ theorem roM_none {ch : ChainPt} {c : tapeSpec.QueryCache} (h : c (midPt ch) = no
 theorem run_compressB (x : Input UInt64) (ρ : compSpec.QueryCache) :
     (simulateQ compSpec.romImpl (compressB x : OracleComp Security.Compression.gameSpec _)).run ρ =
       (roB x).run ρ := by
-  have h : (simulateQ compSpec.romImpl (liftM (Security.Compression.gameSpec.query (.inr (.blake2b x))) :
-      OracleComp Security.Compression.gameSpec _)).run ρ = (compSpec.randomOracle (.blake2b x)).run ρ := by
+  have h : (simulateQ compSpec.romImpl
+      (liftM (Security.Compression.gameSpec.query (.inr (.blake2b x))) :
+        OracleComp Security.Compression.gameSpec _)).run ρ =
+      (compSpec.randomOracle (.blake2b x)).run ρ := by
     simp
   exact h
 
 /-- One compression of the experiment, then a continuation. -/
 theorem run_compressB_bind {β : Type} (x : Input UInt64)
     (k : Vector UInt64 8 → OracleComp Security.Compression.gameSpec β) (ρ : compSpec.QueryCache) :
-    (simulateQ compSpec.romImpl ((compressB x : OracleComp Security.Compression.gameSpec _) >>= k)).run ρ =
+    (simulateQ compSpec.romImpl
+      ((compressB x : OracleComp Security.Compression.gameSpec _) >>= k)).run ρ =
       (roB x).run ρ >>= fun z => (simulateQ compSpec.romImpl (k z.1)).run z.2 := by
   rw [simulateQ_bind, StateT.run_bind, run_compressB]
 
@@ -468,7 +473,8 @@ theorem fin_le
     Pr{let z ← (simulateQ tapeSpec.randomOracle (tFin p)).run c}[
         Q (z.1, viewR z.2) ∧ ¬ Bad z.2] ≤
       Pr{let z ← (simulateQ compSpec.romImpl ((compressB (finQ h b key msg) :
-        OracleComp Security.Compression.gameSpec _) >>= fun w => pure (fin w))).run (viewR c)}[Q z] := by
+        OracleComp Security.Compression.gameSpec _) >>= fun w => pure (fin w))).run
+          (viewR c)}[Q z] := by
   have hρ : viewR c (.blake2b (finQ h b key msg)) =
       (c (.inl p)).map fun r => wordsOf UInt64 (outBytes p r) := by
     rw [viewR_b_of (ch := (startOf p, P)) hcv (fun ch₁ h₁ => chain_unique hb h₁ hcv),

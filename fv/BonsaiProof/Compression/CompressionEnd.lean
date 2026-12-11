@@ -106,7 +106,8 @@ theorem simulateQ_romImpl_rhoR {α : Type} (oa : OracleComp xSpec α) :
   (QueryImpl.simulateQ_compose _ _ _).symm
 
 /-- A run that starts by sampling samples first and leaves the table unchanged. -/
-theorem run'_liftM_bind {α β : Type} (p : ProbComp β) (f : β → OracleComp Security.Compression.gameSpec α)
+theorem run'_liftM_bind {α β : Type} (p : ProbComp β)
+    (f : β → OracleComp Security.Compression.gameSpec α)
     (c : compSpec.QueryCache) :
     (simulateQ compSpec.romImpl (liftM p >>= f)).run' c =
       p >>= fun x => (simulateQ compSpec.romImpl (f x)).run' c := by
