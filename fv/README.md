@@ -87,7 +87,7 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiProof/Numerics/`](BonsaiProof/Numerics) | `BonsaiProof` | Arithmetic at Bonsai's parameters: the acceptance probability of the counter search, FORS coverage at the signing budgets, and the constants of the security bounds |
 | [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, completeness, domain separation, the honest structure, extraction, and the hash calls of the signer |
 | [`BonsaiProof/StandardModel/`](BonsaiProof/StandardModel) | `BonsaiProof` | The standard-model theorem T6-B: the game hops, the reductions to the hash-function notions, the bound, and the target and query counts of its adversaries |
-| [`BonsaiProof/ROM/`](BonsaiProof/ROM) | `BonsaiProof` | The random-oracle model: generic lemmas about a lazily sampled random oracle, the EU-CMA experiment with the owner of every hash query, its run with the honest structure computed before the adversary, and the bound on the collisions of F, H and T with the extraction theorem on the run |
+| [`BonsaiProof/ROM/`](BonsaiProof/ROM) | `BonsaiProof` | The random-oracle model: generic lemmas about a lazily sampled random oracle, the EU-CMA experiment with the owner of every hash query, its run with the honest structure computed before the adversary, the extraction theorem on the run, the bound of each event of a winning run, and their sum, the security bounds of custody and regular keys |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
 | [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release`, one `#release` line for each release theorem, and the axioms of the standard-model theorem and of the main results that are not release theorems |
 | [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
@@ -148,6 +148,36 @@ The adversaries stay within the target counts of Table 2 of the roadmap at Bonsa
 
 T6-B is not a release theorem: it is an inequality between advantages, not a security level. [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) states it for the two key modes (`t6b_custody`, `t6b_regular`), and `Audit.lean` prints its axioms.
 
+## The random-oracle bounds
+
+`BonsaiProof/ROM/` proves the security theorems of the two key modes, `custody_release` and `regular_release` in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean). Both are release theorems.
+
+**The model.** The experiment is single-key EU-CMA at the byte level, in the classical random-oracle model (`BonsaiSpec/Security/Games.lean`, `BonsaiSpec/Security/Oracle.lean`): every hash query of key generation, of the signing oracle, of the adversary and of the final verification is answered by a lazily sampled uniform function, one for each primitive, key and personalization. The adversary signs and forges pairs of a context and a message. Its cost `q` is the number of its hash queries, including those that verify its output, and `qs` is the number of its signing queries with a context of at most 255 bytes. A signing query with a longer context is refused without a hash query, and is not counted.
+
+**The statements.** For `qs` within the signing budget of the key mode, the advantage is at most `c · q / 2^160 + η q qs`, and `η q qs ≤ 2^-160` for `q ≤ 2^160`:
+
+| Theorem | Key mode | Signing budget | `c` | `η q qs` |
+| --- | --- | --- | --- | --- |
+| `custody_release` | custody | `2^28` | `41/8 + 2/2^160` | `2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513` |
+| `regular_release` | regular | `2^21` | `109/16 + 2/2^160` | `2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513` |
+
+A forger that succeeds with probability close to 1 therefore needs about `2^160 / c` hash queries. The security level `160 − log₂ c` is about 157.64 bits for a custody key and about 157.23 bits for a regular key, against the 160-bit target of the specification.
+
+**The proof.** It is the direct finish: every event of a winning run is bounded on its own, against all `q` hash queries, and the bounds are added. The run computes the honest structure of the key before the adversary starts, so that every honest value is in the cache of the oracle, with the owner of every hash query on record ([`DirectRun.lean`](BonsaiProof/ROM/DirectRun.lean)). By the extraction theorem on the run, a win shows one of six events:
+
+| Event | Bound | File |
+| --- | --- | --- |
+| a collision with an honest call of F, H or T | `q / 2^160` | `CollisionBound.lean` |
+| a second preimage of the accepted digit hash | `q / 2^160` | `DigitTarget.lean` |
+| a hash query whose input is a hidden chain value or an unrevealed FORS secret | `q / 2^160 + q / 2^320 + 1 / 2^1496310` | `HiddenBound.lean` |
+| an exhausted counter search | `1 / 2^1496310` | `Exhaustion.lean` |
+| an output of H equal to a derived sibling | `q / 2^160` for a regular key, 0 for a custody key | `SiblingPreimage.lean` |
+| a forged digest covered by the revealed FORS secrets | custody: `17/8 · q / 2^160 + q / 2^320` and the two 512-bit terms of `η`; regular: `45/16 · q / 2^160 + q / 2^320` and the two 512-bit terms of `η` | `CoverageCustodyBound.lean`, `CoverageRegularBound.lean` |
+
+The constant is the sum of the linear terms: `41/8 = 3 + 17/8` for a custody key and `109/16 = 4 + 45/16` for a regular key, and the two terms `q / 2^320` give the summand `2/2^160` of `c` ([`DirectAssembly.lean`](BonsaiProof/ROM/DirectAssembly.lean), with the arithmetic of [`FinishConstants.lean`](BonsaiProof/Numerics/FinishConstants.lean)). Each of the two terms `q / 2^320` is the loss of the hop for the key `K` of the seed derivation: a hash query keyed by `K` has probability at most `q / 2^320`. A hash query keyed by SK.prf, or with the payload SK.seed at the address of a secret, has probability at most `q / 2^160 + q / 2^320` ([`KeyHops.lean`](BonsaiProof/ROM/KeyHops.lean)). In the coverage bound of a custody key, `17/8` is 1 for a query keyed by SK.prf, 1 for a guessed randomizer and `1/8` for the covered digests; for a regular key, whose signer searches for a randomizer with a live position, `45/16` is 1 for SK.prf, `25/16` for an accepted randomizer that the adversary prepared and `1/4` for the covered digests.
+
+The event bounds are stated on the message with its context M', as the standard-model theorem is. The signing log of a run is read over M': a refused signing query has no entry in it, and the pair of a forgery is fresh exactly when its M' is.
+
 ## Security statements
 
 `BonsaiSpec/Security` states what the development claims, as definitions of type `Prop`.
@@ -158,7 +188,7 @@ T6-B is not a release theorem: it is an inequality between advantages, not a sec
 - `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
 - `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
 
-The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. After them come `#print axioms` lines for the generic results, the numerics and the main lemmas about the specification, and then the standard-model theorem and the counts of its adversaries; none of these is a release theorem.
+The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof: `completeness`, and the security theorems `custody_release` and `regular_release`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem. After them come `#print axioms` lines for the generic results, the numerics and the main lemmas about the specification, then the standard-model theorem and the counts of its adversaries, and then the bounds of the random-oracle model that the security theorems add up; none of these is a release theorem.
 
 ## Checks
 
