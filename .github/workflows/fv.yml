@@ -29,8 +29,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Reviewed BonsaiSpec/ hashes, no sorry, no axiom, and no import of the oracle declaration
-      # from the standard-model modules.
+      # Reviewed hashes of BonsaiSpec/ and BonsaiProof/Theorems.lean, no sorry, no axiom, and no
+      # import of the oracle declaration from the standard-model modules.
       - run: python3 -I fv/scripts/ci_checks.py
 
   build:

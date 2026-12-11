@@ -1,5 +1,6 @@
 import BonsaiSpec.Security.Statements
 import BonsaiSpec.Security.Compression
+import BonsaiProof.Theorems
 
 /-!
 # Audit
@@ -32,7 +33,8 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
   On success it logs one info line `release: thm : Statement — axioms: …`. On failure it reports
   every failed check in one error, which fails the build.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
-  `BonsaiProof/Theorems.lean`.
+  `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems are declared
+  in the namespace `BonsaiProof`, which this file opens.
 -/
 
 namespace Audit
@@ -112,5 +114,11 @@ def elabRelease : CommandElab := fun stx => do
       throwError (m!"release check failed for {.ofConstName thm}:" ++
         MessageData.joinSep (errors.toList.map (m!"\n- " ++ ·)) "")
     logInfo m!"release: {.ofConstName thm} : {stmt} — axioms: {names axioms}"
+
+open BonsaiProof
+
+/-! ## Completeness -/
+
+#release completeness
 
 end Audit

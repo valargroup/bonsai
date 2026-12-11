@@ -105,4 +105,4 @@ The specification in `BonsaiSpec/Scheme` takes the hash family as a parameter, `
 
 ## Checks
 
-In `fv/`, `lake build --wfail` builds both libraries, and `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs both.
+In `fv/`, `lake build --wfail` builds both libraries, and `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs both.

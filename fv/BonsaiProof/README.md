@@ -26,4 +26,5 @@ BonsaiProof/
     SpecLemmas.lean        -- the counter search, the Merkle trees (`subtree_fst`, `rootFromPath_run`, `prunedSubtree_fst`), the chains (`chain_run`), and the components of the signer and of the verifier
     OneTimeUse.lean        -- OTS1 and OTS2: a one-time key signs one node (`signMessageWithContext_signedAt`) and releases one counter and one set of chain values (`otsCounter_eq_some`, `signDetail_release_unique`)
     Functional.lean        -- completeness (`sign_complete`, `verify_sign`), determinism of signing (`sign_deterministic`), the verifier's independence of the key mode (`verify_mode_independent`), the sizes of a signature and a public key
+  Theorems.lean            -- the released theorems, each at its full type, with a proof of one line that names the theorem that carries the proof
 ```
