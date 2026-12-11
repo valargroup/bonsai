@@ -223,9 +223,9 @@ noncomputable def viewR (c : tapeSpec.QueryCache) : compSpec.QueryCache := Query
       let ch := Classical.choose h
       if x.f = true then
         match decodeFinal 0 [ch.2] x.m x.t with
-        | some (_, msg) =>
-          (c (.inl (.blake2s ch.1 msg))).bind fun r =>
-            (c (tailPt (ch.1, msg))).map fun v => joinS (r, v)
+        | some km =>
+          (c (.inl (.blake2s ch.1 km.2))).bind fun r =>
+            (c (tailPt (ch.1, km.2))).map fun v => joinS (r, v)
         | none => c (ownPt (.blake2s x))
       else c (ownPt (.blake2s x))
     else c (ownPt (.blake2s x))

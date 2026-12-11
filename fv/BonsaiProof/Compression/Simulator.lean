@@ -258,11 +258,11 @@ def core₀ : SimCore := { chainsS := fun _ => none, chains := chains₀ }
 /-- The start of BLAKE2s whose initial chaining value is `h`, if it is one of the scheme. -/
 def startS? (h : Vector UInt32 8) : Option StartS := startsS.find? fun p => decide (h = initS p)
 
-/-- A rerouted BLAKE2s compression: the query to the oracle at the point, completed with the
-simulator's last 12 digest bytes at the point. -/
+/-- A rerouted BLAKE2s compression: the simulator's last 12 digest bytes at the point, and the
+query to the oracle at the point, joined to a chaining value. -/
 def finS (p : TailPt) : OracleComp tapeSpec (Vector UInt32 8) := do
-  let r ← tFinS p
   let v ← tTail p
+  let r ← tFinS p
   pure (joinS (r, v))
 
 /-- One BLAKE2s compression. A final compression at the chaining value of a known chain that
@@ -466,14 +466,15 @@ theorem isQueryBoundP_finB (p : Point) : IsQueryBoundP (finB p) IsFinQ 1 := by
 /-- A rerouted BLAKE2s compression makes one hash query. -/
 theorem isQueryBoundP_finS (p : TailPt) : IsQueryBoundP (finS p) IsFinQ 1 := by
   unfold finS
+  rw [← Nat.zero_add 1]
+  refine isQueryBoundP_bind
+    (show IsQueryBoundP (tTail _) IsFinQ 0 from
+      (isQueryBoundP_query_iff _ _ _).2 fun h => by simp [IsFinQ] at h) fun v _ => ?_
   rw [← Nat.add_zero 1]
   exact isQueryBoundP_bind
     (show IsQueryBoundP (tFinS _) IsFinQ 1 from
       (isQueryBoundP_query_iff _ _ _).2 fun _ => Nat.one_pos)
-    fun r _ => ROM.isQueryBoundP_bind_zero_right
-      (show IsQueryBoundP (tTail _) IsFinQ 0 from
-        (isQueryBoundP_query_iff _ _ _).2 fun h => by simp [IsFinQ] at h)
-      fun _ => isQueryBoundP_pure _ _ _
+    fun r _ => isQueryBoundP_pure _ _ _
 
 /-- A BLAKE2s step of the simulator makes at most one hash query. -/
 theorem isQueryBoundP_stepS (x : Input UInt32) (s : SimCore) :
