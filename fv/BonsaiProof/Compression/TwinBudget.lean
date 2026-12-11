@@ -314,25 +314,26 @@ theorem direct_uniformSample {ι : Type} {spec : OracleSpec.{0, 0} ι}
     direct.B 0 ((uniformSampleImpl (spec := spec)).liftTarget (OracleComp xSpec) t) :=
   direct_liftM _
 
-/-- **The compression queries of `game1X`** are at most the cost of the adversary. -/
-theorem isQueryBoundP_game1X {A : Security.Compression.Adversary} {q qs : ℕ}
-    (hA : A.QueryBound q qs) (mode : Mode) :
-    IsQueryBoundP (game1X mode A) (isDirect · = true) q := by
+/-- The game of `game1X` from the public seed and SK.prf costs at most the cost of the
+adversary. -/
+theorem budget_body1 {A : Security.Compression.Adversary} {q qs : ℕ}
+    (hA : A.QueryBound q qs) (mode : Mode) (S skPrf : Node) :
+    (direct.stateT secSpec.QueryCache).B q
+      (seedsRunC ⟨fun t => liftM (unifX t)⟩ ⟨fun x => liftM (compX x)⟩
+        (hashesC.map (MonadHom.ofLift (OracleComp xSpec) M1))
+        (routedM (hashesX.map (MonadHom.ofLift (OracleComp xSpec) M1)) S
+          (fun A => lazy1 (S, A)) (key20M (hashesX.map (MonadHom.ofLift (OracleComp xSpec) M1))))
+        A { mode, S, skSeed := zeroNode, skPrf }) := by
   let b := direct.stateT secSpec.QueryCache
   have hHx : ∀ p, b.B 0 ((hashesX.map (MonadHom.ofLift (OracleComp xSpec) M1)).query p) :=
     fun p => direct.stateT_liftM (direct_hashesX p)
   have hC : hashesC.map (MonadHom.ofLift (OracleComp xSpec) M1) =
       @Hashes.compression M1 _ ⟨fun x => (liftM (compX x) : M1 _)⟩ :=
     compression_map _ ⟨fun x => compX x⟩ _ fun _ => rfl
-  rw [← direct_iff]
-  unfold game1X
   rw [hC]
-  refine direct.map _ ((?_ : b.B q _) ∅)
-  refine b.zero_bind (direct.stateT_liftM (direct_liftM _)) fun S => ?_
-  refine b.zero_bind (direct.stateT_liftM (direct_liftM _)) fun skPrf => ?_
-  refine b.map _ (b.seedsRunC ⟨fun t => liftM (unifX t)⟩ ⟨fun x => liftM (compX x)⟩ _
+  refine b.seedsRunC ⟨fun t => liftM (unifX t)⟩ ⟨fun x => liftM (compX x)⟩ _
     (fun t => direct.stateT_liftM (direct_unifX t))
-    (fun x => direct.stateT_liftM (direct_compX x)) (fun p => ?_) hA _)
+    (fun x => direct.stateT_liftM (direct_compX x)) (fun p => ?_) hA _
   cases p with
   | blake2s person input =>
     change b.B 0 (match secretCall S (.blake2s person input) with
@@ -350,6 +351,18 @@ theorem isQueryBoundP_game1X {A : Security.Compression.Adversary} {q qs : ℕ}
     split
     · exact hHx _
     · exact hHx _
+
+/-- **The compression queries of `game1X`** are at most the cost of the adversary. -/
+theorem isQueryBoundP_game1X {A : Security.Compression.Adversary} {q qs : ℕ}
+    (hA : A.QueryBound q qs) (mode : Mode) :
+    IsQueryBoundP (game1X mode A) (isDirect · = true) q := by
+  let b := direct.stateT secSpec.QueryCache
+  rw [← direct_iff]
+  unfold game1X
+  refine direct.map _ ((?_ : b.B q _) ∅)
+  refine b.zero_bind (direct.stateT_liftM (direct_liftM _)) fun S => ?_
+  refine b.zero_bind (direct.stateT_liftM (direct_liftM _)) fun skPrf => ?_
+  exact b.map _ (budget_body1 hA mode S skPrf)
 
 /-- The run of a sampled value under a state over the oracles of the proof. -/
 theorem run_liftM_prob {α σ : Type} (x : ProbComp α) (s : σ) :
