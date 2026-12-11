@@ -273,4 +273,8 @@ theorem simulateQ_evalAt_udDist (g : Table) (k : ℕ) (mode : Mode)
   refine bind_congr fun z => congrArg pure ?_
   exact udFin_ofTrace (hashesAt g) S _ _ _ _ _ _
 
+/- The program is not unfolded outside its lemmas: unfolding it evaluates the sampler of a table
+of all addresses. -/
+attribute [irreducible] udDist
+
 end BonsaiProof.Compression
