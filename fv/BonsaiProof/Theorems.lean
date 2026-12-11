@@ -2,6 +2,8 @@ import BonsaiSpec.Security.Statements
 import BonsaiProof.Scheme.Functional
 import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
+import BonsaiProof.ROM.SharedAssembly
+import BonsaiProof.ROM.SharedPrfAssembly
 
 /-!
 # Theorems
@@ -54,10 +56,19 @@ theorem t6b_regular :
 `custody_release` and `regular_release` are the security theorems of the two key modes, with the
 constants written out. They are proven by the direct finish
 (`BonsaiProof/ROM/DirectAssembly.lean`): each class of events of a winning run is bounded in the
-random-oracle model on its own, against all `q` hash queries, and the bounds are added
-(`BonsaiSpec/Security/Statements.lean`, "How the bounds are proven: three finishes"). The theorem
-of the finish that proves each states the exponent of the lower-order term as `exhaustionBits`,
-whose value 1496310 the statement here writes out. -/
+random-oracle model on its own, against all `q` hash queries, and the bounds are added.
+
+`custody_release_shared` and `regular_release_shared` are the same statements at the smaller
+constants of the shared-budget finish (`BonsaiProof/ROM/SharedAssembly.lean`): the events that
+are hits of a value fixed before the adversary runs are charged to one budget of `q` queries.
+`custody_release_shared_prf` and `regular_release_shared_prf` are the statements at the constants
+of that finish with the query keyed by SK.prf on the same budget
+(`BonsaiProof/ROM/SharedPrfAssembly.lean`). The module docstring of
+`BonsaiSpec/Security/Statements.lean` compares the finishes ("How the bounds are proven: three
+finishes").
+
+The theorem of the finish that proves each states the exponent of the lower-order term as
+`exhaustionBits`, whose value 1496310 the statement here writes out. -/
 
 /-- **Security of custody keys.** In the classical random-oracle model, for a single custody key
 and every adversary that makes at most `q` hash queries, including those that verify its output,
@@ -90,5 +101,72 @@ theorem regular_release :
       2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
         ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 :=
   BonsaiProof.ROM.regularBound
+
+/-- **Security of custody keys, shared budget.** The statement of `custody_release` with
+`c = 25/8 + 2 / 2^160`: for a single custody key and every adversary that makes at most `q` hash
+queries, including those that verify its output, and at most `qs ≤ 2^28` signing queries with a
+context of at most 255 bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513`, `c = 25/8 + 2 / 2^160`.
+
+The collisions of F, H and T, the digit-hash collision and the guessed randomizers are charged to
+one query budget. The constant `c` is about 3.125, so the security level `160 − log₂ c` is about
+158.36 bits. The proof is `custodyBoundShared` of `BonsaiProof/ROM/SharedAssembly.lean`. -/
+theorem custody_release_shared :
+    BonsaiSpec.Security.Statements.CustodyBound (25 / 8 + 2 / 2 ^ 160) 0 fun q qs =>
+      2 / 2 ^ 1496310 + (q * qs : ℕ) / 2 ^ 512 + ((q + qs) ^ 2 : ℕ) / 2 ^ 513 :=
+  BonsaiProof.ROM.custodyBoundShared
+
+/-- **Security of regular keys, shared budget.** The statement of `regular_release` with
+`c = 59/16 + 2 / 2^160`: for a single regular key and every adversary that makes at most `q` hash
+queries, including those that verify its output, and at most `qs ≤ 2^21` signing queries with a
+context of at most 255 bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513`,
+  `c = 59/16 + 2 / 2^160`.
+
+The collisions of F, H and T, the digit-hash collision, the preimage of a derived sibling and the
+accepted randomizers are charged to one query budget. The constant `c` is about 3.6875, so the
+security level `160 − log₂ c` is about 158.12 bits.
+The proof is `regularBoundShared` of `BonsaiProof/ROM/SharedAssembly.lean`. -/
+theorem regular_release_shared :
+    BonsaiSpec.Security.Statements.RegularBound (59 / 16 + 2 / 2 ^ 160) 0 fun q qs =>
+      2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
+        ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 :=
+  BonsaiProof.ROM.regularBoundShared
+
+/-- **Security of custody keys, shared budget with the query keyed by SK.prf.** The statement of
+`custody_release` with `c = 17/8 + 2 / 2^160`: for a single custody key and every adversary that
+makes at most `q` hash queries, including those that verify its output, and at most `qs ≤ 2^28`
+signing queries with a context of at most 255 bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513`, `c = 17/8 + 2 / 2^160`.
+
+The collisions of F, H and T, the digit-hash collision, the guessed randomizers and the query
+keyed by SK.prf are charged to one query budget. The constant `c` is about 2.125, so the security
+level `160 − log₂ c` is about 158.91 bits.
+The proof is `custodyBoundPrf` of `BonsaiProof/ROM/SharedPrfAssembly.lean`. -/
+theorem custody_release_shared_prf :
+    BonsaiSpec.Security.Statements.CustodyBound (17 / 8 + 2 / 2 ^ 160) 0 fun q qs =>
+      2 / 2 ^ 1496310 + (q * qs : ℕ) / 2 ^ 512 + ((q + qs) ^ 2 : ℕ) / 2 ^ 513 :=
+  BonsaiProof.ROM.custodyBoundPrf
+
+/-- **Security of regular keys, shared budget with the query keyed by SK.prf.** The statement of
+`regular_release` with `c = 45/16 + 2 / 2^160`: for a single regular key and every adversary that
+makes at most `q` hash queries, including those that verify its output, and at most `qs ≤ 2^21`
+signing queries with a context of at most 255 bytes, the EU-CMA advantage is at most
+
+  `c · q / 2^160 + 2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513`,
+  `c = 45/16 + 2 / 2^160`.
+
+The collisions of F, H and T, the digit-hash collision, the preimage of a derived sibling, the
+accepted randomizers and the query keyed by SK.prf are charged to one query budget. The constant
+`c` is about 2.8125, so the security level `160 − log₂ c` is about 158.51 bits.
+The proof is `regularBoundPrf` of `BonsaiProof/ROM/SharedPrfAssembly.lean`. -/
+theorem regular_release_shared_prf :
+    BonsaiSpec.Security.Statements.RegularBound (45 / 16 + 2 / 2 ^ 160) 0 fun q qs =>
+      2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
+        ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 :=
+  BonsaiProof.ROM.regularBoundPrf
 
 end BonsaiProof

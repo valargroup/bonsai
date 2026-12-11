@@ -13,6 +13,8 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.StandardModel.CollisionTargetCounts
 import BonsaiProof.StandardModel.OpenPreTargetCounts
 import BonsaiProof.ROM.DirectAssembly
+import BonsaiProof.ROM.SharedAssembly
+import BonsaiProof.ROM.SharedPrfAssembly
 import BonsaiProof.ROM.LeakageCount
 
 /-!
@@ -46,9 +48,13 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
   On success it logs one info line `release: thm : Statement — axioms: …`. On failure it reports
   every failed check in one error, which fails the build.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
-  `BonsaiProof/Theorems.lean`: `completeness` (both key modes), and the security theorems
-  `custody_release` and `regular_release` of the two key modes in the classical random-oracle
-  model. The release theorems are declared in the namespace `BonsaiProof`, which this file opens.
+  `BonsaiProof/Theorems.lean`: `completeness` (both key modes), and the security theorems of the
+  two key modes in the classical random-oracle model. These are `custody_release` and
+  `regular_release` (the direct finish), `custody_release_shared` and `regular_release_shared`
+  (the shared-budget finish), and `custody_release_shared_prf` and `regular_release_shared_prf`
+  (the shared-budget finish with the query keyed by SK.prf). The three finishes bound the events
+  of one winning run in different ways and prove the same statements at different constants. The
+  release theorems are declared in the namespace `BonsaiProof`, which this file opens.
 - The sections on the generic results, the numerics and the lemmas about the specification
   print the axioms of the main results with `#print axioms`. They are not release statements,
   and the lines are not checks: they put the axioms of each result in the build log.
@@ -146,12 +152,18 @@ open BonsaiProof
 
 /-! ## Security
 
-The security theorems of the two key modes in the classical random-oracle model, `custody_release`
-and `regular_release` (the direct finish). `BonsaiProof/Theorems.lean` states them and says how
-each is proven. -/
+The security theorems of the two key modes in the classical random-oracle model: `custody_release`
+and `regular_release` (the direct finish), `custody_release_shared` and `regular_release_shared`
+(the shared-budget finish), and `custody_release_shared_prf` and `regular_release_shared_prf` (the
+shared-budget finish with the query keyed by SK.prf). `BonsaiProof/Theorems.lean` states them and
+says how each is proven. -/
 
 #release custody_release
 #release regular_release
+#release custody_release_shared
+#release regular_release_shared
+#release custody_release_shared_prf
+#release regular_release_shared_prf
 
 /-! ## Generic results and numerics (not release statements)
 
@@ -272,10 +284,10 @@ regular key (`BonsaiProof/StandardModel/PrfQueries.lean`). -/
 
 /-! ## The bounds of the random-oracle model (not release statements)
 
-The security theorems `custody_release` and `regular_release` add up bounds on the events of a
-winning run of the experiment against a lazily sampled random oracle
-(`BonsaiProof/ROM/DirectAssembly.lean`). The lines below print the axioms of these bounds, each
-for an adversary of cost at most `q`:
+The security theorems add up bounds on the events of a winning run of the experiment against a
+lazily sampled random oracle (`BonsaiProof/ROM/DirectAssembly.lean`,
+`BonsaiProof/ROM/SharedAssembly.lean`, `BonsaiProof/ROM/SharedPrfAssembly.lean`). The lines below
+print the axioms of these bounds, each for an adversary of cost at most `q`:
 
 - two honest calls of F, H or T collide, with probability at most `q / 2^160` (O1, and on the
   run of the experiment DIRECT-COLL), where every honest call is the only one at its role and
@@ -288,7 +300,13 @@ for an adversary of cost at most `q`:
 - a hash query whose input is a hidden chain value or an unrevealed FORS secret;
 - a forged digest covered by the FORS secrets that the signatures reveal (B3), for the two key
   modes;
-- the sum of these (DIRECT) and the constants of the two key modes (NUM3).
+- the sum of these (DIRECT) and the constants of the two key modes (NUM3);
+- the bounds of the shared-budget finish: the collisions of F, H and T, the second preimage of
+  the accepted digit hash and the preimage of a derived sibling together, with probability at
+  most `q / 2^160`; these with the guessed randomizers of a custody key, and with the accepted
+  randomizers of a regular key; the expected cost of the query log for SK.prf, and the two
+  bounds with the query keyed by SK.prf on the same budget; the constants of the two shared
+  finishes (NUM3).
 
 The last line is the leakage count (LEAK): for a regular key the accepted digest of the randomizer
 search is independent of the number of rejected candidates, up to the events of the coverage
@@ -311,6 +329,16 @@ bound. It is not part of the security theorems. -/
 #print axioms BonsaiProof.ROM.bound_of_coverage
 #print axioms BonsaiProof.ROM.custodyBound
 #print axioms BonsaiProof.ROM.regularBound
+#print axioms BonsaiProof.ROM.prEvent_targetWin_le
+#print axioms BonsaiProof.ROM.prEvent_targetWin_or_guess_le
+#print axioms BonsaiProof.ROM.prEvent_targetWin_or_badAt_le
+#print axioms BonsaiProof.ROM.tsum_prfCost_directRunL_le
+#print axioms BonsaiProof.ROM.prEvent_targetWin_or_guess_or_prf_le
+#print axioms BonsaiProof.ROM.prEvent_targetWin_or_badAt_or_prf_le
+#print axioms BonsaiProof.ROM.custodyBoundShared
+#print axioms BonsaiProof.ROM.regularBoundShared
+#print axioms BonsaiProof.ROM.custodyBoundPrf
+#print axioms BonsaiProof.ROM.regularBoundPrf
 #print axioms BonsaiProof.ROM.Leakage.prEvent_findRandomizer_count
 
 end Audit
