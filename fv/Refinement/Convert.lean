@@ -1,13 +1,15 @@
 import Extracted.Funs
 import Refinement.Bytes
+import Refinement.Readers
 import BonsaiSpec.Concrete.Scheme
 
 /-!
 # Conversions between the Aeneas model and the specification
 
-The values of the Rust verifier as values of `BonsaiSpec.Scheme`:
+The values of the Rust verifier as values of `BonsaiSpec.Scheme`, beside `node` of
+`Refinement/Readers.lean`, a Rust `[u8; 20]` as a `Node`:
 
-- `node`, `u32`: a Rust `[u8; 20]` and a Rust `u32` as a `Node` and a `UInt32`;
+- `u32`: a Rust `u32` as a `UInt32`;
 - `nodes`: a list of Rust nodes as an `Array Node`;
 - `addrType`: a Rust `Kind` as an `AddrType`;
 - `PosRel`: a Rust `Position` and a `Position` of the specification name the same leaf;
@@ -30,9 +32,6 @@ open BonsaiSpec.Scheme
 open zpq_blake2_160
 
 /-! ## Definitions -/
-
-/-- A Rust node as a specification node. -/
-def node (a : Std.Array U8 20#usize) : Node := ⟨ofArray a, size_ofArray a⟩
 
 /-- A Rust `u32` as a `UInt32`. -/
 def u32 (x : U32) : UInt32 := UInt32.ofBitVec x.bv
@@ -264,6 +263,15 @@ theorem bits_step (v x k : Nat) (hv : v < 2 ^ 31) :
 /-- The public key in a Rust `[u8; 40]`. -/
 def pkOf (a : Std.Array U8 40#usize) : PublicKey :=
   { S := nodeAt (ofArray a) 0, root := nodeAt (ofArray a) 20 }
+
+/-- A Rust position whose layer is 0, 1 or 2 as a specification position: the same layer, tree
+and leaf. -/
+def positionOf (key : hash.Position) (h : key.layer.val < 3) : Position :=
+  { layer := ⟨key.layer.val, h⟩, tree := u32 key.tree, leaf := u32 key.leaf }
+
+/-- A Rust position is related to its specification position. -/
+theorem posRel_positionOf (key : hash.Position) (h : key.layer.val < 3) :
+    PosRel key (positionOf key h) := ⟨rfl, rfl, rfl⟩
 
 /-- The bytes of the node read at an offset inside a list. -/
 theorem toArray_nodeAt (l : List U8) (k : Nat) (h : k + 20 ≤ l.length) :
