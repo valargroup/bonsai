@@ -196,6 +196,19 @@ instance : DecidableEq innerSpec.Domain :=
 instance : DecidableEq tapeSpec.Domain :=
   inferInstanceAs (DecidableEq (Point ⊕ (Security.Compression.Query ⊕ (ChainPt ⊕ TailPt))))
 
+instance instSampleableMidTail : (t : (midSpec + tailSpec).Domain) →
+    SampleableType ((midSpec + tailSpec).Range t)
+  | .inl _ => inferInstanceAs (SampleableType (Vector UInt64 8))
+  | .inr _ => inferInstanceAs (SampleableType (Vector UInt8 12))
+
+instance instSampleableInner : (t : innerSpec.Domain) → SampleableType (innerSpec.Range t)
+  | .inl x => inferInstanceAs (SampleableType x.Out)
+  | .inr t => instSampleableMidTail t
+
+instance instSampleableTape : (t : tapeSpec.Domain) → SampleableType (tapeSpec.Range t)
+  | .inl p => inferInstanceAs (SampleableType (Oracle.hashSpec.Range p))
+  | .inr t => instSampleableInner t
+
 /-- A query to the hash oracles, in a step of the simulator. -/
 def tFin (p : Point) : OracleComp tapeSpec p.Out := liftM (tapeSpec.query (.inl p))
 
