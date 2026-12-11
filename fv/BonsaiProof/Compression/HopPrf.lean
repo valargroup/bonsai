@@ -838,6 +838,30 @@ theorem prEvent_game1S_le (mode : Mode) (A : Security.Compression.Adversary) {nP
   rw [bLog_probe S hz₁, zero_add, mul_tsum_add_const] at h
   exact h
 
+/-- The logged compressions of BLAKE2b of the ideal end are at most the compressions of BLAKE2b
+of the program over single compressions. -/
+theorem length_bLog_prfLazy_le {α : Type} (X : OracleComp xpSpec α) (s₁ : OCache) {nL : ℕ}
+    (hL : IsQueryBoundP (simulateQ wrapP X) (isCompBK · = true) nL) {z : α × OCache}
+    (hz : z ∈ support (runO ((simulateQ prfLazy X).run' ∅) s₁)) :
+    (bLog z.2.log).length ≤ (bLog s₁.log).length + nL := by
+  have hW := support_eq_of_evalDistEq (defer_evalDistEq X s₁)
+  rw [StateT.run'_eq, runO_map] at hz
+  rw [← hW, support_map] at hz
+  obtain ⟨y, hy, rfl⟩ := hz
+  exact length_bLog_defer_le hL _ hy
+
+/-- The logged compressions of BLAKE2b of `game2P` are at most the compressions of BLAKE2b of
+the program from the public seed. -/
+theorem length_bLog_game2P_le {mode : Mode} {A : Security.Compression.Adversary} {nL : ℕ}
+    (hL : ∀ S, IsQueryBoundP (simulateQ wrapP (prfProg mode A S)) (isCompBK · = true) nL)
+    {z : Bool × OCache} (hz : z ∈ support (runO (game2P mode A) OwnedCache.empty)) :
+    (bLog z.2.log).length ≤ nL := by
+  simp only [game2P, runO_bind, runO_liftM, bind_map_left, game2P_body,
+    mem_support_bind_iff] at hz
+  obtain ⟨S, -, z₁, hz₁, hz⟩ := hz
+  have h := length_bLog_prfLazy_le (prfProg mode A S) z₁.2 (hL S) hz
+  rwa [bLog_probe S hz₁, zero_add] at h
+
 /-- **The bound of the hop for SK.prf**: `2^-160` times the expected number of logged points of
 the class in the ideal end, and `2^-512` for each pair of a hidden call inside a chain and a
 compression of BLAKE2b, another such hidden call or a role. -/
