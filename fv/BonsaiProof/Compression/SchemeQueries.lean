@@ -11,7 +11,7 @@ that every query is at a good point (`GoodH`).
 - `keyGen_charge`, `keyGen_chargeS`: key generation costs at most `2^64` chaining values of
   BLAKE2b and makes at most `3 + 2^16 · 427` hashes.
 - `sign_charge`, `sign_chargeS`: signing a message with its context of fewer than `2^64` bytes
-  costs at most `2^96` chaining values of BLAKE2b and makes at most `2^38` hashes.
+  costs at most `2^96` chaining values of BLAKE2b and makes at most `2^35` hashes.
 - `sign_refused`: a signing query with a context of more than 255 bytes makes no query.
 - `keyGen_good`, `sign_good`, `verify_good`: every query of key generation, signing and
   verification is at a good point.
@@ -483,7 +483,7 @@ theorem xmssSign_within {k : Seeds} (hR : Roles P k.S)
   · exact Within.pure _ _
   · exact (xmssTree_within hR hsib p).bind fun _ => Within.pure _ 0
 
-/-- Signing a message with its context makes at most `2^38` queries when its calls satisfy
+/-- Signing a message with its context makes at most `2^35` queries when its calls satisfy
 `P`. -/
 theorem signMessageWithContext_within {sk : SecretKey} {M : Bytes} (hR : Roles P sk.S)
     (hsib : ∀ A, P (.inr (Call.sibling sk.skPrf sk.S A).point))
@@ -491,7 +491,7 @@ theorem signMessageWithContext_within {sk : SecretKey} {M : Bytes} (hR : Roles P
     (hrand : ∀ c, P (.inr (Call.randomizer sk.skPrf sk.S M c).point))
     (hI : ∀ R, P (.inr (Call.I R sk.publicKey M).point))
     (hD : ∀ R digestI, P (.inr (Call.D R sk.S digestI).point)) :
-    Within P (2 ^ 38) (signMessageWithContext orc sk M) := by
+    Within P (2 ^ 35) (signMessageWithContext orc sk M) := by
   unfold signMessageWithContext findRandomizer smallestCounter
   refine Within.bind_le (searchFrom_within (randomizerCandidate_within hrand hI hD) _ _)
     (fun x _ => ?_) (b := 3 * (2 ^ 32 + 53 * 8 + 2 ^ 16 * 427) + (18 * (2 ^ 10 * 3) + 1)) ?_
@@ -522,7 +522,7 @@ theorem sign_refused {m : Type → Type} [Monad m] [LawfulMonad m] (H : Hashes m
   simp only [sign, signDetail, h, pure_bind]
   rfl
 
-/-- Signing makes at most `2^38` queries when the calls on its message with its context satisfy
+/-- Signing makes at most `2^35` queries when the calls on its message with its context satisfy
 `P`. -/
 theorem sign_within {sk : SecretKey} {ctx M : Bytes} (hR : Roles P sk.S)
     (hsib : ∀ A, P (.inr (Call.sibling sk.skPrf sk.S A).point))
@@ -531,7 +531,7 @@ theorem sign_within {sk : SecretKey} {ctx M : Bytes} (hR : Roles P sk.S)
       P (.inr (Call.randomizer sk.skPrf sk.S M' c).point))
     (hI : ∀ M' R, messageWithContext ctx M = some M' → P (.inr (Call.I R sk.publicKey M').point))
     (hD : ∀ R digestI, P (.inr (Call.D R sk.S digestI).point)) :
-    Within P (2 ^ 38) (sign orc sk ctx M) := by
+    Within P (2 ^ 35) (sign orc sk ctx M) := by
   unfold sign signDetail
   cases hM : messageWithContext ctx M with
   | none => exact Within.bind_le (Within.pure _ 0) (fun _ _ => Within.pure _ 0) (Nat.zero_le _)
@@ -544,7 +544,7 @@ theorem sign_within {sk : SecretKey} {ctx M : Bytes} (hR : Roles P sk.S)
 /-! ## Signing: the statements -/
 
 /-- **Signing is cheap.** Signing a message with its context of fewer than `2^64` bytes makes at
-most `2^38` hash queries, each of at most `|M'| + 1210` bytes and so of at most `2^58` chaining
+most `2^35` hash queries, each of at most `|M'| + 1210` bytes and so of at most `2^58` chaining
 values of BLAKE2b: at most `2^96` in all. -/
 theorem sign_charge (sk : SecretKey) (ctx M : Bytes)
     (hM : ∀ M', messageWithContext ctx M = some M' → M'.size < 2 ^ 64) :
@@ -572,14 +572,14 @@ theorem sign_charge (sk : SecretKey) (ctx M : Bytes)
       (fun _ _ => (Encodings.D_size _ _ _).trans_le (by omega))
     refine (isChargeBound_of_isTotalQueryBound hc.1 (hc.2.mono fun _ ht => wtH_le ht)).mono ?_
     have hB : (M'.size + 1210) / 128 + 1 ≤ 2 ^ 58 := by omega
-    calc 2 ^ 38 * ((M'.size + 1210) / 128 + 1) ≤ 2 ^ 38 * 2 ^ 58 := Nat.mul_le_mul_left _ hB
-      _ = 2 ^ 96 := by norm_num
+    calc 2 ^ 35 * ((M'.size + 1210) / 128 + 1) ≤ 2 ^ 35 * 2 ^ 58 := Nat.mul_le_mul_left _ hB
+      _ ≤ 2 ^ 96 := by norm_num
 
-/-- Signing makes at most `2^38` hashes of BLAKE2s. -/
+/-- Signing makes at most `2^35` hashes of BLAKE2s. -/
 theorem sign_chargeS (sk : SecretKey) (ctx M : Bytes) :
     PFunctor.FreeM.IsChargeBound
       (sign Hashes.oracle sk ctx M : OracleComp Games.gameSpec (Except SignError Signature))
-      wtSH (2 ^ 38) := by
+      wtSH (2 ^ 35) := by
   have hc := sign_within (P := fun _ => True) (sk := sk) (ctx := ctx) (M := M)
     (roles_true sk.S) (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ => trivial) (fun _ _ => trivial)
