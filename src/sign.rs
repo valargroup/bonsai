@@ -73,9 +73,10 @@ pub(crate) fn derive_secrets(
 
 // Never grow the allocation. Reallocating could free a partial signature before it is wiped.
 fn append(out: &mut &mut [u8], field: &[u8]) {
-    out.split_off_mut(..field.len())
-        .expect("signature field exceeds the remaining space")
-        .copy_from_slice(field);
+    let Some(head) = out.split_off_mut(..field.len()) else {
+        panic!("signature field exceeds the remaining space");
+    };
+    head.copy_from_slice(field);
 }
 
 /// A signing key: two secret seeds, the public seed and the prepared top tree.
@@ -348,13 +349,13 @@ impl SigningKey {
     fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
-        for (tree, root_slot) in roots.iter_mut().enumerate() {
+        for tree in 0..FORS_TREES {
             let first = fors::first_leaf(tree);
             let chosen = digest.fors_leaves[tree];
             let (tree_root, path) = self.fors_tree(key, first, chosen);
             append(out, &self.fors_secret(key, first, chosen)[..]);
             append(out, path.as_flattened());
-            *root_slot = tree_root;
+            roots[tree] = tree_root;
         }
         fors::compress_roots(&self.hashes, key, &roots)
     }
@@ -481,7 +482,8 @@ impl SigningKey {
                 &self.public_key[..N],
             );
             mac.update(&key.tree_node(h as u32, 1));
-            let pair = levels.last_mut().unwrap();
+            let last = levels.len() - 1;
+            let pair = &mut levels[last];
             let mut tag = [0; 64];
             mac.finalize_into(&mut tag);
             pair.push(tag[..N].try_into().unwrap());
@@ -500,9 +502,9 @@ impl SigningKey {
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];
         let fill = |start: usize, chunk: &mut [Node]| {
-            for (offset, node) in chunk.iter_mut().enumerate() {
-                *node = self.wots_public_key(Position {
-                    leaf: (start + offset) as u32,
+            for leaf in start..start + chunk.len() {
+                chunk[leaf - start] = self.wots_public_key(Position {
+                    leaf: leaf as u32,
                     ..key
                 });
             }
