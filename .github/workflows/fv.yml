@@ -1,14 +1,17 @@
 name: FV
 
 # The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
-# Lean build, and the check that the Lean specification reproduces vectors/kat.json. It runs when
-# fv/, vectors/kat.json or this workflow changes.
+# Lean build, the check that the Lean specification reproduces vectors/kat.json, and the check
+# that the Lean model of the Rust verifier in fv/Extracted/ is the one that Aeneas generates from
+# the crate. It runs when fv/, vectors/kat.json, the crate (src/, Cargo.*) or this workflow
+# changes. The filter applies to the whole workflow: the extraction job needs src/ and Cargo.*,
+# and a change to them alone also runs the other jobs, whose builds then come from the caches.
 on:
   push:
     branches: [main]
-    paths: ["fv/**", "vectors/kat.json", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
   pull_request:
-    paths: ["fv/**", "vectors/kat.json", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +32,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Reviewed hashes of BonsaiSpec/ and BonsaiProof/Theorems.lean, no sorry, no axiom, and no
-      # import of the oracle declaration from the standard-model modules.
+      # Reviewed hashes of BonsaiSpec/, BonsaiProof/Theorems.lean and Refinement/Theorems.lean, no
+      # sorry, no axiom outside the generated templates, no import of a template, and no import of
+      # the oracle declaration from the standard-model modules.
       - run: python3 -I fv/scripts/ci_checks.py
 
   build:
@@ -100,11 +104,14 @@ jobs:
           restore-keys: |
             fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-
 
-      # Prebuilt Mathlib from Mathlib's own cache server. VCVio has no such server; its modules
-      # build once and then come from the dependency cache.
+      # Prebuilt Mathlib from Mathlib's own cache server. VCVio and the Aeneas Lean library have
+      # no such server; their modules build once and then come from the dependency cache.
       - name: Fetch dependencies and the Mathlib cache
         run: lake exe cache get
 
+      # All libraries: the specification, the proofs, and the refinement of the Rust verifier
+      # (the model in Extracted/ and the proofs in Refinement/), with the release checks of
+      # Audit.lean.
       - name: Build
         run: lake build --wfail
 
@@ -129,3 +136,40 @@ jobs:
             fv/.lake/build
             !fv/.lake/build/**/*.setup.json
           key: fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ github.sha }}
+
+  # The model of the Rust verifier (fv/README.md, "The Rust verifier"): the generated files of
+  # fv/Extracted/ must be what Aeneas writes for the crate. The build job builds the model and the
+  # refinement proof over it.
+  extraction:
+    name: Rust verifier model
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The Aeneas release bundle (aeneas, charon, charon-driver), checked against its sha256.
+      # Bump the two together with the pins of fv/scripts/extract.sh and fv/lakefile.toml.
+      - name: Install Aeneas and Charon
+        working-directory: ${{ runner.temp }}
+        env:
+          AENEAS_RELEASE: nightly-2026.12.08-0a8562f
+          AENEAS_SHA256: 4919afe70ce37a8ca386b5426a2f4913b03db985ddf08a2a58f99a1573ea156f
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 --retry-all-errors -o aeneas.tar.gz \
+            "https://github.com/AeneasVerif/aeneas/releases/download/${AENEAS_RELEASE}/aeneas-linux-x86_64.tar.gz"
+          echo "${AENEAS_SHA256}  aeneas.tar.gz" | sha256sum -c -
+          mkdir aeneas-bin
+          tar -xzf aeneas.tar.gz -C aeneas-bin
+          echo "AENEAS_BIN=$PWD/aeneas-bin" >> "$GITHUB_ENV"
+
+      # The toolchain of the bundle's rust-toolchain file, which Charon builds the crate with.
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install nightly-2026-11-25 --profile minimal \
+            -c rustc-dev,llvm-tools,rust-src
+
+      - name: Check that fv/Extracted/ matches src/
+        run: fv/scripts/extract.sh --check
