@@ -22,6 +22,13 @@ with SK.seed `k` is the final compression of F at the chaining value after the s
 - `first20s_uniform`, `projD`, `ideal_step`, `ideal_evalDistEq`: the output and the lazily
   sampled compression function with its log, in the ideal run, are distributed as in the run of
   the ideal end.
+- `secShape`: the class of the hop, the final compressions of BLAKE2s with the counter 106 whose
+  block is that of an address of type 5 or 6 and a node. It does not mention the chaining
+  value, so it is a class in the sense of `classCount`.
+- `prEvent_real_le_lazy`: the hop from a table that holds the chaining value after the seed
+  block.
+- `prTrue_game0S_le`: the hop, for a game whose honest hashes make no compression of the class:
+  `Pr[game0S] ≤ Pr[game1S] + classCount secShape game1S / 2^160`.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -307,8 +314,8 @@ theorem prEvent_secPt_le (cv : Vector UInt32 8) (x : Security.Compression.Query)
     refine (prEvent_mono _ _ (fun k : Node => k = k₀) fun k hk => ?_).trans ?_
     · obtain ⟨A, hA⟩ := hk
       exact (secPt_inj (Query.blake2s.inj hA)).2.symm
-    · rw [SampleableType.prEvent_uniformSample_eq_singleton_natCard, WotsCAntichain.natCard_node, one_div,
-        Nat.cast_pow, Nat.cast_ofNat]
+    · rw [SampleableType.prEvent_uniformSample_eq_singleton_natCard,
+        WotsCAntichain.natCard_node, one_div, Nat.cast_pow, Nat.cast_ofNat]
   · refine le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun k _ hk => ?_) zero_le
     obtain ⟨A, hA⟩ := hk
     exact hx ⟨A, k, hA⟩
@@ -370,5 +377,76 @@ theorem prEvent_real_le_lazy (mode : Mode) (A : Security.Compression.Adversary) 
   simp only [id] at e3
   rw [e1, ← e2, ← e3]
   simpa only [prEvent_norm] using hH
+
+/-! ## The hop -/
+
+/-- A hop after a common prefix, with the expectation of a weight in the second experiment. -/
+theorem prEvent_bind_le_add_tsum {α β γ : Type} (mx : ProbComp α) (f : α → ProbComp β)
+    (g : α → ProbComp γ) (p : β → Prop) (r : γ → Prop) (ε : ℝ≥0∞) (φ : γ → ℝ≥0∞)
+    (h : ∀ a ∈ support mx, Pr{let y ← f a}[p y] ≤
+      Pr{let y ← g a}[r y] + ε * ∑' y, Pr{let u ← g a}[u = y] * φ y) :
+    Pr{let y ← mx >>= f}[p y] ≤
+      Pr{let y ← mx >>= g}[r y] + ε * ∑' y, Pr{let u ← mx >>= g}[u = y] * φ y := by
+  rw [prEvent_bind_eq_tsum, prEvent_bind_eq_tsum, tsum_prEvent_bind_mul,
+    ← ENNReal.tsum_mul_left, ← tsum_add]
+  refine tsum_le_tsum fun a => ?_
+  by_cases ha : a ∈ support mx
+  · rw [mul_left_comm ε, ← mul_add]
+    exact mul_le_mul_right (h a ha) _
+  · simp [prEvent_eq_zero_of_not_mem_support _ ha]
+
+/-- An honest hash H under `S`, from the empty table, leaves the chaining value after the seed
+block of `S` in the table. -/
+theorem seedQuery_cached_of_H (S : Node) (A : Address) (L R : Node) {z : Node × OCache}
+    (hz : z ∈ support (runO (hashesX.H S A L R) OwnedCache.empty)) :
+    ∃ cv, z.2.cache (.blake2s (seedQuery S)) = some cv := by
+  have e : simulateQ rhoO (hashesX.H S A L R) =
+      liftM (oSpec.query (.inr (true, .blake2s (seedQuery S)))) >>= fun h =>
+        tagged true (do
+          let y ← (compressS ⟨h, block (A.encode ++ L.toArray ++ R.toArray) 0, counter 126,
+            true⟩ : OracleComp Security.Compression.gameSpec _)
+          pure (first20s y)) := by
+    have e1 : simulateQ rhoO (hashesX.H S A L R) = tagged true ((Hashes.compression :
+        Hashes (OracleComp Security.Compression.gameSpec)).H S A L R) :=
+      simulateQ_spec_query _ _
+    rw [e1, H_compression, tagged, simulateQ_bind]
+    exact congrArg (· >>= _) (simulateQ_spec_query _ _)
+  rw [runO, e, simulateQ_bind, simulateQ_spec_query, StateT.run_bind,
+    ownedRomImpl_run_of_none true (by rfl), mem_support_bind_iff] at hz
+  obtain ⟨y, hy, hz⟩ := hz
+  rw [support_map] at hy
+  obtain ⟨u, -, rfl⟩ := hy
+  exact ⟨u, (le_of_mem_support_run _ hz).2 (by simp [OwnedCache.record])⟩
+
+/-- After the honest hash under the public seed, the table holds the chaining value after the
+seed block, and its cached points are logged. -/
+theorem probe_spec (S : Node) {z : Node × OCache}
+    (hz : z ∈ support (runO (probe S) OwnedCache.empty)) :
+    (∃ cv, z.2.cache (.blake2s (seedQuery S)) = some cv) ∧ z.2.Covered :=
+  ⟨seedQuery_cached_of_H S _ _ _ hz, covered_of_mem_support_run _ covered_empty hz⟩
+
+/-- **The hop for SK.seed with a lazily sampled compression function**, for a game whose honest
+hashes make no compression of the class. The real end returns `true` with at most the
+probability of the ideal end, plus `2^-160` times the class count of the ideal end. -/
+theorem prTrue_game0S_le (mode : Mode) (A : Security.Compression.Adversary)
+    (hstatic : ∀ z ∈ support (runO (game1S mode A) OwnedCache.empty), ∀ e ∈ z.2.log,
+      secShape e.2 = true → e.1 = false) :
+    prTrue ((simulateQ implR (game0S mode A)).run' ∅) ≤
+      prTrue ((simulateQ implR (game1S mode A)).run' ∅) +
+        1 / 2 ^ 160 * classCount secShape (game1S mode A) := by
+  have hcount : classCount secShape (game1S mode A) =
+      ∑' z, Pr{let u ← runO (game1S mode A) OwnedCache.empty}[u = z] *
+        ((z.2.log.countP fun e => secShape e.2 : ℕ) : ℝ≥0∞) := by
+    refine tsum_prEvent_mul_congr_of_support _ fun z hz => ?_
+    refine congrArg Nat.cast (List.countP_congr fun e he => ?_)
+    have := hstatic z hz e he
+    cases h : secShape e.2 <;> simp_all [hon, OwnedCache.empty]
+  rw [prTrue, prTrue, prEvent_implR_eq, prEvent_implR_eq, hcount]
+  simp only [game0S, game1S, runO_bind, runO_liftM, bind_map_left]
+  refine prEvent_bind_le_add_tsum _ _ _ _ _ _ _ fun S _ => ?_
+  refine prEvent_bind_le_add_tsum _ _ _ _ _ _ _ fun skPrf _ => ?_
+  refine prEvent_bind_le_add_tsum _ _ _ _ _ _ _ fun z₁ hz₁ => ?_
+  obtain ⟨⟨cv, hcv⟩, hcov⟩ := probe_spec S hz₁
+  exact prEvent_real_le_lazy mode A S skPrf hcv hcov
 
 end BonsaiProof.Compression

@@ -97,12 +97,12 @@ seed block of `S` in the table. -/
 def probe (S : Node) : OracleComp xSpec Node := hashesX.H S probeAddr zeroNode zeroNode
 
 /-- **The real end of the hop for SK.seed**: G0 with the secrets of the key as F of SK.seed,
-after an honest hash under the public seed. -/
+after an honest hash under the public seed. SK.seed is sampled after that hash. -/
 def game0S (mode : Mode) (A : Security.Compression.Adversary) : OracleComp xSpec Bool := do
   let S ← liftM ($ᵗ Node : ProbComp Node)
-  let k ← liftM ($ᵗ Node : ProbComp Node)
   let skPrf ← liftM ($ᵗ Node : ProbComp Node)
   let _ ← probe S
+  let k ← liftM ($ᵗ Node : ProbComp Node)
   simulateQ (secReal S k) (seedBody mode A S skPrf)
 
 /-- **The ideal end of the hop for SK.seed**: G1, after an honest hash under the public seed. -/
@@ -148,12 +148,12 @@ theorem realHom_secQ (S k : Node) (A : Address) (hA : IsSecretAddr A) :
   rw [map_hashesX] at h
   exact h
 
-/-- Under the table `g`, `game0S` is G0 of T6-B at the hash family of `g`. -/
-theorem simulateQ_evalAt_game0S (mode : Mode) (A : Security.Compression.Adversary) :
-    simulateQ (evalAt g) (game0S mode A) = game0 (hashesAt g) mode (stdAdv g A) := by
-  simp only [game0S, game0, simulateQ_bind, simulateQ_evalAt_liftM, simulateQ_evalAt_probe,
-    pure_bind]
-  refine bind_congr fun S => bind_congr fun k => bind_congr fun skPrf => ?_
+/-- Under the table `g`, the game with the secrets as F of SK.seed is the game of G0. -/
+theorem simulateQ_evalAt_secReal (mode : Mode) (A : Security.Compression.Adversary)
+    (S k skPrf : Node) :
+    simulateQ (evalAt g) (simulateQ (secReal S k) (seedBody mode A S skPrf)) =
+      seedsGame (QueryImpl.id' unifSpec) (hashesAt g) (lifted (hashesAt g)) (stdAdv g A)
+        { mode, S, skSeed := k, skPrf } := by
   rw [← QueryImpl.simulateQ_compose]
   change realHom g S k (seedBody mode A S skPrf) = _
   rw [seedBody, MonadHom.mmap_map, map_seedsRunC, routedM_map,
@@ -167,6 +167,14 @@ theorem simulateQ_evalAt_game0S (mode : Mode) (A : Security.Compression.Adversar
       QueryImpl Security.Compression.compSpec ProbComp) = ⟨fun x => pure (g x)⟩
       from evalAt_compX g, key20M_lifted, routedM_lifted, ← seedsRun_stdAdv, ← seedsGame_eq_map]
   exact (sim_routed_seed (hashesAt g) { mode, S, skSeed := k, skPrf } zeroNode).seedsGame_eq _ _ _
+
+/-- Under the table `g`, `game0S` is G0 of T6-B at the hash family of `g`, with SK.seed and
+SK.prf sampled in the other order. -/
+theorem simulateQ_evalAt_game0S (mode : Mode) (A : Security.Compression.Adversary) :
+    simulateQ (evalAt g) (game0S mode A) =ᵈ game0 (hashesAt g) mode (stdAdv g A) := by
+  simp only [game0S, game0, simulateQ_bind, simulateQ_evalAt_liftM, simulateQ_evalAt_probe,
+    pure_bind, simulateQ_evalAt_secReal]
+  exact EvalDistEq.bind_right _ fun S => OracleComp.EvalDistEq.bind_bind_swap _ _ _
 
 /-- The handler of a table under the state of the lazily sampled secrets, after these
 secrets. -/
@@ -226,7 +234,7 @@ theorem avg_game0S (mode : Mode) (A : Security.Compression.Adversary) :
     avg (fun g => prTrue (game0 (hashesAt g) mode (stdAdv g A))) =
       prTrue ((simulateQ implR (game0S mode A)).run' ∅) := by
   rw [prTrue, ← avg_evalAt]
-  exact avg_congr fun g => by rw [prTrue, simulateQ_evalAt_game0S]
+  exact avg_congr fun g => ((simulateQ_evalAt_game0S g mode A).prEvent_eq (· = true)).symm
 
 /-- **The average of G1 over the tables** is the probability that `game1S` returns `true` with a
 lazily sampled compression function. -/
