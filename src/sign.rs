@@ -171,6 +171,12 @@ impl SigningKey {
         self.public_key
     }
 
+    /// The mode the key was generated in.
+    #[must_use]
+    pub fn mode(&self) -> KeyMode {
+        self.mode
+    }
+
     /// Signs the exact `message` bytes under the signing `context`, as FIPS 205 pure SLH-DSA
     /// does: the signature binds both, and verification needs the same context. The context
     /// separates uses of one key, such as protocols or message types. Pass an empty one when
