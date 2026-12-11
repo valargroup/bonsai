@@ -1,7 +1,8 @@
 -- Hand-written: the functions that fv/scripts/extract.sh leaves without a body. They are the
 -- Rust functions that call the `blake2` crate, two constructors that the extraction cannot
--- tell from them, and six functions of `core` that the Aeneas library does not model.
--- FunsExternal_Template.lean has the declarations they replace.
+-- tell from them, functions of `core` and `alloc` that the Aeneas library does not model, and
+-- the three `zeroize` functions of the `zeroize` crate. FunsExternal_Template.lean has the
+-- declarations they replace.
 import Aeneas
 import Extracted.Types
 import BonsaiSpec.Concrete.Blake2
@@ -21,11 +22,18 @@ Each definition states the following about its Rust function, for all arguments:
 - if the definition returns `ok v`, the Rust function returns `v`;
 - if the Rust function panics, the definition fails.
 
-A definition may fail where the Rust function returns: there it says nothing. Two kinds of
+A definition may fail where the Rust function returns: there it says nothing. Five kinds of
 definitions do. `DigitSearch.digest` fails on an empty input. `RangeFrom::next` and the sum of
-`u32` values fail on an integer overflow, where Rust panics only if overflow checks are on. The
-refinement theorem shows that the model of the verifier returns `ok`, so every call it makes
-returns `ok`, and the Rust verifier makes the same calls with the same results.
+`u32` values fail on an integer overflow, where Rust panics only if overflow checks are on.
+`KeyedBlake2b::update` and `KeyedBlake2b::finalize_into` fail on a state that is finalized.
+`split_off_mut` fails for a range that is not `..end`. `as_flattened` fails for a slice whose
+elements together are more than the largest `usize`, which no Rust slice holds. A refinement
+theorem shows that the model of a Rust function returns `ok`, so every call it makes returns `ok`,
+and the Rust function makes the same calls with the same results.
+
+The sections after the two plain constructors define the items of the signer: the keyed BLAKE2b
+of `src/backend.rs`, the functions of `core` and `alloc` that the signer adds, and the `zeroize`
+crate.
 
 ## The BLAKE2 boundary
 
@@ -319,5 +327,207 @@ def hash.MessageWithContext.new (context message : Slice Std.U8) :
         context
         message })
   else ok none
+
+/-! ## The keyed BLAKE2b of the signer
+
+`KeyedBlake2b` of `src/backend.rs` is BLAKE2b-512 with a key of 20 or 40 bytes and a
+personalization of at most 16 bytes, as an incremental hash: `personalized`, `update` and
+`finalize_into`. `personalized` panics unless the key has 20 or 40 bytes, the prefix is not empty
+and the personalization has at most 16 bytes. So at least one byte follows the key block, and
+`finalize_into` computes the one-shot keyed hash of the bytes written. After `finalize_into` the
+Rust state is not a state of the hash; the model marks it and fails on a further call. -/
+
+/-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::personalized]: keyed
+BLAKE2b-512 with the personalization, after the bytes `prefix`. -/
+def backend.KeyedBlake2b.personalized (key personalization «prefix» : Slice Std.U8) :
+    Result backend.KeyedBlake2b :=
+  if (key.length = 20 ∨ key.length = 40) ∧ 0 < «prefix».length ∧ personalization.length ≤ 16 then
+    ok
+      { key := ofSlice key
+        person := ofSlice personalization
+        input := ofSlice «prefix»
+        finalized := false }
+  else fail .panic
+
+/-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::update]: the state after
+`input` is written to it. -/
+def backend.KeyedBlake2b.update (self : backend.KeyedBlake2b) (input : Slice Std.U8) :
+    Result backend.KeyedBlake2b :=
+  if self.finalized then fail .panic else ok { self with input := self.input ++ ofSlice input }
+
+/-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::finalize_into]: writes to
+`tag` the 64-byte BLAKE2b digest, with the key and the personalization of the state, of the bytes
+written to it. -/
+def backend.KeyedBlake2b.finalize_into (self : backend.KeyedBlake2b)
+    (_tag : Array Std.U8 64#usize) : Result (backend.KeyedBlake2b × (Array Std.U8 64#usize)) :=
+  if self.finalized then fail .panic
+  else
+    ok ({ self with finalized := true }, toArray (blake2b 64 self.key self.person self.input) rfl)
+
+/-- [zpq_blake2_160::backend::{impl core::clone::Clone for
+zpq_blake2_160::backend::KeyedBlake2b}::clone], the derived `Clone`: a copy of the state. -/
+def backend.KeyedBlake2b.Insts.CoreCloneClone.clone (self : backend.KeyedBlake2b) :
+    Result backend.KeyedBlake2b :=
+  ok self
+
+/-! ## Functions of `core` and `alloc` that the signer adds -/
+
+/-- [core::iter::traits::iterator::Iterator::find_map], the default method:
+
+```rust
+self.try_fold((), check(f)).break_value()
+```
+
+where `check(f)` breaks with `x` when `f` returns `Some(x)` and continues on `None`, and the
+default `try_fold` is
+
+```rust
+let mut accum = init;
+while let Some(x) = self.next() {
+    accum = f(accum, x)?;
+}
+try { accum }
+```
+
+It returns the first `Some` that `f` returns on the elements in order, or `None` after the last
+element, and leaves the iterator after the last element it took. The signer calls it on
+`RangeInclusive<u16>`, whose `try_fold` is specialized: it takes the same elements in the same
+order and leaves the same iterator. -/
+def core.iter.traits.iterator.Iterator.find_map.default {Self : Type _} {B : Type _}
+    {F : Type _} {Clause0_Item : Type _}
+    (IteratorInst : core.iter.traits.iterator.Iterator Self Clause0_Item)
+    (opsfunctionFnMutFTupleClause0_ItemOptionInst :
+      core.ops.function.FnMut F Clause0_Item (Option B))
+    (self : Self) (f : F) : Result ((Option B) × Self) :=
+  loop
+    (fun ((iter, f) : Self × F) => do
+      let (o, iter1) ← IteratorInst.next iter
+      match o with
+      | none => ok (done (none, iter1))
+      | some x =>
+        let (r, f1) ← opsfunctionFnMutFTupleClause0_ItemOptionInst.call_mut f x
+        match r with
+        | some b => ok (done (some b, iter1))
+        | none => ok (cont (iter1, f1)))
+    (self, f)
+
+/-- [core::num::{u32}::count_ones]: the number of one bits of `self`, the sum of its 32 bits. -/
+def core.num.U32.count_ones (self : Std.U32) : Result Std.U32 :=
+  ok ⟨BitVec.ofNat 32 ((List.range 32).map fun j => self.val / 2 ^ j % 2).sum⟩
+
+/-- [core::slice::{[T]}::split_off_mut], for a range whose bound is `End`, that is `..end`:
+
+```rust
+let (direction, split_index) = split_point_of(range)?;
+if split_index > self.len() {
+    return None;
+}
+let (front, back) = mem::take(self).split_at_mut(split_index);
+match direction {
+    Direction::Front => {
+        *self = back;
+        Some(front)
+    }
+    ..
+}
+```
+
+`split_point_of` gives `(Direction::Front, end)` for the bound `(End, end)`, which is the bound
+of a range `..end` (`RangeTo::bound`, translated in `Extracted/Funs.lean`). `self` is a mutable
+reference to a mutable slice. The model takes the slice and returns three values: the result,
+the slice that `self` holds afterwards, and the function that gives the whole slice back from
+the final values of these two.
+
+- For `end` at most the length, the result is the first `end` elements and `self` holds the
+  rest. The whole slice is then the final front followed by the final rest. The two keep their
+  lengths; for other lengths the function returns the slice unchanged.
+- For a larger `end`, the result is `None` and `self` keeps the slice.
+
+The model fails for the bounds `StartInclusive` and `EndInclusive`, which it does not
+describe. -/
+def core.slice.Slice.split_off_mut {T : Type _} {R : Type _}
+    (opsrangeOneSidedRangeRUsizeInst : core.ops.range.OneSidedRange R Std.Usize)
+    (self : Slice T) (range : R) :
+    Result ((Option (Slice T)) × (Slice T) × (Slice T → Option (Slice T) → Slice T)) := do
+  let (bound, split_index) ← opsrangeOneSidedRangeRUsizeInst.bound range
+  match bound with
+  | .End =>
+    if hle : split_index.val ≤ self.length then
+      ok (some (Slice.from (self.val.take split_index.val) (by scalar_tac)),
+        Slice.from (self.val.drop split_index.val) (by scalar_tac),
+        fun rest front =>
+          match front with
+          | some front =>
+            if h : front.length = split_index.val ∧
+                rest.length = self.length - split_index.val then
+              Slice.from (front.val ++ rest.val) (by
+                have := self.property
+                simp only [Slice.length] at h hle
+                simp only [List.length_append]
+                omega)
+            else self
+          | none => self)
+    else ok (none, self, fun self' _ => self')
+  | _ => fail .panic
+
+/-- [core::slice::{[[T; N]]}::as_flattened]: the elements of the arrays, in order. Rust computes
+the length `self.len() * N` and panics if it overflows `usize`, which happens only for a
+zero-sized `T`. The model fails if the length is above the largest `usize`. -/
+def core.slice.SliceArray.as_flattened {T : Type _} {N : Std.Usize}
+    (self : Slice (Array T N)) : Result (Slice T) :=
+  if h : (self.val.flatMap Array.val).length ≤ Std.Usize.max then
+    ok (Slice.from (self.val.flatMap Array.val) h)
+  else fail .panic
+
+/-- [alloc::vec::{alloc::vec::Vec<T>}::as_slice]: the elements of the vector as a slice. -/
+def alloc.vec.Vec.as_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
+    Result (Slice T) :=
+  ok (alloc.vec.Vec.deref self)
+
+/-- [alloc::vec::{alloc::vec::Vec<T>}::as_mut_slice]: the elements of the vector as a mutable
+slice, `&mut self[..]`, as the library's `Vec::deref_mut`: the slice, and the vector of the slice
+written back. -/
+def alloc.vec.Vec.as_mut_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
+    Result ((Slice T) × (Slice T → alloc.vec.Vec T)) :=
+  ok (alloc.vec.Vec.deref_mut self)
+
+/-! ## The `zeroize` crate
+
+`zeroize` writes the default value over a value. The model has no drops, so the wipes that
+`Zeroizing` and the `Drop` impls of the crate run when a value goes out of scope are not in it,
+and no function of the model calls `zeroize`. The three `zeroize` functions below are the fields
+of the trait instances that `Zeroizing::new`, `deref` and `deref_mut` take. The type `Zeroizing`
+and these three functions are translated in `Extracted/Types.lean` and `Extracted/Funs.lean`. -/
+
+set_option linter.dupNamespace false in
+/-- [zeroize::{impl zeroize::Zeroize for Z}::zeroize], for `Z: DefaultIsZeroes`: the value
+becomes `Z::default()`. -/
+def zeroize.Zeroize.Blanket.zeroize {Z : Type _}
+    (DefaultIsZeroesInst : zeroize.DefaultIsZeroes Z) (_self : Z) : Result Z :=
+  DefaultIsZeroesInst.coredefaultDefaultInst.default
+
+/-- `zeroize` of each element of a list, in order. -/
+def zeroize.zeroizeList {Z : Type _} (zeroize : Z → Result Z) :
+    (l : List Z) → Result { r : List Z // r.length = l.length }
+  | [] => ok ⟨[], rfl⟩
+  | x :: xs => do
+    let y ← zeroize x
+    let ys ← zeroize.zeroizeList zeroize xs
+    ok ⟨y :: ys.val, by simp [ys.property]⟩
+
+/-- [zeroize::{impl zeroize::Zeroize for [Z; N]}::zeroize]: `zeroize` of each element, in
+order. -/
+def Array.Insts.ZeroizeZeroize.zeroize {Z : Type _} {N : Std.Usize}
+    (ZeroizeInst : zeroize.Zeroize Z) (self : Array Z N) : Result (Array Z N) := do
+  let r ← zeroize.zeroizeList ZeroizeInst.zeroize self.val
+  ok (Array.from r.val (by rw [r.property]; exact self.property))
+
+/-- [zeroize::{impl zeroize::Zeroize for alloc::vec::Vec<Z>}::zeroize]: `zeroize` of each
+element, in order, then `clear`: the vector becomes empty. The function also wipes the spare
+capacity, which the model of a vector does not have. -/
+def alloc.vec.Vec.Insts.ZeroizeZeroize.zeroize {Z : Type _}
+    (ZeroizeInst : zeroize.Zeroize Z) (self : alloc.vec.Vec Z) : Result (alloc.vec.Vec Z) := do
+  let _ ← zeroize.zeroizeList ZeroizeInst.zeroize self.val
+  ok (alloc.vec.Vec.new Z)
 
 end zpq_blake2_160
