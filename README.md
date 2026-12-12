@@ -14,7 +14,7 @@ Verify a checked-in signature from the repository root with Rust 1.87 or later:
 cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vectors/130.sig
 ```
 
-The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. For this example, pin `zpq-blake2-160 = "=0.4.0-rc.2"` in Cargo.toml. It signs with a public test key:
+The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. For this example, pin `zpq-blake2-160 = "=0.4.0-rc.3"` in Cargo.toml. It signs with a public test key:
 
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
@@ -30,7 +30,7 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context"
 
 ## Compatibility
 
-To restore an existing key or verify its signatures, select the revision that created the key. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. RC2 derives different signing secrets from the same inputs. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
+To restore an existing key or verify its signatures, select the revision that created the key. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. RC3 can restore RC2 keys and verify RC2 signatures. Both releases derive different signing secrets from the same inputs than RC1 does. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
 
 ## Tests
 

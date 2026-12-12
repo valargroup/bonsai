@@ -69,8 +69,8 @@ For scale, a Ledger Nano S Plus sets up a regular key in 9.6 s and signs in 8.4 
 
 The library is `no_std` and forbids unsafe code.
 
-- **Signer.** `zpq-blake2-160 = { version = "=0.4.0-rc.2", default-features = false, features = ["sign"] }` needs `alloc` and a global allocator, but no standard library. Without the standard library, custody setup runs on one thread.
-- **Verifier only.** `zpq-blake2-160 = { version = "=0.4.0-rc.2", default-features = false }` needs no allocator.
+- **Signer.** `zpq-blake2-160 = { version = "=0.4.0-rc.3", default-features = false, features = ["sign"] }` needs `alloc` and a global allocator, but no standard library. Without the standard library, custody setup runs on one thread.
+- **Verifier only.** `zpq-blake2-160 = { version = "=0.4.0-rc.3", default-features = false }` needs no allocator.
 
 CI builds both, and the signer with tracing, for `thumbv7em-none-eabihf` (Cortex-M4F).
 
