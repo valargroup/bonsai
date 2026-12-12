@@ -1,0 +1,108 @@
+# Formal Verification of Bonsai
+
+## Background
+
+Apple's [verification of `corecrypto`](https://security.apple.com/blog/formal-verification-corecrypto/) checks the portable C code against NIST FIPS 203 and 204. It also checks that the ARM64 replacements match the C subroutines.
+
+H = human-written artifacts, G = generated artifacts, T = trusted components.
+
+Isabelle proof scripts are H. The [Isabelle kernel](https://isabelle.in.tum.de/overview.html) (T) checks the logical inferences.
+
+### Portable C correctness
+
+Apple writes the Cryptol model by hand from the portable C code.
+
+```text
+[NIST FIPS 203/204 (H)] -- (manual) --> [Isabelle FIPS spec (H)]                        [Cryptol implementation model (H)]      [Portable C (H)]
+                                          ^           ^                                         |                  ^                   |
+                                          |           |                              cryptol-to-isabelle (T)       |               Clang (T)
+                                          |           |                                         v                  |                   v
+                                          |           |                             [Cryptol in Isabelle (G)]      |             [LLVM IR (G)]
+                                          v           |                                         ^                  |                   ^
+                       [ML-KEM security proof* (H)]   +----- Isabelle refinement proof (H) -----+                  +----- SAW (T) -----+
+```
+
+Paired upward arrows point to the two artifacts that a proof or check relates.
+
+Isabelle proves that the translated Cryptol model refines the Isabelle FIPS spec. SAW checks the C code in LLVM IR against the Cryptol model. Together these checks establish functional correctness for the inputs that Apple's proofs cover, under Apple's stated assumptions.
+
+The asterisk marks a possible extension to Apple's workflow. A human-written Isabelle proof could use the FIPS 203 model to prove IND-CCA security under stated cryptographic assumptions.
+
+### Portable C and ARM64 equivalence
+
+```text
+   [Portable C subroutine (H)]                     [ARM64 replacement (H)]
+                |                                             |
+         AutoCorres2 (T)                          Isabelle ARM64 model (T)
+                v                                             v
+       [C in Isabelle (G)]                         [ARM64 in Isabelle (G)]
+                ^                                             ^
+                +------ Isabelle equivalence proof (H) -------+
+```
+
+Isabelle uses `refine_arm64` to help prove that each ARM64 replacement is equivalent to its C subroutine. Apple combines that result with the C correctness proof.
+
+## Bonsai's FV Pipeline
+
+A = AI-assisted Lean source. The Lean kernel (T) checks the proofs.
+
+```text
+                                                                              +-------------------------------------------------------------+
+                                                                              |                                                             |
+[Bonsai design] -- auto-fv --> [Hash-generic Lean spec (A)]        [BLAKE2b/s in Lean (A)]               [Rust implementation (H)]          |
+                                     |           |                            |                               ^              |              |
+                                     |           +--------------+-------------+                               |         Charon (T)          |
+                                     |                     Instantiate                                        |              v              |
+                                     |                          v                                             |   [MIR-derived LLBC (G)]    |
+                                     |               [Bonsai Lean impl (A)]                                   |              |              |
+                                     |                  ^              |                                      |         Aeneas (T)          |
+                                     |                  |        Vectors.lean                                 |              v              |
+                                     |                  |              v                                      |  [Rust model in Lean (G)]   |
+                                     |                  |       [kat.json (G)] --- Rust differential tests ---+              ^              |
+                                     |                  |                                                                    |              |
+                                     |                  +-------------------- Lean refinement proofs (A) --------------------+              |
+                                     v                                                                                                      |
++-------------------------------------------------------+                                                                                   |
+|               EU-CMA proofs (A)                       |                                                                                   |
+| Standard-model bound in terms of primitive advantages |                                                                                   |
++-----------------------------+-------------------------+                                                                                   |
+                              |                                                                                                             |
+             +----------------+----------------------+                                                                                      |
+             |                                       |                                                                                      |
+             v                                       v                                                                                      |
+    [ROM security bits]              [Compression-model security bits]   <------------ block construction + ideal compressions -------------+
+```
+
+The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean development follows the mathematical roadmap [`sphincs-roadmap.typ`](sphincs-roadmap.typ), which lays out the reductions of the SPHINCS+ security proof and the places where Bonsai departs from them. The docstrings cite its items (D1, T6, T7, B6, ...).
+
+## Layout
+
+| Path | Lean library | Contents |
+| --- | --- | --- |
+| [`BonsaiSpec/Scheme/`](BonsaiSpec/Scheme) | `BonsaiSpec` | Hash-generic specification: parameters, addresses, WOTS+C, FORS, the hypertree, key generation, signing, verification and the signature codec |
+| [`BonsaiSpec/Concrete/`](BonsaiSpec/Concrete) | `BonsaiSpec` | RFC 7693 BLAKE2s and BLAKE2b, and the scheme run with them |
+| [`BonsaiSpec/Security/`](BonsaiSpec/Security) | `BonsaiProof` | Random-oracle declaration, EU-CMA experiment, hash-function notions, compression model, assumptions and security statements |
+| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` |
+| [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
+
+## Specification
+
+The specification in `BonsaiSpec/Scheme` takes the hash family as a parameter, `H : Hashes m` for a monad `m`, and uses Bonsai's fixed scheme dimensions. Every hash of the scheme is one of ten calls of four primitives, each with a personalization: unkeyed BLAKE2s-256 truncated to 20 bytes, unkeyed BLAKE2b-512, and BLAKE2b-512 keyed by 40 or by 20 bytes. A personalization is part of the point that a call evaluates, so calls with different personalizations are different functions. Signing and verification take a context of at most 255 bytes with the message. The same definition runs with BLAKE2 for the reference outputs and with hash oracles in the security games.
+
+`BonsaiSpec/Concrete` defines BLAKE2 by RFC 7693, with the personalization field of the BLAKE2 specification, and checks it against the examples of the RFC and against digests computed with Python's `hashlib`. The [executable reference](BonsaiSpec/Concrete/Scheme.lean) is the BLAKE2 instance `Hashes.blake2` of the hash family and key generation, signing and verification with it; `BonsaiSpec/Scheme` imports no hash function. The `BonsaiSpec` library imports nothing beyond Lean's standard library.
+
+## Security statements
+
+`BonsaiSpec/Security` states what the development claims, as definitions of type `Prop`.
+
+- `Statements.lean`: EU-CMA bounds for a single custody or regular key in the classical random-oracle model, completeness of the specification for every hash family, and the form of the standard-model statement, a bound by advantages against hash-function notions.
+- `Games.lean` and `Oracle.lean`: the EU-CMA experiment over pairs of a context and a message, the adversary's cost, and the random oracles that replace the BLAKE2 primitives, one for each primitive, key and personalization.
+- `Notions.lean`: the security notions of tweakable hash functions and keyed hashes that the standard-model statement uses.
+- `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
+- `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
+
+`Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`.
+
+## Checks
+
+In `fv/`, `lake build --wfail` builds both libraries, and `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs both.

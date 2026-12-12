@@ -1,0 +1,28 @@
+# Lean formalization of Bonsai. The layout is described in fv/README.md.
+name = "BonsaiFV"
+version = "0.1.0"
+defaultTargets = ["BonsaiSpec", "BonsaiProof"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+# VCVio brings Mathlib. Its pinned toolchain fixes lean-toolchain (v4.36.0).
+# The rev is the VCVio main commit at setup time; move it deliberately.
+[[require]]
+name = "VCVio"
+git = "https://github.com/Verified-zkEVM/VCVio"
+rev = "258e173ccae3e1bca659f69e4bd9a4b5cd7787f0"
+
+# Executable specification: the hash-generic scheme and its BLAKE2 instance. Imports only Std.
+[[lean_lib]]
+name = "BonsaiSpec"
+globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+"]
+
+# Everything else: games, notions, oracle declaration, statements and proofs.
+# Imports Mathlib and VCVio.
+# The files are plain Lean files, not `module` files, so that they can import the specification.
+[[lean_lib]]
+name = "BonsaiProof"
+allowNonModules = true
+globs = ["BonsaiSpec.Security.+", "Audit"]
