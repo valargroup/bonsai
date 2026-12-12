@@ -415,17 +415,20 @@ private theorem run_tcrChains (hS : S.Lawful) (p : P) (i : I) (m : D) (st : List
   simp [WotsTw.tcrIncr, WotsTw.tcrEntry, WotsTw.entry, WotsTw.planted, startAt_digit S hS]
 
 /-- Whether the outcome of the instrumented game wins SM-TCR. -/
-private def WotsTw.tcrWin [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+private def WotsTw.tcrWin [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X]
     (y : P × ((List (A × X) × List T) × S.RedState) × (ℕ × D × Vector X S.len)) : Bool :=
-  let jx := (S.tcrFind y.1 y.2.1.1.1 y.2.1.2.1 y.2.2).getD (y.2.1.1.1.length, default)
+  let jx := if S.GameValid y.2.1.2.1 y.2.1.2.2 then
+      (S.tcrFind y.1 y.2.1.1.1 y.2.1.2.1 y.2.2).getD (y.2.1.1.1.length, default)
+    else (y.2.1.1.1.length, default)
   match y.2.1.1.1[jx.1]? with
   | none => false
   | some (a, x) => decide (jx.2 ≠ x ∧ S.F.eval y.1 a jx.2 = S.F.eval y.1 a x) &&
       Valid (y.2.1.1.1.map fun t => S.F.tweak t.1) y.2.1.1.2
 
 /-- SM-TCR against the reduction is the instrumented game. -/
-private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq A]
-    [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
+private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq I]
+    [DecidableEq A] [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
     smTcr S.coll S.F (S.tcrRed adv) =ᵈ
       S.tcrWin <$> S.expt (startAt (S.steps - 1)) (S.tcrIncr (startAt (S.steps - 1))) adv := by
   unfold smTcr WotsTw.expt
@@ -444,8 +447,8 @@ private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
 /-- **The first stage of `tcrRed` is the first stage of the game of the last hybrid.** The run
 of the first stage of `tcrRed` under the oracles of SM-TCR, without the records of SM-TCR, has
 the distribution of the run of the adversary under the oracles of the game. -/
-theorem tcrRed_choose_evalDistEq [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
-    (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+theorem tcrRed_choose_evalDistEq [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) (p : P) :
     Prod.fst <$> (simulateQ (stageOracles (tcrChallenge S.F p) S.coll p)
         (S.tcrRed adv).choose).run ([], []) =ᵈ
       (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
@@ -893,7 +896,7 @@ private theorem tcrWin_of_find (hS : S.Lawful)
   obtain ⟨⟨j, x'⟩, hjx⟩ := Option.isSome_iff_exists.mp hf
   rw [← hinv.1] at hjx
   obtain ⟨a, x, hget, hne, heq⟩ := tcrFind_spec S hjx
-  simp [WotsTw.tcrWin, hjx, hget, hne, heq, tcr_valid S hS hinv hv]
+  simp [WotsTw.tcrWin, hv, hjx, hget, hne, heq, tcr_valid S hS hinv hv]
 
 /-- A valid outcome of the instrumented game of SM-PRE whose output shows a preimage wins
 SM-PRE. -/
