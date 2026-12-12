@@ -96,10 +96,10 @@ variable (mode : Mode) (pk : PublicKey)
 invariant, the entries of the adversary, the count, and the first-stage digests at the older
 finals of D unless the state is bad. -/
 structure Hon (st : prfSpec.QueryCache) (s s' : OCache) : Prop where
-  inv : InvI mode pk st s'
+  inv : InvRand mode pk st s'
   le : s.cache ≤ s'.cache
   ext : ∃ l, s'.log = l ++ s.log ∧ ∀ e ∈ l, e.1 = true
-  cnt : cD s' = cD s
+  cnt : cntD s' = cntD s
   bad : Bad512 s → Bad512 s'
   back : ¬ Bad512 s' → ∀ (R S : Node) (I : Vector UInt8 64) (M : Bytes) (o : Bool),
     (o, Security.Compression.Query.blake2b (dQ R S I)) ∈ s.log →
@@ -107,7 +107,7 @@ structure Hon (st : prfSpec.QueryCache) (s s' : OCache) : Prop where
 
 variable {mode pk} {st : prfSpec.QueryCache} {s s' : OCache}
 
-theorem Hon.refl (h : InvI mode pk st s) : Hon mode pk st s s where
+theorem Hon.refl (h : InvRand mode pk st s) : Hon mode pk st s s where
   inv := h
   le := le_rfl
   ext := ⟨[], rfl, fun _ he => by cases he⟩
@@ -117,7 +117,7 @@ theorem Hon.refl (h : InvI mode pk st s) : Hon mode pk st s s where
 
 theorem Hon.record (h : Hon mode pk st s s') {x : Security.Compression.Query}
     (hx : s'.cache x = none) (u : x.Out) : Hon mode pk st s (s'.record true x u) where
-  inv := invI_record h.inv hx u
+  inv := invRand_record h.inv hx u
   le := h.le.trans (cache_le_record true hx u)
   ext := by
     obtain ⟨l, hl, hown⟩ := h.ext
@@ -128,7 +128,7 @@ theorem Hon.record (h : Hon mode pk st s s') {x : Security.Compression.Query}
     · rcases List.mem_cons.mp he with rfl | he
       · rfl
       · exact hown e he
-  cnt := (cD_record_honest s' x u).trans h.cnt
+  cnt := (cntD_record_honest s' x u).trans h.cnt
   bad hb := (h.bad hb).record true hx u
   back hb R S I M o hmem hI := by
     have hb' : ¬ Bad512 s' := fun hb' => hb (hb'.record true hx u)
@@ -218,10 +218,10 @@ theorem candX_run_none {k : UInt32} (h : st (randInput pk.S M k) = none) :
     StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
 
 /-- A new candidate with its digest in the table keeps the invariant. -/
-theorem invI_cacheQuery (h : InvI mode pk st s) {k : UInt32} {v : Vector UInt8 64}
+theorem invRand_cacheQuery (h : InvRand mode pk st s) {k : UInt32} {v : Vector UInt8 64}
     {I : Vector UInt8 64} {u : CvB} (hI : iVal pk s.cache (first20 v) M = some I)
     (hu : bTab s.cache (dQ (first20 v) pk.S I) = some u) (hk : mode = .custody → k = 0) :
-    InvI mode pk (st.cacheQuery (randInput pk.S M k) v) s where
+    InvRand mode pk (st.cacheQuery (randInput pk.S M k) v) s where
   logged := h.logged
   covered := h.covered
   nodup := h.nodup
@@ -281,7 +281,7 @@ open Classical in
 /-- **The potential after a new candidate of a custody key**, pointwise: the pending finals of
 the message leave the potential, and a prepared randomizer is accepted only if the candidate is
 the randomizer of one of them. -/
-theorem phiI_cand_le (w : ℝ≥0∞) (hs : InvI .custody pk st s)
+theorem phiI_cand_le (w : ℝ≥0∞) (hs : InvRand .custody pk st s)
     (hx : st (randInput pk.S M 0) = none) (hb : ¬ Bad512 s) (h₂ : Hon .custody pk st s s₂)
     (hI : iVal pk s₂.cache (first20 v) M = some I)
     (hu : bTab s₂.cache (dQ (first20 v) pk.S I) = some u) :
@@ -305,7 +305,7 @@ theorem phiI_cand_le (w : ℝ≥0∞) (hs : InvI .custody pk st s)
       rw [ha] at e₂
       rw [Option.some.inj e₂]
       exact ha₀
-  have hnotSettled : ¬ Settled .custody pk st s.cache M := fun ⟨k, v', D, hk, _, _⟩ => by
+  have hnotSettled : ¬ SettledM .custody pk st s.cache M := fun ⟨k, v', D, hk, _, _⟩ => by
     obtain rfl := hs.zero rfl M k v' hk
     rw [hx] at hk
     cases hk
@@ -371,7 +371,7 @@ theorem phiI_cand_le (w : ℝ≥0∞) (hs : InvI .custody pk st s)
           Option.bind_eq_some_iff.mpr ⟨I, hI, by rw [hu]; rfl⟩, rfl⟩)
       have hIs : iVal pk s.cache R' M' = some I' := h₂.back hb₂ _ _ _ _ _ he hI'
       have hus := hcache_of he hu'
-      have hns : ¬ Settled .custody pk st s.cache M' := fun ⟨k, v', D, hk, hD, ha⟩ =>
+      have hns : ¬ SettledM .custody pk st s.cache M' := fun ⟨k, v', D, hk, hD, ha⟩ =>
         hns' ⟨k, v', D, by
           by_cases e : randInput pk.S M' k = randInput pk.S M 0
           · rw [e, hx] at hk
@@ -456,7 +456,7 @@ theorem potI_candX_of_le (pk : PublicKey) (M : Bytes) (w p : ℝ≥0∞) (hw : w
     · obtain ⟨v, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
       obtain ⟨I, u, e, h₂, hI, hu⟩ := hsupp v y hy
       rw [e]
-      exact ⟨invI_cacheQuery h₂.inv hI hu fun _ => rfl, h₂.cnt.ge⟩
+      exact ⟨invRand_cacheQuery h₂.inv hI hu fun _ => rfl, h₂.cnt.ge⟩
     · by_cases hb : Bad512 s
       · refine (tsum_prEvent_mul_le_of_forall_mem_support _ fun y hy => ?_).trans zero_le
         obtain ⟨v, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy

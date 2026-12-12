@@ -8,7 +8,7 @@ every program over the oracles of the proof that leaves the candidates: a sample
 state, an honest hash does not raise the potential, and a compression query of the adversary
 raises it by at most `w` times the probability of an accepted digest, at a final of D.
 
-- `cD`, `PotI`: the count of the finals of D that the adversary samples, and the potential
+- `cntD`, `PotI`: the count of the finals of D that the adversary samples, and the potential
   property of the prepared randomizers.
 - `potI_of_const`, `potI_honQ`, `potI_compX`: the three kinds of query.
 - `potI_liftM`: **every program over the oracles of the proof that leaves the candidates.**
@@ -23,16 +23,16 @@ open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
   BonsaiProof.StandardModel BonsaiProof.StandardModel.Itsr BonsaiProof.ROM
 
 /-- The finals of D that the adversary sampled. -/
-abbrev cD (s : OCache) : ℕ := freshClassCount hon dFinal OwnedCache.empty s
+abbrev cntD (s : OCache) : ℕ := freshClassCount hon dFinal OwnedCache.empty s
 
-theorem cD_record_honest (s : OCache) (x : Security.Compression.Query) (u : x.Out) :
-    cD (s.record true x u) = cD s := by
-  rw [cD, freshClassCount_record]
+theorem cntD_record_honest (s : OCache) (x : Security.Compression.Query) (u : x.Out) :
+    cntD (s.record true x u) = cntD s := by
+  rw [cntD, freshClassCount_record]
   simp [hon]
 
-theorem cD_record_other (s : OCache) (x : Security.Compression.Query) (u : x.Out) :
-    cD (s.record false x u) = cD s + if dFinal x = true then 1 else 0 := by
-  rw [cD, freshClassCount_record]
+theorem cntD_record_other (s : OCache) (x : Security.Compression.Query) (u : x.Out) :
+    cntD (s.record false x u) = cntD s + if dFinal x = true then 1 else 0 := by
+  rw [cntD, freshClassCount_record]
   congr 1
 
 section Programs
@@ -41,7 +41,7 @@ variable (mode : Mode) (pk : PublicKey) (w p : ℝ≥0∞)
 
 /-- The potential property of the prepared randomizers. -/
 abbrev PotI {α : Type} (X : StateT prfSpec.QueryCache (OracleComp xSpec) α) : Prop :=
-  Pot (InvI mode pk) (phiI mode pk w) cD (w * p) X
+  Pot (InvRand mode pk) (phiI mode pk w) cntD (w * p) X
 
 variable {mode pk w p}
 
@@ -68,20 +68,20 @@ theorem potI_honQ (pt : Point) :
   Pot.of_sm fun st s hs => by
   have key : ∀ y ∈ support (runO ((liftM (honQ pt) :
       StateT prfSpec.QueryCache (OracleComp xSpec) _).run st) s),
-      InvI mode pk y.1.2 y.2 ∧ phiI mode pk w y.1.2 y.2 ≤ phiI mode pk w st s ∧
-        cD y.2 = cD s := fun y hy => by
+      InvRand mode pk y.1.2 y.2 ∧ phiI mode pk w y.1.2 y.2 ≤ phiI mode pk w st s ∧
+        cntD y.2 = cntD s := fun y hy => by
     rw [run_liftM_xSpec, runO_map, support_map] at hy
     obtain ⟨z, hz, rfl⟩ := hy
     refine honQ_induction pt
-      (fun s' => InvI mode pk st s' ∧ phiI mode pk w st s' ≤ phiI mode pk w st s ∧ cD s' = cD s)
-      (fun s' x u hs' hx => ⟨invI_record hs'.1 hx u, ?_, ?_⟩) ⟨hs, le_rfl, rfl⟩ hz
+      (fun s' => InvRand mode pk st s' ∧ phiI mode pk w st s' ≤ phiI mode pk w st s ∧ cntD s' = cntD s)
+      (fun s' x u hs' hx => ⟨invRand_record hs'.1 hx u, ?_, ?_⟩) ⟨hs, le_rfl, rfl⟩ hz
     · classical
       refine (phiI_record_le w hs'.1 hx u).trans ?_
       have hno : ¬ Pending mode pk st (s'.record true x u) (true, x) := fun ⟨_, _, _, _, e, _⟩ => by
         cases congrArg Prod.fst e
       rw [ite_eq_right hno, mul_zero, add_zero]
       exact hs'.2.1
-    · rw [cD_record_honest]
+    · rw [cntD_record_honest]
       exact hs'.2.2
   refine ⟨fun y hy => ⟨(key y hy).1, (key y hy).2.2.ge⟩, ?_⟩
   exact tsum_prEvent_mul_le_of_forall_mem_support _ fun y hy => (key y hy).2.1
@@ -145,12 +145,12 @@ theorem potI_compX
     refine ⟨fun y hy => ?_, ?_⟩
     · rw [support_map] at hy
       obtain ⟨u, -, rfl⟩ := hy
-      exact invI_record hs hx u
+      exact invRand_record hs hx u
     · rw [tsum_prEvent_map_mul, tsum_prEvent_map_mul]
       dsimp only
-      have hC : ∀ u : compSpec.Range x, (cD (s.record false x u) : ℝ≥0∞) =
-          cD s + (if dFinal x = true then 1 else 0) := fun u => by
-        rw [cD_record_other]
+      have hC : ∀ u : compSpec.Range x, (cntD (s.record false x u) : ℝ≥0∞) =
+          cntD s + (if dFinal x = true then 1 else 0) := fun u => by
+        rw [cntD_record_other]
         push_cast
         split <;> simp
       simp only [hC]
@@ -169,7 +169,7 @@ theorem potI_compX
               rw [prEvent_eq_tsum_ite, ← ENNReal.tsum_mul_left]
               exact tsum_congr fun u => by split <;> simp [mul_comm]
           _ ≤ _ := mul_le_mul_right (prEvent_pending_le hp st s x) w
-      calc _ ≤ phiI mode pk w st s + w * (p * (if dFinal x = true then 1 else 0)) + w * p * cD s :=
+      calc _ ≤ phiI mode pk w st s + w * (p * (if dFinal x = true then 1 else 0)) + w * p * cntD s :=
             add_le_add hΦ le_rfl
         _ = _ := by ring
 

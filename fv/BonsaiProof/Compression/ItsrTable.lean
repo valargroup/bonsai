@@ -91,12 +91,12 @@ theorem run_tagged_of_look {α : Type} (o : Bool)
       exact ih u hk
 
 /-- A program over the compression oracles makes no uniform sample. -/
-def NoUnif : Security.Compression.gameSpec.Domain → Prop := fun t => ∃ x, t = .inr x
+def NoUnifC : Security.Compression.gameSpec.Domain → Prop := fun t => ∃ x, t = .inr x
 
 /-- **After a run, the lookup evaluation in the final table is the result**, for a program that
 makes no uniform sample. -/
 theorem look_of_mem_support_run {α : Type} (o : Bool)
-    {Y : OracleComp Security.Compression.gameSpec α} (hY : AllQueriesSatisfy Y NoUnif)
+    {Y : OracleComp Security.Compression.gameSpec α} (hY : AllQueriesSatisfy Y NoUnifC)
     (s : OCache) {z : α × OCache}
     (hz : z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) (tagged o Y)).run s)) :
     look z.2.cache Y = some z.1 := by
@@ -156,8 +156,8 @@ theorem look_hashWith (c : compSpec.QueryCache) (nn : ℕ) (key person msg : Arr
 /-- A hash of BLAKE2b makes no uniform sample. -/
 theorem noUnif_hashWith (nn : ℕ) (key person msg : Array UInt8) :
     AllQueriesSatisfy (hashWith compressB nn key person msg :
-      OracleComp Security.Compression.gameSpec _) NoUnif :=
-  allQueriesSatisfy_bind (compressBlocksWith_all _ NoUnif
+      OracleComp Security.Compression.gameSpec _) NoUnifC :=
+  allQueriesSatisfy_bind (compressBlocksWith_all _ NoUnifC
     (fun _ => (allQueriesSatisfy_query_iff _ _).2 ⟨_, rfl⟩) _ _ _ _)
     fun _ => allQueriesSatisfy_pure _ _
 

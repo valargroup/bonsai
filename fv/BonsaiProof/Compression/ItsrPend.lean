@@ -19,10 +19,10 @@ samples.
 - `Bad512`: a collision of two compressions of BLAKE2b, an answer that is an initial chaining
   value, an answer that is the chaining value of an older point, or an answer whose digest bytes
   are the first-stage digest in an older final of D.
-- `Settled`, `Guess`, `Pending`, `pend`, `phiI`, `InvI`: the potential and the invariant.
+- `SettledM`, `Guess`, `Pending`, `pend`, `phiI`, `InvRand`: the potential and the invariant.
 - `iVal_of_record`: a first-stage digest in the table after a fresh sample was in the table
   before, at an older final of D, unless the state is bad.
-- `invI_record`, `guess_of_record`, `pending_of_record`, `phiI_record_le`: **one fresh sample**
+- `invRand_record`, `guess_of_record`, `pending_of_record`, `phiI_record_le`: **one fresh sample**
   raises the potential by at most `w`, and only at a final of D that the adversary samples.
 -/
 
@@ -104,7 +104,7 @@ def hitH : (t : Security.Compression.Query) → t.Out → (t' : Security.Compres
 
 /-- The digest bytes of the answer of the newer entry are the first-stage digest in the older
 point, a final of D. -/
-def hitI : (t : Security.Compression.Query) → t.Out → (t' : Security.Compression.Query) →
+def hitDI : (t : Security.Compression.Query) → t.Out → (t' : Security.Compression.Query) →
     t'.Out → Prop
   | .blake2b _, u, .blake2b y, _ => ∃ R S, y = dQ R S (digest 64 u)
   | _, _, _, _ => False
@@ -115,7 +115,7 @@ chaining value of an older point, or the digest bytes of an answer are the first
 in an older final of D. -/
 def Bad512 (s : OCache) : Prop :=
   ¬ TableInj (bTab s.cache) ∨ (∃ x, bTab s.cache x = some ivI) ∨
-    PairHit linkB hitH s ∨ PairHit linkB hitI s
+    PairHit linkB hitH s ∨ PairHit linkB hitDI s
 
 theorem bTab_record_of_ne {s : OCache} (o : Bool) {x : Security.Compression.Query}
     (u : x.Out) {p : Input UInt64} (hp : Security.Compression.Query.blake2b p ≠ x) :
@@ -184,14 +184,14 @@ variable (mode : Mode) (pk : PublicKey)
 def accD (D : Vector UInt8 64) : Bool := acceptsPosition mode (positionJ D)
 
 /-- A message is settled: one of its cached candidates has an accepted digest in the table. -/
-def Settled (st : prfSpec.QueryCache) (c : compSpec.QueryCache) (M : Bytes) : Prop :=
+def SettledM (st : prfSpec.QueryCache) (c : compSpec.QueryCache) (M : Bytes) : Prop :=
   ∃ k v D, st (randInput pk.S M k) = some v ∧ digVal pk c (first20 v) M = some D ∧
     accD mode D = true
 
 variable {mode pk}
 
-theorem Settled.mono {st : prfSpec.QueryCache} {c c' : compSpec.QueryCache} (hle : c ≤ c')
-    {M : Bytes} (h : Settled mode pk st c M) : Settled mode pk st c' M := by
+theorem SettledM.mono {st : prfSpec.QueryCache} {c c' : compSpec.QueryCache} (hle : c ≤ c')
+    {M : Bytes} (h : SettledM mode pk st c M) : SettledM mode pk st c' M := by
   obtain ⟨k, v, D, h1, h2, h3⟩ := h
   exact ⟨k, v, D, h1, digVal_mono pk hle h2, h3⟩
 
@@ -210,7 +210,7 @@ def Pending (st : prfSpec.QueryCache) (s : OCache) (e : Bool × Security.Compres
     Prop :=
   ∃ R I M u, e = (false, .blake2b (dQ R pk.S I)) ∧ bTab s.cache (dQ R pk.S I) = some u ∧
     accD mode (digest 64 u) = true ∧ iVal pk s.cache R M = some I ∧
-    ¬ Settled mode pk st s.cache M
+    ¬ SettledM mode pk st s.cache M
 
 open Classical in
 /-- The number of pending finals of D. -/
@@ -233,7 +233,7 @@ theorem phiI_ne_top {w : ℝ≥0∞} (hw : w ≠ ⊤) (st : prfSpec.QueryCache) 
 
 /-- **The invariant**: the log and the cache agree, and every cached candidate has its digest
 in the table. For a custody key only the candidate of counter 0 is cached. -/
-structure InvI (st : prfSpec.QueryCache) (s : OCache) : Prop where
+structure InvRand (st : prfSpec.QueryCache) (s : OCache) : Prop where
   logged : s.Logged
   covered : s.Covered
   nodup : (s.log.map Prod.snd).Nodup
@@ -245,8 +245,8 @@ variable {mode pk} {st : prfSpec.QueryCache} {s : OCache} {o : Bool}
   {x : Security.Compression.Query}
 
 /-- A fresh sample keeps the invariant. -/
-theorem invI_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out) :
-    InvI mode pk st (s.record o x u) where
+theorem invRand_record (h : InvRand mode pk st s) (hx : s.cache x = none) (u : x.Out) :
+    InvRand mode pk st (s.record o x u) where
   logged := logged_record h.logged u
   covered := covered_record h.covered u
   nodup := by
@@ -262,7 +262,7 @@ theorem invI_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out) 
   zero := h.zero
 
 /-- A fresh sample does not make a prepared randomizer accepted. -/
-theorem guess_of_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out)
+theorem guess_of_record (h : InvRand mode pk st s) (hx : s.cache x = none) (u : x.Out)
     (hg : Guess mode pk st (s.record o x u)) : Guess mode pk st s := by
   have hle := cache_le_record o hx u
   obtain ⟨M, k, v, I, u₀, hst, hI, hmem, hu₀, hacc⟩ := hg
@@ -287,7 +287,7 @@ theorem guess_of_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.O
 
 /-- A pending final after a fresh sample, at an older entry, was pending before, unless the
 state after the sample is bad. -/
-theorem pending_of_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out)
+theorem pending_of_record (h : InvRand mode pk st s) (hx : s.cache x = none) (u : x.Out)
     (hbad : ¬ Bad512 (s.record o x u)) {e : Bool × Security.Compression.Query} (he : e ∈ s.log)
     (hp : Pending mode pk st (s.record o x u) e) : Pending mode pk st s e := by
   have hle := cache_le_record o hx u
@@ -301,7 +301,7 @@ theorem pending_of_record (h : InvI mode pk st s) (hx : s.cache x = none) (u : x
 
 open Classical in
 /-- The pending finals after a fresh sample: those before, and the new entry. -/
-theorem pend_record_le (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out)
+theorem pend_record_le (h : InvRand mode pk st s) (hx : s.cache x = none) (u : x.Out)
     (hbad : ¬ Bad512 (s.record o x u)) :
     pend mode pk st (s.record o x u) ≤ pend mode pk st s +
       if Pending mode pk st (s.record o x u) (o, x) then 1 else 0 := by
@@ -315,7 +315,7 @@ theorem pend_record_le (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Ou
 open Classical in
 /-- **One fresh sample** raises the potential by at most `w`, and only if the new entry is
 pending. -/
-theorem phiI_record_le (w : ℝ≥0∞) (h : InvI mode pk st s) (hx : s.cache x = none) (u : x.Out) :
+theorem phiI_record_le (w : ℝ≥0∞) (h : InvRand mode pk st s) (hx : s.cache x = none) (u : x.Out) :
     phiI mode pk w st (s.record o x u) ≤ phiI mode pk w st s +
       w * (if Pending mode pk st (s.record o x u) (o, x) then 1 else 0) := by
   by_cases hb' : Bad512 (s.record o x u)
