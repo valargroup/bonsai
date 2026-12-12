@@ -2,7 +2,7 @@
 # files of BonsaiSpec/ and BonsaiProof/Theorems.lean, the released theorems.
 # CI fails when one of these files changes and this record does not. Updating a line is the
 # reviewer's sign-off.
-5a41bac45e1ddd1cf07910887d972021715c98a3d20dcdedc99d992aeb5e9ffc  BonsaiProof/Theorems.lean
+002cfe4a338f988d20b647966ba3054d5aa7efdfcef753e7c87e5d7e1fee0fd0  BonsaiProof/Theorems.lean
 a5bafa791b49257d114e85c4683697963c2cf1b8afe311181bcc34faef6586b1  BonsaiSpec/Concrete/Blake2.lean
 f72776a207cdac783c804ec7bbd4a2b648ec6b0adb0a3696e890663bdc8b76b7  BonsaiSpec/Concrete/Scheme.lean
 a9420b8c46cee5a3215359513bd0deb8c1aeaf39d6b3a4c356fa31da0ee2351d  BonsaiSpec/Scheme/Address.lean
