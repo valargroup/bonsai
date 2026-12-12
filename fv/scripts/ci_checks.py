@@ -4,7 +4,8 @@ Run from the repository root or from fv/:  python3 -I fv/scripts/ci_checks.py
 Add --update-reviewed to rewrite fv/REVIEWED after reviewing the changes to the reviewed files.
 
 The checks that run on source text, without a Lean build:
-  1. every file under a directory of REVIEWED_DIRS matches its hash in REVIEWED;
+  1. every file under a directory of REVIEWED_DIRS, and every file of REVIEWED_FILES, matches
+     its hash in REVIEWED;
   2. no `sorry` in any file;
   3. the standard-model modules (STANDARD_MODEL) do not import, even transitively, the
      oracle declaration or any other module of ORACLE_MODULES;
@@ -22,11 +23,20 @@ SKIP_DIRS = {".lake"}
 # The directories whose files a reviewer signs off in REVIEWED: the specification and the
 # security statements.
 REVIEWED_DIRS = ("BonsaiSpec",)
+# The files outside these directories that a reviewer signs off in REVIEWED: the released theorems,
+# each stated at its full type.
+REVIEWED_FILES = ("BonsaiProof/Theorems.lean",)
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
-# as a function and must not reach the oracle declaration.
-STANDARD_MODEL = ("BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions")
-# The modules, or prefixes of module names, that the standard-model modules must not import.
-ORACLE_MODULES = ("BonsaiSpec.Security.Oracle",)
+# as a function and must not reach the oracle declaration. They are the specification, the
+# notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic and the
+# lemmas about the specification.
+STANDARD_MODEL = (
+    "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
+    "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
+)
+# The modules, or prefixes of module names, that the standard-model modules must not import: the
+# oracle declaration and the proof folders of the random-oracle and compression models.
+ORACLE_MODULES = ("BonsaiSpec.Security.Oracle", "BonsaiProof.ROM", "BonsaiProof.Compression")
 
 
 def lean_files():
@@ -47,7 +57,10 @@ def matches(name, prefixes):
 
 
 def reviewed_hashes():
-    reviewed = [rel for rel in lean_files() if rel.parts[0] in REVIEWED_DIRS]
+    reviewed = [
+        rel for rel in lean_files()
+        if rel.parts[0] in REVIEWED_DIRS or rel.as_posix() in REVIEWED_FILES
+    ]
     lines = []
     for rel in reviewed:
         digest = hashlib.sha256((FV / rel).read_bytes()).hexdigest()
@@ -70,6 +83,9 @@ def check_reviewed(update):
         errors.append(f"REVIEWED: not reviewed: {line.split('  ', 1)[1]}")
     for line in sorted(set(recorded) - set(current)):
         errors.append(f"REVIEWED: stale entry: {line.split('  ', 1)[1]}")
+    for name in REVIEWED_FILES:
+        if not (FV / name).is_file():
+            errors.append(f"REVIEWED: missing file: {name}")
     return errors
 
 

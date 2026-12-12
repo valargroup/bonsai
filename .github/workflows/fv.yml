@@ -1,13 +1,14 @@
 name: FV
 
-# The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py and
-# the Lean build. It runs when fv/ or this workflow changes.
+# The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
+# Lean build, and the check that the Lean specification reproduces vectors/kat.json. It runs when
+# fv/, vectors/kat.json or this workflow changes.
 on:
   push:
     branches: [main]
-    paths: ["fv/**", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", ".github/workflows/fv.yml"]
   pull_request:
-    paths: ["fv/**", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", ".github/workflows/fv.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,8 +29,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Reviewed BonsaiSpec/ hashes, no sorry, no axiom, and no import of the oracle declaration
-      # from the standard-model modules.
+      # Reviewed hashes of BonsaiSpec/ and BonsaiProof/Theorems.lean, no sorry, no axiom, and no
+      # import of the oracle declaration from the standard-model modules.
       - run: python3 -I fv/scripts/ci_checks.py
 
   build:
@@ -106,6 +107,10 @@ jobs:
 
       - name: Build
         run: lake build --wfail
+
+      # Regenerates vectors/kat.json from the specification and compares it byte for byte.
+      - name: Check the test vectors
+        run: lake exe vectors --check ../vectors/kat.json
 
       - name: Save dependency cache
         if: github.ref == 'refs/heads/main' && steps.deps-cache.outputs.cache-hit != 'true'

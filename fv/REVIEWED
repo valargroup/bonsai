@@ -1,7 +1,8 @@
-# Reviewed BonsaiSpec/ files: one line per file, "<sha256>  <path>", as printed by
-#   sha256sum BonsaiSpec/**/*.lean
-# CI fails when a BonsaiSpec/ file changes and this record does not. Updating a line is the
+# Reviewed files: one line per file, "<sha256>  <path>", as printed by sha256sum. They are the
+# files of BonsaiSpec/ and BonsaiProof/Theorems.lean, the released theorems.
+# CI fails when one of these files changes and this record does not. Updating a line is the
 # reviewer's sign-off.
+01e8fdd381244110ee48fa4e3c4b7ff9f720d2cfca88223c2e798ed080aed345  BonsaiProof/Theorems.lean
 a5bafa791b49257d114e85c4683697963c2cf1b8afe311181bcc34faef6586b1  BonsaiSpec/Concrete/Blake2.lean
 f72776a207cdac783c804ec7bbd4a2b648ec6b0adb0a3696e890663bdc8b76b7  BonsaiSpec/Concrete/Scheme.lean
 a9420b8c46cee5a3215359513bd0deb8c1aeaf39d6b3a4c356fa31da0ee2351d  BonsaiSpec/Scheme/Address.lean
