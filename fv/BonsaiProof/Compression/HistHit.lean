@@ -16,13 +16,13 @@ of `l`, and for a split `s.log = l₁ ++ e :: l₂` the entry `e` was sampled in
 
 - `hit s e u`: a predicate of the state before the query, the entry (owner and point) and the
   answer. `HitAt hit s l e`: the cached answer of `e` hits at the state `s.cut l`.
-- `histCount hit s l`: the number of entries of `l` that hit at their own states, and
+- `hitCount hit s l`: the number of entries of `l` that hit at their own states, and
   `HistHit hit s`: some entry of the log does.
-- `histSum w s l`: the sum over the entries of `l` of a weight `w` at their own states.
+- `hitSum w s l`: the sum over the entries of `l` of a weight `w` at their own states.
 
-**Statement** (`tsum_histCount_le`). If a uniform answer satisfies `hit s e ·` with probability
+**Statement** (`tsum_hitCount_le`). If a uniform answer satisfies `hit s e ·` with probability
 at most `w s e`, the expected number of hits grows by at most the expected sum of the weights:
-`E[histCount] + histSum s ≤ E[histSum] + histCount s`. The corollary `prEvent_histHit_le` bounds
+`E[hitCount] + hitSum s ≤ E[hitSum] + hitCount s`. The corollary `prEvent_histHit_le` bounds
 the probability of a hit by the expected sum of the weights. The weight is a function of the
 state: a multiplicity, the number of targets that the table links to the point, is `w = ε * m`.
 
@@ -31,9 +31,9 @@ hit on a 256-bit chaining value is bounded through the number of chaining collis
 not a rare event; its expectation is again an instance of the statement.
 
 - `after`, `afterW`: the hits and the weights of the entries with a non-honest owner at points
-  that a state `s₀` does not hold; `histCount_after_self`, `histSum_afterW_self`,
-  `histSum_afterW_ind` (the weight `ε` on a class is `ε` times `freshClassCount`).
-- `histSum_mono`, `histSum_add`, `histSum_mul`: the sum of the weights is monotone and linear in
+  that a state `s₀` does not hold; `hitCount_after_self`, `hitSum_afterW_self`,
+  `hitSum_afterW_ind` (the weight `ε` on a class is `ε` times `freshClassCount`).
+- `hitSum_mono`, `hitSum_add`, `hitSum_mul`: the sum of the weights is monotone and linear in
   the weight.
 
 **Proof.** Induction on the computation. A step that samples at the entry `e` in the state `s`
@@ -131,14 +131,14 @@ def HitAt (s : OwnedCache Ω spec) (l : List (Ω × ι)) (e : Ω × ι) : Prop :
   ∃ u, s.cache e.2 = some u ∧ hit (s.cut l) e u
 
 /-- The number of entries of `l` that hit at their own states. -/
-noncomputable def histCount (s : OwnedCache Ω spec) : List (Ω × ι) → ℕ
+noncomputable def hitCount (s : OwnedCache Ω spec) : List (Ω × ι) → ℕ
   | [] => 0
-  | e :: l => @ite ℕ (HitAt hit s l e) (Classical.propDecidable _) 1 0 + histCount s l
+  | e :: l => @ite ℕ (HitAt hit s l e) (Classical.propDecidable _) 1 0 + hitCount s l
 
 /-- The sum of the weights of the entries of `l` at their own states. -/
-noncomputable def histSum (s : OwnedCache Ω spec) : List (Ω × ι) → ℝ≥0∞
+noncomputable def hitSum (s : OwnedCache Ω spec) : List (Ω × ι) → ℝ≥0∞
   | [] => 0
-  | e :: l => w (s.cut l) e + histSum s l
+  | e :: l => w (s.cut l) e + hitSum s l
 
 /-- **A hit along the log.** Some entry of the log hits at the state in which it was sampled. -/
 def HistHit (s : OwnedCache Ω spec) : Prop :=
@@ -146,36 +146,36 @@ def HistHit (s : OwnedCache Ω spec) : Prop :=
 
 variable {hit w w'}
 
-theorem histCount_cons (s : OwnedCache Ω spec) (e : Ω × ι) (l : List (Ω × ι))
+theorem hitCount_cons (s : OwnedCache Ω spec) (e : Ω × ι) (l : List (Ω × ι))
     [Decidable (HitAt hit s l e)] :
-    histCount hit s (e :: l) =
-      (if HitAt hit s l e then 1 else 0) + histCount hit s l := by
-  rw [histCount]
+    hitCount hit s (e :: l) =
+      (if HitAt hit s l e then 1 else 0) + hitCount hit s l := by
+  rw [hitCount]
   congr 1
   by_cases h : HitAt hit s l e <;> simp [h]
 
-theorem histSum_cons (s : OwnedCache Ω spec) (e : Ω × ι) (l : List (Ω × ι)) :
-    histSum w s (e :: l) = w (s.cut l) e + histSum w s l := rfl
+theorem hitSum_cons (s : OwnedCache Ω spec) (e : Ω × ι) (l : List (Ω × ι)) :
+    hitSum w s (e :: l) = w (s.cut l) e + hitSum w s l := rfl
 
-theorem one_le_histCount {l₁ l₂ : List (Ω × ι)} {e : Ω × ι} (h : HitAt hit s l₂ e) :
-    1 ≤ histCount hit s (l₁ ++ e :: l₂) := by
+theorem one_le_hitCount {l₁ l₂ : List (Ω × ι)} {e : Ω × ι} (h : HitAt hit s l₂ e) :
+    1 ≤ hitCount hit s (l₁ ++ e :: l₂) := by
   classical
   induction l₁ with
   | nil =>
-    rw [List.nil_append, histCount_cons, ite_eq_left h]
+    rw [List.nil_append, hitCount_cons, ite_eq_left h]
     exact Nat.le_add_right _ _
   | cons a l₁ ih =>
-    rw [List.cons_append, histCount_cons]
+    rw [List.cons_append, hitCount_cons]
     exact ih.trans (Nat.le_add_left _ _)
 
-theorem one_le_histCount_of_histHit (h : HistHit hit s) : 1 ≤ histCount hit s s.log := by
+theorem one_le_hitCount_of_histHit (h : HistHit hit s) : 1 ≤ hitCount hit s s.log := by
   obtain ⟨l₁, e, l₂, hl, he⟩ := h
   rw [hl]
-  exact one_le_histCount he
+  exact one_le_hitCount he
 
 /-- A fresh sample does not change the hits of the older entries. -/
-theorem histCount_record (hs : s.Logged) (hx : s.cache x = none) (u : spec.Range x)
-    (hl : ∀ e ∈ l, e ∈ s.log) : histCount hit (s.record o x u) l = histCount hit s l := by
+theorem hitCount_record (hs : s.Logged) (hx : s.cache x = none) (u : spec.Range x)
+    (hl : ∀ e ∈ l, e ∈ s.log) : hitCount hit (s.record o x u) l = hitCount hit s l := by
   classical
   induction l with
   | nil => rfl
@@ -184,17 +184,17 @@ theorem histCount_record (hs : s.Logged) (hx : s.cache x = none) (u : spec.Range
     have he : HitAt hit (s.record o x u) l e ↔ HitAt hit s l e := by
       unfold HitAt
       rw [cut_record_of_subset hs hx u hl', record_cache_of_mem hs hx u (hl e List.mem_cons_self)]
-    rw [histCount_cons, histCount_cons, ih hl']
-    exact congrArg (· + histCount hit s l) (if_congr he rfl rfl)
+    rw [hitCount_cons, hitCount_cons, ih hl']
+    exact congrArg (· + hitCount hit s l) (if_congr he rfl rfl)
 
 /-- A fresh sample does not change the weights of the older entries. -/
-theorem histSum_record (hs : s.Logged) (hx : s.cache x = none) (u : spec.Range x)
-    (hl : ∀ e ∈ l, e ∈ s.log) : histSum w (s.record o x u) l = histSum w s l := by
+theorem hitSum_record (hs : s.Logged) (hx : s.cache x = none) (u : spec.Range x)
+    (hl : ∀ e ∈ l, e ∈ s.log) : hitSum w (s.record o x u) l = hitSum w s l := by
   induction l with
   | nil => rfl
   | cons e l ih =>
     have hl' : ∀ e' ∈ l, e' ∈ s.log := fun e' he' => hl e' (List.mem_cons_of_mem _ he')
-    rw [histSum_cons, histSum_cons, ih hl', cut_record_of_subset hs hx u hl']
+    rw [hitSum_cons, hitSum_cons, ih hl', cut_record_of_subset hs hx u hl']
 
 /-- The new entry of a fresh sample hits if its answer hits in the state of the sample. -/
 theorem hitAt_record (hs : s.Logged) (hcov : s.Covered) (hx : s.cache x = none)
@@ -208,25 +208,25 @@ theorem hitAt_record (hs : s.Logged) (hcov : s.Covered) (hx : s.cache x = none)
   · exact fun h => ⟨u, by simp [OwnedCache.record], h⟩
 
 /-- The sum of the weights is monotone in the weight. -/
-theorem histSum_mono (h : ∀ s e, w s e ≤ w' s e) (s : OwnedCache Ω spec)
-    (l : List (Ω × ι)) : histSum w s l ≤ histSum w' s l := by
+theorem hitSum_mono (h : ∀ s e, w s e ≤ w' s e) (s : OwnedCache Ω spec)
+    (l : List (Ω × ι)) : hitSum w s l ≤ hitSum w' s l := by
   induction l with
   | nil => exact le_rfl
   | cons e l ih => exact add_le_add (h _ _) ih
 
-theorem histSum_add (s : OwnedCache Ω spec) (l : List (Ω × ι)) :
-    histSum (fun s e => w s e + w' s e) s l = histSum w s l + histSum w' s l := by
+theorem hitSum_add (s : OwnedCache Ω spec) (l : List (Ω × ι)) :
+    hitSum (fun s e => w s e + w' s e) s l = hitSum w s l + hitSum w' s l := by
   induction l with
-  | nil => simp [histSum]
+  | nil => simp [hitSum]
   | cons e l ih =>
-    rw [histSum_cons, histSum_cons, histSum_cons, ih]
+    rw [hitSum_cons, hitSum_cons, hitSum_cons, ih]
     ac_rfl
 
-theorem histSum_mul (c : ℝ≥0∞) (s : OwnedCache Ω spec) (l : List (Ω × ι)) :
-    histSum (fun s e => c * w s e) s l = c * histSum w s l := by
+theorem hitSum_mul (c : ℝ≥0∞) (s : OwnedCache Ω spec) (l : List (Ω × ι)) :
+    hitSum (fun s e => c * w s e) s l = c * hitSum w s l := by
   induction l with
-  | nil => simp [histSum]
-  | cons e l ih => rw [histSum_cons, histSum_cons, ih, mul_add]
+  | nil => simp [hitSum]
+  | cons e l ih => rw [hitSum_cons, hitSum_cons, ih, mul_add]
 
 /-! ## The expected number of hits -/
 
@@ -251,15 +251,15 @@ with probability at most the finite weight `w s e`. Then in a run from a state w
 points are cached and whose cached points are logged, the expected number of entries that hit at
 their own states grows by at most the expected sum of the weights of the entries at their own
 states. -/
-theorem tsum_histCount_le
+theorem tsum_hitCount_le
     (hw : ∀ s e, s.Logged → s.Covered → s.cache e.2 = none →
       Pr{let u ← ($ᵗ spec.Range e.2 : ProbComp (spec.Range e.2))}[hit s e u] ≤ w s e)
     (hfin : ∀ s e, w s e ≠ ⊤) {α : Type} (oa : OracleComp (unifSpec + ownedSpec Ω spec) α)
     {s : OwnedCache Ω spec} (hlog : s.Logged) (hcov : s.Covered) :
     (∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[y = z] *
-        (histCount hit z.2 z.2.log : ℝ≥0∞)) + histSum w s s.log ≤
+        (hitCount hit z.2 z.2.log : ℝ≥0∞)) + hitSum w s s.log ≤
       (∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[y = z] *
-        histSum w z.2 z.2.log) + histCount hit s s.log := by
+        hitSum w z.2 z.2.log) + hitCount hit s s.log := by
   classical
   induction oa using OracleComp.inductionOn generalizing s with
   | pure a =>
@@ -284,21 +284,21 @@ theorem tsum_histCount_le
         -- The step: the sum grows by `w s (o, x)`, the count by one on a hit.
         have hstep : ∀ u : spec.Range x,
             (∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) (k u)).run (s.record o x u)}[
-                y = z] * (histCount hit z.2 z.2.log : ℝ≥0∞)) +
-              (w s (o, x) + histSum w s s.log) ≤
+                y = z] * (hitCount hit z.2 z.2.log : ℝ≥0∞)) +
+              (w s (o, x) + hitSum w s s.log) ≤
             ((∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) (k u)).run (s.record o x u)}[
-                y = z] * histSum w z.2 z.2.log) + if hit s (o, x) u then 1 else 0) +
-              histCount hit s s.log := fun u => by
+                y = z] * hitSum w z.2 z.2.log) + if hit s (o, x) u then 1 else 0) +
+              hitCount hit s s.log := fun u => by
           have h := ih u (s := s.record o x u) (logged_record hlog u) (covered_record hcov u)
-          have e1 : histSum w (s.record o x u) (s.record o x u).log =
-              w s (o, x) + histSum w s s.log := by
-            change histSum w (s.record o x u) ((o, x) :: s.log) = _
-            rw [histSum_cons, cut_record_self hlog hcov hx u,
-              histSum_record hlog hx u fun _ he => he]
-          have e2 : (histCount hit (s.record o x u) (s.record o x u).log : ℝ≥0∞) =
-              (if hit s (o, x) u then 1 else 0) + histCount hit s s.log := by
-            change ((histCount hit (s.record o x u) ((o, x) :: s.log) : ℕ) : ℝ≥0∞) = _
-            rw [histCount_cons, histCount_record hlog hx u fun _ he => he, Nat.cast_add]
+          have e1 : hitSum w (s.record o x u) (s.record o x u).log =
+              w s (o, x) + hitSum w s s.log := by
+            change hitSum w (s.record o x u) ((o, x) :: s.log) = _
+            rw [hitSum_cons, cut_record_self hlog hcov hx u,
+              hitSum_record hlog hx u fun _ he => he]
+          have e2 : (hitCount hit (s.record o x u) (s.record o x u).log : ℝ≥0∞) =
+              (if hit s (o, x) u then 1 else 0) + hitCount hit s s.log := by
+            change ((hitCount hit (s.record o x u) ((o, x) :: s.log) : ℕ) : ℝ≥0∞) = _
+            rw [hitCount_cons, hitCount_record hlog hx u fun _ he => he, Nat.cast_add]
             congr 1
             by_cases hh : hit s (o, x) u
             · rw [ite_eq_left hh, ite_eq_left ((hitAt_record hlog hcov hx u).mpr hh),
@@ -312,10 +312,10 @@ theorem tsum_histCount_le
           fun u _ => hstep u
         have hhit : (∑' u, Pr{let v ← ($ᵗ spec.Range x : ProbComp (spec.Range x))}[v = u] *
             ((∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) (k u)).run (s.record o x u)}[
-                y = z] * histSum w z.2 z.2.log) + if hit s (o, x) u then 1 else 0)) ≤
+                y = z] * hitSum w z.2 z.2.log) + if hit s (o, x) u then 1 else 0)) ≤
             (∑' u, Pr{let v ← ($ᵗ spec.Range x : ProbComp (spec.Range x))}[v = u] *
               ∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) (k u)).run (s.record o x u)}[
-                y = z] * histSum w z.2 z.2.log) + w s (o, x) := by
+                y = z] * hitSum w z.2 z.2.log) + w s (o, x) := by
           simp only [mul_add]
           rw [tsum_add]
           refine add_le_add le_rfl (le_trans (le_of_eq ?_) (hw s (o, x) hlog hcov hx))
@@ -325,8 +325,8 @@ theorem tsum_histCount_le
         refine ENNReal.le_of_add_le_add_right (hfin s (o, x)) ?_
         calc _ = (∑' u, Pr{let v ← ($ᵗ spec.Range x : ProbComp (spec.Range x))}[v = u] *
               ∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) (k u)).run (s.record o x u)}[
-                y = z] * (histCount hit z.2 z.2.log : ℝ≥0∞)) +
-              (w s (o, x) + histSum w s s.log) := by ac_rfl
+                y = z] * (hitCount hit z.2 z.2.log : ℝ≥0∞)) +
+              (w s (o, x) + hitSum w s s.log) := by ac_rfl
           _ ≤ _ := hall
           _ = _ := by ac_rfl
 
@@ -337,30 +337,30 @@ theorem prEvent_histHit_le
       Pr{let u ← ($ᵗ spec.Range e.2 : ProbComp (spec.Range e.2))}[hit s e u] ≤ w s e)
     (hfin : ∀ s e, w s e ≠ ⊤) {α : Type} (oa : OracleComp (unifSpec + ownedSpec Ω spec) α)
     {s : OwnedCache Ω spec} (hlog : s.Logged) (hcov : s.Covered)
-    (h0 : histCount hit s s.log = 0) :
+    (h0 : hitCount hit s s.log = 0) :
     Pr{let z ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[HistHit hit z.2] ≤
       ∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[y = z] *
-        histSum w z.2 z.2.log := by
-  refine (prEvent_le_tsum_prEvent_mul_cost _ _ (fun z => (histCount hit z.2 z.2.log : ℝ≥0∞))
+        hitSum w z.2 z.2.log := by
+  refine (prEvent_le_tsum_prEvent_mul_cost _ _ (fun z => (hitCount hit z.2 z.2.log : ℝ≥0∞))
     fun z hz => ?_).trans ?_
-  · exact_mod_cast one_le_histCount_of_histHit hz
-  · have h := tsum_histCount_le hw hfin oa hlog hcov
+  · exact_mod_cast one_le_hitCount_of_histHit hz
+  · have h := tsum_hitCount_le hw hfin oa hlog hcov
     rw [h0, Nat.cast_zero, add_zero] at h
     exact le_self_add.trans h
 
 /-- The expected number of hits is at most the expected sum of the weights, from a state without
 hits. -/
-theorem tsum_histCount_le_of_zero
+theorem tsum_hitCount_le_of_zero
     (hw : ∀ s e, s.Logged → s.Covered → s.cache e.2 = none →
       Pr{let u ← ($ᵗ spec.Range e.2 : ProbComp (spec.Range e.2))}[hit s e u] ≤ w s e)
     (hfin : ∀ s e, w s e ≠ ⊤) {α : Type} (oa : OracleComp (unifSpec + ownedSpec Ω spec) α)
     {s : OwnedCache Ω spec} (hlog : s.Logged) (hcov : s.Covered)
-    (h0 : histCount hit s s.log = 0) :
+    (h0 : hitCount hit s s.log = 0) :
     ∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[y = z] *
-        (histCount hit z.2 z.2.log : ℝ≥0∞) ≤
+        (hitCount hit z.2 z.2.log : ℝ≥0∞) ≤
       ∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s}[y = z] *
-        histSum w z.2 z.2.log := by
-  have h := tsum_histCount_le hw hfin oa hlog hcov
+        hitSum w z.2 z.2.log := by
+  have h := tsum_hitCount_le hw hfin oa hlog hcov
   rw [h0, Nat.cast_zero, add_zero] at h
   exact le_self_add.trans h
 
@@ -383,13 +383,13 @@ variable {honest s₀} {hit₀ : OwnedCache Ω spec → (t : ι) → spec.Range 
 
 omit [∀ t, SampleableType (spec.Range t)] in
 /-- No entry of a state whose logged points are cached is a hit after that state. -/
-theorem histCount_after_of_logged (hs₀ : s₀.Logged) (s : OwnedCache Ω spec)
-    (hl : ∀ e ∈ l, e ∈ s₀.log) : histCount (after honest s₀ hit₀) s l = 0 := by
+theorem hitCount_after_of_logged (hs₀ : s₀.Logged) (s : OwnedCache Ω spec)
+    (hl : ∀ e ∈ l, e ∈ s₀.log) : hitCount (after honest s₀ hit₀) s l = 0 := by
   classical
   induction l with
   | nil => rfl
   | cons e l ih =>
-    rw [histCount_cons, ih fun e' he' => hl e' (List.mem_cons_of_mem _ he'), add_zero]
+    rw [hitCount_cons, ih fun e' he' => hl e' (List.mem_cons_of_mem _ he'), add_zero]
     refine ite_eq_right ?_
     rintro ⟨u, -, -, hn, -⟩
     have h := hs₀ e (hl e List.mem_cons_self)
@@ -397,9 +397,9 @@ theorem histCount_after_of_logged (hs₀ : s₀.Logged) (s : OwnedCache Ω spec)
     cases h
 
 omit [∀ t, SampleableType (spec.Range t)] in
-theorem histCount_after_self (hs₀ : s₀.Logged) :
-    histCount (after honest s₀ hit₀) s₀ s₀.log = 0 :=
-  histCount_after_of_logged hs₀ s₀ fun _ he => he
+theorem hitCount_after_self (hs₀ : s₀.Logged) :
+    hitCount (after honest s₀ hit₀) s₀ s₀.log = 0 :=
+  hitCount_after_of_logged hs₀ s₀ fun _ he => he
 
 omit [DecidableEq ι] in
 /-- A weight after a state is bounded by the probability of a hit after it. -/
@@ -418,15 +418,15 @@ theorem prEvent_after_le
 omit [∀ t, SampleableType (spec.Range t)] in
 /-- **A weight on a class.** The sum of the weights `ε` at the points of a class with a
 non-honest owner that the cache of `s₀` does not hold is `ε` times their number. -/
-theorem histSum_afterW_ind (cls : ι → Bool) (ε : ℝ≥0∞) (s : OwnedCache Ω spec) :
-    histSum (afterW honest s₀ fun _ x => if cls x = true then ε else 0) s s.log =
+theorem hitSum_afterW_ind (cls : ι → Bool) (ε : ℝ≥0∞) (s : OwnedCache Ω spec) :
+    hitSum (afterW honest s₀ fun _ x => if cls x = true then ε else 0) s s.log =
       ε * freshClassCount honest cls s₀ s := by
   unfold freshClassCount
   generalize s.log = l
   induction l with
-  | nil => simp [histSum]
+  | nil => simp [hitSum]
   | cons e l ih =>
-    rw [histSum_cons, ih, List.countP_cons, Nat.cast_add, mul_add, add_comm]
+    rw [hitSum_cons, ih, List.countP_cons, Nat.cast_add, mul_add, add_comm]
     congr 1
     unfold afterW
     by_cases h1 : honest e.1 = false <;> by_cases h2 : s₀.cache e.2 = none <;>
