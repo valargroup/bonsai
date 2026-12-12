@@ -800,6 +800,48 @@ theorem prEvent_realO_le_idealO_add (hinj : ∀ i i' s s', pt i s = pt i' s' →
   rw [e, tsum_idealO_eq_deferO pt oa _ fun l => ((l.countP fun e => shape e.2 : ℕ) : ℝ≥0∞)]
   exact prEvent_badO_defer_le hinj hε shape hshape oa s hs
 
+/-- **Real against ideal, with the marks.** As `prEvent_realO_le_idealO_add`, for an event that
+also reads the final marks (the opened indices); the marks of the two runs agree through
+`mergeO`. -/
+theorem prEvent_realO_le_idealO_addM (hinj : ∀ i i' s s', pt i s = pt i' s' → i = i')
+    (hε : ∀ i (x : Security.Compression.Query),
+      Pr{let s ← ($ᵗ Sct : ProbComp Sct)}[x = .blake2s (pt i s)] ≤ ε)
+    (shape : Security.Compression.Query → Bool) (hshape : ∀ i s, shape (.blake2s (pt i s)) = true)
+    {α : Type} (oa : OracleComp (ooSpec I Sct) α) (s : OCache) (hs : s.Covered)
+    (P : α × List (Bool × Security.Compression.Query) × OMarks I → Prop) :
+    Pr{let sec ← ($ᵗ (I → Sct) : ProbComp _); let z ← ((simulateQ (realO pt sec) oa).run
+        (s, fun _ => none))}[P (z.1, z.2.1.log, z.2.2)] ≤
+      Pr{let sec ← ($ᵗ (I → Sct) : ProbComp _); let z ← ((simulateQ (idealO pt sec) oa).run
+        (initD (I := I) (Sct := Sct) s).1)}[
+          P (z.1, z.2.1.1.log, z.2.2.1) ∧ ¬ BadO pt sec z.2] +
+      ε * ∑' z, Pr{let u ← ($ᵗ (I → Sct) : ProbComp _) >>= fun sec =>
+          (simulateQ (idealO pt sec) oa).run (initD (I := I) (Sct := Sct) s).1}[u = z] *
+        (z.2.1.1.log.countP fun e => shape e.2 : ℕ) := by
+  have hA := prEvent_bind_le_add_of_forall_le' ($ᵗ (I → Sct) : ProbComp _)
+    (fun sec => (simulateQ (realO pt sec) oa).run (s, fun _ => none))
+    (fun sec => (simulateQ (idealO pt sec) oa).run (initD (I := I) (Sct := Sct) s).1)
+    (fun sec => (simulateQ (idealO pt sec) oa).run (initD (I := I) (Sct := Sct) s).1)
+    (fun _ z => P (z.1, z.2.1.log, z.2.2))
+    (fun sec z => P (z.1, z.2.1.1.log, z.2.2.1) ∧ ¬ BadO pt sec z.2)
+    (fun sec z => BadO pt sec z.2) fun sec => by
+      have h := (dominatedO pt sec hinj).prEvent_simulateQ_run_le_map_or_bad
+        (preservesInv_invO pt sec hinj) (preservesInv_badO pt sec) oa
+        ((s, ∅), fun _ => none, false) (invO_init pt sec s)
+        (fun z => P (z.1, z.2.1.log, z.2.2))
+      rw [mergeO_init] at h
+      refine h.trans ((prEvent_mono _ _ (fun z => (P (z.1, z.2.1.1.log, z.2.2.1) ∧
+        ¬ BadO pt sec z.2) ∨ BadO pt sec z.2) fun z hz => ?_).trans (prEvent_or_le _ _ _))
+      by_cases hb : BadO pt sec z.2
+      · exact .inr hb
+      · exact .inl ⟨hz.resolve_right hb, hb⟩
+  refine hA.trans (add_le_add le_rfl ?_)
+  have e : Pr{let sec ← ($ᵗ (I → Sct) : ProbComp _); let z ← ((simulateQ (idealO pt sec) oa).run
+      (initD (I := I) (Sct := Sct) s).1)}[BadO pt sec z.2] =
+      Pr{let z ← (simulateQ (deferO pt) oa).run (initD s); let y ← fillO z.2}[BadO pt y.2 y.1] :=
+    prEvent_idealO_eq_deferO pt oa _ fun w => BadO pt w.2.2 w.2.1
+  rw [e, tsum_idealO_eq_deferO pt oa _ fun l => ((l.countP fun e => shape e.2 : ℕ) : ℝ≥0∞)]
+  exact prEvent_badO_defer_le hinj hε shape hshape oa s hs
+
 /-- **Ideal against real**, the reverse direction. -/
 theorem prEvent_idealO_le_realO_add (hinj : ∀ i i' s s', pt i s = pt i' s' → i = i')
     (hε : ∀ i (x : Security.Compression.Query),
