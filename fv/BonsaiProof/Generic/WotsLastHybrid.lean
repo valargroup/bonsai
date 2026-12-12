@@ -441,6 +441,30 @@ private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
   simp only [bind_map_left, WotsTw.tcrRed, bind_assoc, pure_bind, WotsTw.tcrWin]
   exact .rfl
 
+/-- **The first stage of `tcrRed` is the first stage of the game of the last hybrid.** The run
+of the first stage of `tcrRed` under the oracles of SM-TCR, without the records of SM-TCR, has
+the distribution of the run of the adversary under the oracles of the game. -/
+theorem tcrRed_choose_evalDistEq [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+    (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+    Prod.fst <$> (simulateQ (stageOracles (tcrChallenge S.F p) S.coll p)
+        (S.tcrRed adv).choose).run ([], []) =ᵈ
+      (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (tcrChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.tcrChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.tcrIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_tcrChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.tcrIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.map Prod.fst).trans (EvalDistEq.trans ?_ h'.symm)
+  rw [Functor.map_map]
+  exact .rfl
+
 end Tcr
 
 /-! ## SM-PRE -/
@@ -520,6 +544,30 @@ private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
     exact .rfl
   refine e _ _ ?_
   split <;> rename_i h <;> simp only [h]
+
+/-- **The first stage of `preRed` is the first stage of the game of the last hybrid.** The run
+of the first stage of `preRed` under the oracles of SM-PRE, without the records of SM-PRE, has
+the distribution of the run of the adversary under the oracles of the game. -/
+theorem preRed_choose_evalDistEq [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+    (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+    Prod.fst <$> (simulateQ (stageOracles (preChallenge S.F p) S.coll p)
+        (S.preRed adv).choose).run ([], []) =ᵈ
+      (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (preChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.preChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_preChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.map Prod.fst).trans (EvalDistEq.trans ?_ h'.symm)
+  rw [Functor.map_map]
+  exact .rfl
 
 end Pre
 
