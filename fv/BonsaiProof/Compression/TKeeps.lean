@@ -12,7 +12,7 @@ an invariant of the runs, and the honest hashes that keep it.
   a chain of T satisfies `Ok`.
 - `invH_record`: a fresh sample keeps the invariant if, when it is an honest final, it satisfies
   `Ok` or makes the state bad.
-- `Clean`, `CleanH`, `clean_step`: a point that is neither on a chain of T nor a seed query of T,
+- `CleanPt`, `CleanH`, `clean_step`: a point that is neither on a chain of T nor a seed query of T,
   and the answers after which every point is such a point.
 - `invH_cleanLoop`, `invH_ctrLoop`, `invH_tLoop`: the compression loop of an honest hash of
   BLAKE2b from a clean point, with a final counter that is not one of T, and the loop of a call of
@@ -93,11 +93,11 @@ theorem invH_record (hOk : OkMono Ok) {s : OCache} (hlog : s.Logged) (hcov : s.C
 /-! ## Clean points -/
 
 /-- A point that is neither on a chain of T nor a seed query of T. -/
-def Clean (c : compSpec.QueryCache) (x : Input UInt64) : Prop :=
+def CleanPt (c : compSpec.QueryCache) (x : Input UInt64) : Prop :=
   ¬ OnT c x ∧ ∀ S, x ≠ seedQueryT S
 
 /-- After the answer `h`, every point is clean. -/
-def CleanH (c : compSpec.QueryCache) (h : CvB) : Prop := ∀ x : Input UInt64, x.h = h → Clean c x
+def CleanH (c : compSpec.QueryCache) (h : CvB) : Prop := ∀ x : Input UInt64, x.h = h → CleanPt c x
 
 /-- The point that the compression loop queries first. -/
 def stepPt (h : CvB) (t tl : ℕ) : List (Vector UInt64 16) → Input UInt64
@@ -108,7 +108,7 @@ def stepPt (h : CvB) (t tl : ℕ) : List (Vector UInt64 16) → Input UInt64
 /-- **After a clean point, every point is clean**, unless the state is bad: the answer of a clean
 point is not the value of a chain of T in a table without collisions. -/
 theorem cleanH_of_clean {s : OCache} {x : Input UInt64} {u : CvB}
-    (hx : bTab s.cache x = some u) (hc : Clean s.cache x) (hb : ¬ BadT s) : CleanH s.cache u := by
+    (hx : bTab s.cache x = some u) (hc : CleanPt s.cache x) (hb : ¬ BadT s) : CleanH s.cache u := by
   intro x' hx'
   refine ⟨fun hon => ?_, fun S e => hb (.inr (.inl ⟨x, ?_⟩))⟩
   · obtain ⟨S, d, n, hd, -, -, -, hch⟩ := hon
@@ -155,17 +155,17 @@ theorem tagged_compressB' (x : Input UInt64) :
       liftM (oSpec.query (.inr (true, .blake2b x))) := simulateQ_spec_query _ _
 
 /-- The state of the runs. -/
-def GoodS (Ok : compSpec.QueryCache → Input UInt64 → Prop) (s : OCache) : Prop :=
+def GoodTS (Ok : compSpec.QueryCache → Input UInt64 → Prop) (s : OCache) : Prop :=
   s.Logged ∧ s.Covered ∧ InvH Ok s
 
 /-- **One honest compression** of a clean point, or of any point when its final is not on a chain
 of T: the invariant is kept, and every point after its answer is clean unless the state is
 bad. -/
-theorem clean_step (hOk : OkMono Ok) (x : Input UInt64) {s : OCache} (hs : GoodS Ok s)
-    (hc : BadT s ∨ Clean s.cache x)
+theorem clean_step (hOk : OkMono Ok) (x : Input UInt64) {s : OCache} (hs : GoodTS Ok s)
+    (hc : BadT s ∨ CleanPt s.cache x)
     {w : oSpec.Range (.inr (true, .blake2b x)) × OCache}
     (hw : w ∈ support ((ownedRomImpl Bool compSpec (.inr (true, .blake2b x))).run s)) :
-    GoodS Ok w.2 ∧ s.cache ≤ w.2.cache ∧ (BadT w.2 ∨ CleanH w.2.cache w.1) := by
+    GoodTS Ok w.2 ∧ s.cache ≤ w.2.cache ∧ (BadT w.2 ∨ CleanH w.2.cache w.1) := by
   cases hcx : s.cache (.blake2b x) with
   | some u =>
     rw [ownedRomImpl_run_of_some true hcx, support_pure, Set.mem_singleton_iff] at hw
@@ -180,7 +180,7 @@ theorem clean_step (hOk : OkMono Ok) (x : Input UInt64) {s : OCache} (hs : GoodS
     have hle := cache_le_record true hcx u
     have hx' : bTab (s.record true (.blake2b x) u).cache x = some u := bTab_record_self
     have hcl : BadT (s.record true (.blake2b x) u) ∨
-        Clean (s.record true (.blake2b x) u).cache x := by
+        CleanPt (s.record true (.blake2b x) u).cache x := by
       rcases hc with hb | hc
       · exact .inl (hb.record true hcx u)
       · exact .inr ⟨fun h => hc.1 (onT_record_self hcx h), hc.2⟩
@@ -235,9 +235,9 @@ theorem mem_support_runT_single {h : CvB} {t tl : ℕ} {di : Vector UInt64 16} {
 
 /-- **The compression loop from a clean point keeps the invariant.** -/
 theorem invH_cleanLoop (hOk : OkMono Ok) :
-    ∀ (d : List (Vector UInt64 16)) (h : CvB) (t tl : ℕ) (s : OCache), GoodS Ok s →
-      (BadT s ∨ Clean s.cache (stepPt h t tl d)) →
-      ∀ z ∈ support (runT (compressBlocksWith compressB h t tl d) s), GoodS Ok z.2
+    ∀ (d : List (Vector UInt64 16)) (h : CvB) (t tl : ℕ) (s : OCache), GoodTS Ok s →
+      (BadT s ∨ CleanPt s.cache (stepPt h t tl d)) →
+      ∀ z ∈ support (runT (compressBlocksWith compressB h t tl d) s), GoodTS Ok z.2
   | [], h, t, tl, s, hs, _, z, hz => by
     simp only [runT, compressBlocksWith, tagged, simulateQ_pure, StateT.run_pure, support_pure,
       Set.mem_singleton_iff] at hz
@@ -258,10 +258,10 @@ theorem invH_cleanLoop (hOk : OkMono Ok) :
 
 /-- **A compression loop whose final counter is not one of T keeps the invariant.** -/
 theorem invH_ctrLoop (hOk : OkMono Ok) {tl : ℕ} (htl : ¬ TCtr (counter tl)) :
-    ∀ (d : List (Vector UInt64 16)) (h : CvB) (t : ℕ) (s : OCache), GoodS Ok s →
-      ∀ z ∈ support (runT (compressBlocksWith compressB h t tl d) s), GoodS Ok z.2 := by
-  have hstep : ∀ (x : Input UInt64) (s : OCache), GoodS Ok s → (x.f = true → ¬ TCtr x.t) →
-      ∀ w ∈ support ((ownedRomImpl Bool compSpec (.inr (true, .blake2b x))).run s), GoodS Ok w.2 := by
+    ∀ (d : List (Vector UInt64 16)) (h : CvB) (t : ℕ) (s : OCache), GoodTS Ok s →
+      ∀ z ∈ support (runT (compressBlocksWith compressB h t tl d) s), GoodTS Ok z.2 := by
+  have hstep : ∀ (x : Input UInt64) (s : OCache), GoodTS Ok s → (x.f = true → ¬ TCtr x.t) →
+      ∀ w ∈ support ((ownedRomImpl Bool compSpec (.inr (true, .blake2b x))).run s), GoodTS Ok w.2 := by
     intro x s hs hx w hw
     cases hcx : s.cache (.blake2b x) with
     | some u =>
@@ -298,11 +298,11 @@ theorem invH_ctrLoop (hOk : OkMono Ok) {tl : ℕ} (htl : ¬ TCtr (counter tl)) :
 table, and the final is the final of the call. -/
 theorem invH_tLoop (hOk : OkMono Ok) (S : Node) (m : Bytes)
     (hfin : ∀ c x, IsFinT c S m x → Ok c x) :
-    ∀ (rest pre : List (Vector UInt64 16)) (h : CvB) (s : OCache), GoodS Ok s →
+    ∀ (rest pre : List (Vector UInt64 16)) (h : CvB) (s : OCache), GoodTS Ok s →
       pre ++ rest = blkT S :: blocks #[] m → pre ≠ [] →
       chainCv (bTab s.cache) ivT 0 pre = some h →
       ∀ z ∈ support (runT (compressBlocksWith compressB h (pre.length * 128) (128 + m.size) rest) s),
-        GoodS Ok z.2
+        GoodTS Ok z.2
   | [], pre, h, s, hs, _, _, _, z, hz => by
     simp only [runT, compressBlocksWith, tagged, simulateQ_pure, StateT.run_pure, support_pure,
       Set.mem_singleton_iff] at hz
@@ -335,7 +335,7 @@ theorem invH_tLoop (hOk : OkMono Ok) (S : Node) (m : Bytes)
       show pre.length * 128 + 128 = (pre.length + 1) * 128
       ring
     rw [hb] at hz
-    have hstep : GoodS Ok w.2 ∧ bTab w.2.cache ⟨h, di, counter (pre.length * 128 + bb UInt64),
+    have hstep : GoodTS Ok w.2 ∧ bTab w.2.cache ⟨h, di, counter (pre.length * 128 + bb UInt64),
         false⟩ = some w.1 ∧ s.cache ≤ w.2.cache := by
       cases hcx : s.cache (.blake2b ⟨h, di, counter (pre.length * 128 + bb UInt64), false⟩) with
       | some u =>

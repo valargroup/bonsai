@@ -18,7 +18,7 @@ values: `N₁` of `prEvent_gWin_le`.
 - `InvF`, `InvGS`, `invGS_step`, `invGS_run`: the invariant of the first stage.
 - `length_run_le`: one target per challenge.
 - `allCtr`, `cvsOf`, `length_cvsOf_le`: the candidate chaining values.
-- `StcrA`, `digX`, `stcrFirst`: **the first stage of the twin.**
+- `StcrA`, `digGX`, `stcrFirst`: **the first stage of the twin.**
 - `invGS_stcrFirst`, `length_targets_le`, `hN₁_stcrFirst`: **after the first stage.**
 -/
 
@@ -370,7 +370,7 @@ structure StcrA where
   digs : List Node
 
 /-- The digest of a target, by an honest evaluation of G. -/
-def digX (S : Node) (t : Position × Node × Option UInt32) : OracleComp xSpec Node :=
+def digGX (S : Node) (t : Position × Node × Option UInt32) : OracleComp xSpec Node :=
   match t.2.2 with
   | some c => hashesX.G S t.1.digitHash t.2.1 c
   | none => pure Encodings.zeroNode
@@ -380,13 +380,13 @@ honest hash queries, then the digests of the targets. -/
 noncomputable def stcrFirst (mode : Mode) : OracleComp xSpec StcrA := do
   let S ← liftM ($ᵗ Node : ProbComp Node)
   let z ← (simulateQ (stageG S) (stcrPick₀ mode)).run ([], [])
-  let digs ← z.2.1.mapM (digX S)
+  let digs ← z.2.1.mapM (digGX S)
   pure ⟨S, z.1, z.2.1, z.2.2, digs⟩
 
 /-- The digests of targets keep the invariant. -/
 theorem invGS_mapM (S : Node) (l : List (Position × Node × Option UInt32)) {r : StcrRec}
     (hl : ∀ t ∈ l, t ∈ r.1) {s : OCache} (hinv : InvGS S r s) {y : List Node × OCache}
-    (hy : y ∈ support (runO (l.mapM (digX S)) s)) : InvGS S r y.2 := by
+    (hy : y ∈ support (runO (l.mapM (digGX S)) s)) : InvGS S r y.2 := by
   induction l generalizing s y with
   | nil =>
     rw [List.mapM_nil, runO_pure, support_pure, Set.mem_singleton_iff] at hy
@@ -401,7 +401,7 @@ theorem invGS_mapM (S : Node) (l : List (Position × Node × Option UInt32)) {r 
     rw [hy]
     refine ih (y := w') (fun t' ht' => hl t' (List.mem_cons_of_mem _ ht')) ?_ hw'
     obtain ⟨hG, hF, hT⟩ := hinv
-    unfold digX at hw
+    unfold digGX at hw
     split at hw
     · rename_i c hc
       refine ⟨fun m hm => ?_, invF_G S _ _ c hF hw, hT⟩
@@ -417,7 +417,7 @@ theorem mem_support_stcrFirst {mode : Mode} {y : StcrA × OCache}
     (hy : y ∈ support (runO (stcrFirst mode) OwnedCache.empty)) :
     ∃ w ∈ support (runO ((simulateQ (stageG y.1.S) (stcrPick₀ mode)).run ([], []))
         OwnedCache.empty),
-      ∃ w' ∈ support (runO (w.1.2.1.mapM (digX y.1.S)) w.2),
+      ∃ w' ∈ support (runO (w.1.2.1.mapM (digGX y.1.S)) w.2),
         y = (⟨y.1.S, w.1.1, w.1.2.1, w.1.2.2, w'.1⟩, w'.2) := by
   unfold stcrFirst at hy
   simp only [runO_bind, runO_liftM, bind_map_left, mem_support_bind_iff] at hy

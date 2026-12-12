@@ -62,7 +62,7 @@ def StcrWinT (a : StcrA) (y : Stage2Out) : Prop :=
 
 /-- One digest per target. -/
 theorem length_mapM_digX (S : Node) (l : List (Position × Node × Option UInt32)) {s : OCache}
-    {y : List Node × OCache} (hy : y ∈ support (runO (l.mapM (digX S)) s)) :
+    {y : List Node × OCache} (hy : y ∈ support (runO (l.mapM (digGX S)) s)) :
     y.1.length = l.length := by
   induction l generalizing s y with
   | nil =>
@@ -187,21 +187,21 @@ theorem prEvent_bind_le_bind_add {α β γ : Type} (mx : ProbComp α) (f : α �
 /-- The digests of targets under a table. -/
 theorem simulateQ_evalAt_mapM_digX (g : Table) (S : Node)
     (l : List (Position × Node × Option UInt32)) :
-    simulateQ (evalAt g) (l.mapM (digX S)) = pure (dgOf (hashesAt g) S l) := by
+    simulateQ (evalAt g) (l.mapM (digGX S)) = pure (dgOf (hashesAt g) S l) := by
   induction l with
   | nil => rfl
   | cons t l ih =>
     rw [List.mapM_cons]
     rcases t with ⟨p, V, _ | c⟩
     · change simulateQ (evalAt g) ((pure Encodings.zeroNode : OracleComp xSpec Node) >>= fun a =>
-        l.mapM (digX S) >>= fun as => pure (a :: as)) = _
+        l.mapM (digGX S) >>= fun as => pure (a :: as)) = _
       simp only [pure_bind, simulateQ_bind, ih, simulateQ_pure]
       rfl
     · have h : simulateQ (evalAt g) (hashesX.G S p.digitHash V c) =
           (pure ((hashesAt g).G S p.digitHash V c).run : ProbComp Node) :=
         simulateQ_evalAt_hashesX g (Call.G S p.digitHash V c).point
       change simulateQ (evalAt g) (hashesX.G S p.digitHash V c >>= fun a =>
-        l.mapM (digX S) >>= fun as => pure (a :: as)) = _
+        l.mapM (digGX S) >>= fun as => pure (a :: as)) = _
       rw [simulateQ_bind, h]
       simp only [pure_bind, simulateQ_bind, ih, simulateQ_pure]
       rfl

@@ -71,7 +71,7 @@ theorem noUnif_compression (p : Point) :
 /-- **An honest hash whose compressions the table holds leaves the state as it is.** -/
 theorem replay_honQ (p : Point) : Replay (honQ p) := by
   intro s z s' hz hle
-  rw [runO_honQ] at hz ⊢
+  rw [runO_honQ_eq_runT] at hz ⊢
   have h := look_of_mem_support_run true (noUnif_compression p) s hz
   exact run_tagged_of_look true _ s' (look_mono hle _ h)
 

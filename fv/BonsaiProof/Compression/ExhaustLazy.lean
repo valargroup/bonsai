@@ -12,7 +12,7 @@ Two lemmas about runs against a lazily sampled compression function, for the exh
   of `R` for one uniform answer and the other fixed. `prEvent_collideS_le` is the form for two
   BLAKE2s compressions with equal answers in the run `runO` (`2^-256`), and `prEvent_collideS_set_le`
   the union over the pairs of a set of fresh compressions.
-- `gCached_of_G`: an evaluation of G over compression queries leaves its two compressions in the
+- `gCachedE_of_G`: an evaluation of G over compression queries leaves its two compressions in the
   table.
 - `allFail_of_searchFrom_none`: a counter search over compression queries that returns `none`
   leaves, for every counter it tried, the first and the final compression of G in the table, with
@@ -178,19 +178,19 @@ theorem prEvent_collideS_set_le (D : Finset (Input UInt32)) {α : Type} (oa : Or
 /-! ## The counter search -/
 
 /-- The table holds the two compressions of G at `(S, A, V, c)`, and `y` is its value. -/
-def GCached (s : OCache) (S : Node) (A : Address) (V : Node) (c : UInt32) (y : Node) : Prop :=
+def GCachedE (s : OCache) (S : Node) (A : Address) (V : Node) (c : UInt32) (y : Node) : Prop :=
   ∃ cv u : Vector UInt32 8, s.cache (.blake2s (digitQuery S A V c)) = some cv ∧
     s.cache (.blake2s ⟨cv, block (digitRest c) 0, counter 66, true⟩) = some u ∧ y = first20s u
 
-theorem GCached.mono {s s' : OCache} {S : Node} {A : Address} {V : Node} {c : UInt32} {y : Node}
-    (h : GCached s S A V c y) (hle : s.cache ≤ s'.cache) : GCached s' S A V c y := by
+theorem GCachedE.mono {s s' : OCache} {S : Node} {A : Address} {V : Node} {c : UInt32} {y : Node}
+    (h : GCachedE s S A V c y) (hle : s.cache ≤ s'.cache) : GCachedE s' S A V c y := by
   obtain ⟨cv, u, h1, h2, h3⟩ := h
   exact ⟨cv, u, hle h1, hle h2, h3⟩
 
 /-- **An evaluation of G over compression queries leaves its two compressions in the table.** -/
-theorem gCached_of_G (S : Node) (A : Address) (V : Node) (c : UInt32) (s : OCache)
+theorem gCachedE_of_G (S : Node) (A : Address) (V : Node) (c : UInt32) (s : OCache)
     {z : Node × OCache} (hz : z ∈ support (runO (hashesC.G S A V c) s)) :
-    GCached z.2 S A V c z.1 ∧ s.cache ≤ z.2.cache := by
+    GCachedE z.2 S A V c z.1 ∧ s.cache ≤ z.2.cache := by
   rw [hashesC, G_compression] at hz
   change z ∈ support (runO (compX (.blake2s (digitQuery S A V c)) >>= fun h =>
     compX (.blake2s ⟨h, block (digitRest c) 0, counter 66, true⟩) >>= fun y =>
@@ -208,7 +208,7 @@ it tried, the two compressions of G in the table, with a value that does not qua
 theorem allFail_of_searchFrom_none (S : Node) (p : Position) (V : Node) :
     ∀ (fuel : ℕ) (c₀ : UInt32) (s : OCache) {z : Option (UInt32 × Vector ℕ 53) × OCache},
       z ∈ support (runO (searchFrom (otsAttempt hashesC S p V) fuel c₀) s) → z.1 = none →
-      ∀ j < fuel, ∃ y, GCached z.2 S p.digitHash V (c₀ + UInt32.ofNat j) y ∧
+      ∀ j < fuel, ∃ y, GCachedE z.2 S p.digitHash V (c₀ + UInt32.ofNat j) y ∧
         qualifies y = false
   | 0, _, _, _, _, _, j, hj => absurd hj (Nat.not_lt_zero j)
   | fuel + 1, c₀, s, z, hz, hn, j, hj => by
@@ -220,7 +220,7 @@ theorem allFail_of_searchFrom_none (S : Node) (p : Position) (V : Node) :
     obtain ⟨v, hv, hw⟩ := hw
     rw [runO_pure, support_pure, Set.mem_singleton_iff] at hw
     subst hw
-    obtain ⟨hG, -⟩ := gCached_of_G S p.digitHash V c₀ s hv
+    obtain ⟨hG, -⟩ := gCachedE_of_G S p.digitHash V c₀ s hv
     cases hq : qualifies v.1 with
     | true =>
       simp only [hq, ite_true, runO_pure, support_pure, Set.mem_singleton_iff] at hz

@@ -89,7 +89,7 @@ theorem goodS_twin (mode : Mode) (A : Security.Compression.Adversary) {y : PFirs
     (hy : y ∈ support (runO (plantFirst mode) OwnedCache.empty))
     {z : (Stage2Out × RecL) × OCache}
     (hz : z ∈ support (runO (recd (plantStage (clsT mode) mode A y.1)) y.2)) :
-    GoodS (okT mode y.1.2.2.2) z.2 := by
+    GoodTS (okT mode y.1.2.2.2) z.2 := by
   have h1 := goodS_plantFirst mode hy
   exact goodS_recd_plantStage (okMono_okT mode _) (keepsH_clsT mode _) mode A y.1
     ⟨h1.1, h1.2.1, h1.2.2.mono fun _ _ h => .inl h⟩ hz

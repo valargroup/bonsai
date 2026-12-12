@@ -55,14 +55,14 @@ theorem noDir_stageG (S : Node) (t : stcrStage.Domain) (r : StcrRec) :
   · exact (allQueriesSatisfy_map_iff _ _ _).2 (noDir_evalX S q)
 
 theorem noDir_mapM_digX (S : Node) (l : List (Position × Node × Option UInt32)) :
-    AllQueriesSatisfy (l.mapM (digX S)) NoDirX := by
+    AllQueriesSatisfy (l.mapM (digGX S)) NoDirX := by
   induction l with
   | nil => exact allQueriesSatisfy_pure _ _
   | cons t l ih =>
     rw [List.mapM_cons]
     refine allQueriesSatisfy_bind ?_ fun _ => allQueriesSatisfy_bind ih fun _ =>
       allQueriesSatisfy_pure _ _
-    unfold digX
+    unfold digGX
     split
     · exact noDir_honQ _
     · exact allQueriesSatisfy_pure _ _

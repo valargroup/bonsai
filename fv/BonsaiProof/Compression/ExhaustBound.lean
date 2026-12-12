@@ -16,8 +16,8 @@ the node is computed; their answers are pairwise distinct except with probabilit
 all of them fail to qualify with probability `otsMiss^(2^32)` (PROB4). A union over the fewer
 than `2^50` positions of the built slices gives the bound.
 
-- `gShape`: the compressions of G; `clsG`, `safePtG_of_clsG`: every call other than G is at a
-  safe point of `gShape`.
+- `gShapeE`: the compressions of G; `clsGE`, `safePtG_of_clsG`: every call other than G is at a
+  safe point of `gShapeE`.
 - `AgreeOffDigit`, `signedNode_congrD`: `signedNode` reads no G.
 - `exhProg`, `simulateQ_evalAt_exhProg`: the node over a memo that answers G without a query, the
   first blocks, and the search over compression queries; under a table, the honest counter.
@@ -40,60 +40,60 @@ open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
 
 /-- **The compressions of G**: a first block over the initial state of the personalization of G,
 not final, or a final compression with the counter 66. -/
-def gShape : Security.Compression.Query → Bool
+def gShapeE : Security.Compression.Query → Bool
   | .blake2s x => (x.f && decide (x.t = counter 66)) ||
       (!x.f && decide (x.h = initS digitPersonalization))
   | .blake2b _ => false
 
-theorem gShape_blake2b (y : Input UInt64) : gShape (.blake2b y) = false := rfl
+theorem gShape_blake2b (y : Input UInt64) : gShapeE (.blake2b y) = false := rfl
 
 theorem initS_no_ne_digit : initS noPersonalization ≠ initS digitPersonalization := fun h =>
   absurd (initS_injOn (by simp [startsS]) (by simp [startsS]) h) (by decide)
 
-theorem gShape_seedQuery (S : Node) : gShape (.blake2s (seedQuery S)) = false := by
+theorem gShapeE_seedQuery (S : Node) : gShapeE (.blake2s (seedQuery S)) = false := by
   have h : decide (initS noPersonalization = initS digitPersonalization) = false :=
     decide_eq_false initS_no_ne_digit
-  simp only [gShape, seedQuery, Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or]
+  simp only [gShapeE, seedQuery, Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or]
   exact h
 
 theorem gShape_final_ne {t : Fin (2 ^ (2 * Word.w UInt32))} (ht : t ≠ counter 66)
-    (h : Vector UInt32 8) (m : Vector UInt32 16) : gShape (.blake2s ⟨h, m, t, true⟩) = false := by
-  simp [gShape, ht]
+    (h : Vector UInt32 8) (m : Vector UInt32 16) : gShapeE (.blake2s ⟨h, m, t, true⟩) = false := by
+  simp [gShapeE, ht]
 
 /-- The points of the calls of G. -/
-noncomputable def clsG (p : Point) : Bool :=
+noncomputable def clsGE (p : Point) : Bool :=
   @decide (∃ c : Call, p = c.point ∧ ∃ S A V cnt, c = .G S A V cnt) (Classical.propDecidable _)
 
-theorem clsG_G (S : Node) (A : Address) (V : Node) (c : UInt32) :
-    clsG (Call.G S A V c).point = true :=
+theorem clsGE_G (S : Node) (A : Address) (V : Node) (c : UInt32) :
+    clsGE (Call.G S A V c).point = true :=
   @decide_eq_true _ (Classical.propDecidable _) ⟨_, rfl, S, A, V, c, rfl⟩
 
-/-- A call that is not of G is outside the class `clsG`. -/
-theorem clsG_of_ne {c : Call} (hc : ∀ S A V cnt, c ≠ .G S A V cnt) : clsG c.point = false := by
-  cases h : clsG c.point
+/-- A call that is not of G is outside the class `clsGE`. -/
+theorem clsGE_of_ne {c : Call} (hc : ∀ S A V cnt, c ≠ .G S A V cnt) : clsGE c.point = false := by
+  cases h : clsGE c.point
   · rfl
   · obtain ⟨c', e, S, A, V, cnt, rfl⟩ := @of_decide_eq_true _ (Classical.propDecidable _) h
     exact absurd (Encodings.point_injective e) (hc S A V cnt)
 
 theorem safePtG_blake2b (p : Point) (hp : ∀ person input, p ≠ .blake2s person input) :
-    SafePt gShape p := safePt_blake2b gShape_blake2b p hp
+    SafePt gShapeE p := safePt_blake2b gShape_blake2b p hp
 
-/-- Every call outside `clsG` is at a safe point of `gShape`. -/
-theorem safePtG_of_clsG (c : Call) (h : clsG c.point = false) : SafePt gShape c.point := by
+/-- Every call outside `clsGE` is at a safe point of `gShapeE`. -/
+theorem safePtG_of_clsG (c : Call) (h : clsGE c.point = false) : SafePt gShapeE c.point := by
   cases c with
   | F S A X =>
     change AllQueriesSatisfy (tagged true ((Hashes.compression :
       Hashes (OracleComp Security.Compression.gameSpec)).F S A X)) _
     rw [F_compression]
-    exact safe_two _ _ _ (gShape_seedQuery S) fun h => gShape_final_ne counter_66_ne.symm h _
+    exact safe_two _ _ _ (gShapeE_seedQuery S) fun h => gShape_final_ne counter_66_ne.symm h _
   | G S A V c =>
-    rw [clsG_G] at h
+    rw [clsGE_G] at h
     cases h
   | H S A L R =>
     change AllQueriesSatisfy (tagged true ((Hashes.compression :
       Hashes (OracleComp Security.Compression.gameSpec)).H S A L R)) _
     rw [H_compression]
-    exact safe_two _ _ _ (gShape_seedQuery S) fun h => gShape_final_ne counter_66_ne_126.symm h _
+    exact safe_two _ _ _ (gShapeE_seedQuery S) fun h => gShape_final_ne counter_66_ne_126.symm h _
   | T S A X => exact safePtG_blake2b _ fun _ _ e => by cases e
   | I R pk M => exact safePtG_blake2b _ fun _ _ e => by cases e
   | D R S d => exact safePtG_blake2b _ fun _ _ e => by cases e
@@ -153,15 +153,15 @@ theorem signedNode_congrD (p : Position) : signedNode H₁ k p = signedNode H₂
 
 end Congr
 
-/-- The memo of the class `clsG` agrees off G with the family. -/
+/-- The memo of the class `clsGE` agrees off G with the family. -/
 theorem agreeOffDigit_memoG {m : Type → Type} [Monad m] (S : Node) (tr : Array Scheme.Query)
-    (H : Hashes m) : AgreeOffDigit S (memoM clsG tr H) H where
-  F A X := memoM_query_of_false _ _ (clsG_of_ne (c := .F S A X) fun _ _ _ _ e => by cases e)
-  H A L R := memoM_query_of_false _ _ (clsG_of_ne (c := .H S A L R) fun _ _ _ _ e => by cases e)
+    (H : Hashes m) : AgreeOffDigit S (memoM clsGE tr H) H where
+  F A X := memoM_query_of_false _ _ (clsGE_of_ne (c := .F S A X) fun _ _ _ _ e => by cases e)
+  H A L R := memoM_query_of_false _ _ (clsGE_of_ne (c := .H S A L R) fun _ _ _ _ e => by cases e)
   T A X := congrArg (first20 <$> ·)
-    (memoM_query_of_false _ _ (clsG_of_ne (c := .T S A X) fun _ _ _ _ e => by cases e))
+    (memoM_query_of_false _ _ (clsGE_of_ne (c := .T S A X) fun _ _ _ _ e => by cases e))
   sibling prf A := congrArg (first20 <$> ·)
-    (memoM_query_of_false _ _ (clsG_of_ne (c := .sibling prf S A) fun _ _ _ _ e => by cases e))
+    (memoM_query_of_false _ _ (clsGE_of_ne (c := .sibling prf S A) fun _ _ _ _ e => by cases e))
 
 /-- The search of the deterministic signer is the search of `H`. -/
 theorem otsCounter_hk (H : Hashes Id) (S : Node) (sec : Address → Node)
@@ -175,13 +175,13 @@ theorem otsCounter_hk (H : Hashes Id) (S : Node) (sec : Address → Node)
 
 /-! ## The program -/
 
-theorem exists_allCtr : ∃ l : List UInt32, ∀ c, c ∈ l :=
+theorem exists_allCtrE : ∃ l : List UInt32, ∀ c, c ∈ l :=
   ⟨(Finset.univ : Finset UInt32).toList, fun c => Finset.mem_toList.2 (Finset.mem_univ c)⟩
 
 /-- A list of every counter. It is chosen, so that no proof evaluates a computation over it. -/
-noncomputable def allCtr : List UInt32 := Classical.choose exists_allCtr
+noncomputable def allCtrE : List UInt32 := Classical.choose exists_allCtrE
 
-theorem mem_allCtr (c : UInt32) : c ∈ allCtr := Classical.choose_spec exists_allCtr c
+theorem mem_allCtrE (c : UInt32) : c ∈ allCtrE := Classical.choose_spec exists_allCtrE c
 
 /-- The first compressions of G at a list of counters, as compression queries. -/
 def blocksOf (S : Node) (A : Address) (V : Node) : List UInt32 → OracleComp xSpec Unit
@@ -194,8 +194,8 @@ compression queries. -/
 noncomputable def exhProg (mode : Mode) (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) (p : Position) :
     OracleComp xSpec (Option (UInt32 × Vector ℕ 53)) := do
-  let V ← signedNode (memoM clsG #[] (hkX S sec sib)) (seeds0 mode S) p
-  blocksOf S p.digitHash V allCtr
+  let V ← signedNode (memoM clsGE #[] (hkX S sec sib)) (seeds0 mode S) p
+  blocksOf S p.digitHash V allCtrE
   otsCounter hashesC S p V
 
 section Table
@@ -218,11 +218,11 @@ theorem simulateQ_evalAt_exhProg (mode : Mode) (S : Node) (sec : Address → Nod
     (sib : Address → Vector UInt8 64) (p : Position) :
     simulateQ (evalAt g) (exhProg mode S sec sib p) =
       pure (Honest.counter (hk (hashesAt g) S sec sib) (seeds0 mode S) p) := by
-  have h1 : simulateQ (evalAt g) (signedNode (memoM clsG #[] (hkX S sec sib)) (seeds0 mode S) p) =
+  have h1 : simulateQ (evalAt g) (signedNode (memoM clsGE #[] (hkX S sec sib)) (seeds0 mode S) p) =
       pure (Honest.signedNode (hk (hashesAt g) S sec sib) (seeds0 mode S) p) := by
     rw [← simulateQ'_apply, map_signedNode, memoM_map, hkX_map, memoM_lifted, lifted,
       ← map_signedNode]
-    change pure (signedNode (memoM clsG #[] (hk (hashesAt g) S sec sib)) (seeds0 mode S) p).run = _
+    change pure (signedNode (memoM clsGE #[] (hk (hashesAt g) S sec sib)) (seeds0 mode S) p).run = _
     rw [signedNode_congrD (agreeOffDigit_memoG _ _ _)]
     rfl
   have h3 : ∀ V, simulateQ (evalAt g) (otsCounter hashesC S p V) =
@@ -243,22 +243,22 @@ variable (mode : Mode) (S : Node) (sec : Address → Node) (sib : Address → Ve
 
 /-- The node over the memo makes no compression of G. -/
 theorem safe_signedNodeG (p : Position) :
-    AllQueriesSatisfy (signedNode (memoM clsG #[] (hkX S sec sib)) (seeds0 mode S) p)
-      (SafeX gShape) := by
+    AllQueriesSatisfy (signedNode (memoM clsGE #[] (hkX S sec sib)) (seeds0 mode S) p)
+      (SafeX gShapeE) := by
   have hc := callsS_memoX gShape_blake2b safePtG_of_clsG #[] mode S sec sib
-  change (safe gShape).B 0 _
+  change (safe gShapeE).B 0 _
   unfold signedNode
   split
-  · exact safe_of_safeC ((safeC gShape).map (R := fun _ => True) (costS_forsSign hc p _)
+  · exact safe_of_safeC ((safeC gShapeE).map (R := fun _ => True) (costS_forsSign hc p _)
       fun _ _ => trivial)
   · exact safe_of_safeC (costS_xmssRoot hc 0 _)
   · exact safe_of_safeC (costS_xmssRoot hc 1 _)
 
 theorem noDir_signedNodeG (p : Position) :
-    AllQueriesSatisfy (signedNode (memoM clsG #[] (hkX S sec sib)) (seeds0 mode S) p) NoDirX := by
+    AllQueriesSatisfy (signedNode (memoM clsGE #[] (hkX S sec sib)) (seeds0 mode S) p) NoDirX := by
   classical
   have h := direct.natural ⟨fun F H => map_signedNode F H (seeds0 mode S) p⟩ _
-    (direct_memoX clsG #[] S sec sib)
+    (direct_memoX clsGE #[] S sec sib)
   rw [direct_iff] at h
   exact (isQueryBoundP_zero_iff _ _).1 (by simpa [NoDirX] using h)
 
@@ -322,13 +322,13 @@ theorem prEvent_failQ_le (x : Security.Compression.Query) :
     exact (h.trans AcceptanceProbability.prEvent_not_qualifies).le
 
 /-- The chaining value of the first block of G at the counter `c` in a table. -/
-def cvOf (s : OCache) (A : Address) (V : Node) (c : UInt32) : Vector UInt32 8 :=
+def cvOfE (s : OCache) (A : Address) (V : Node) (c : UInt32) : Vector UInt32 8 :=
   @Option.getD (Vector UInt32 8) (s.cache (.blake2s (digitQuery S A V c))) default
 
 /-- The final compressions of the search, at the chaining values of a table. -/
 def finalsOf (s : OCache) (A : Address) (V : Node) : Finset Security.Compression.Query :=
   (Finset.univ : Finset UInt32).image fun c =>
-    .blake2s ⟨cvOf S s A V c, block (digitRest c) 0, counter 66, true⟩
+    .blake2s ⟨cvOfE S s A V c, block (digitRest c) 0, counter 66, true⟩
 
 /-- The first blocks of G. -/
 def firstsOf (A : Address) (V : Node) : Finset (Input UInt32) :=
@@ -373,7 +373,7 @@ theorem card_finalsOf (s : OCache) (A : Address) (V : Node)
   have hfq : ∀ c c', digitQuery S A V c = digitQuery S A V c' →
       (block (digitRest c) 0 : Vector UInt32 16) = block (digitRest c') 0 → c = c' :=
     fun c c' hq em => (Call.G.inj (G_final_inj (congrArg Input.m hq) em)).2.2.2
-  unfold finalsOf cvOf
+  unfold finalsOf cvOfE
   unfold CollD firstsOf at hc
   generalize digitQuery S A V = fq at hfq hs hc ⊢
   have hinj : Function.Injective fun c : UInt32 => (Query.blake2s
@@ -424,22 +424,22 @@ theorem prEvent_search_none_le (p : Position) (V : Node) (s : OCache)
   rw [e] at h1 h2
   obtain ⟨cv₀, hcv₀⟩ := Option.isSome_iff_exists.mp (hs c)
   have hle := (le_of_mem_support_run _ hz).2
-  have hcv : cvOf S s p.digitHash V c = cv := by
+  have hcv : cvOfE S s p.digitHash V c = cv := by
     have := hle hcv₀
     rw [h1] at this
-    rw [cvOf, hcv₀]
+    rw [cvOfE, hcv₀]
     exact (Option.some.inj this).symm
   rw [hcv]
   exact ⟨u, h2, hq⟩
 
 theorem gShape_digitQuery (A : Address) (V : Node) (c : UInt32) :
-    gShape (.blake2s (digitQuery S A V c)) = true := by
-  simp only [gShape, digitQuery, Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or]
+    gShapeE (.blake2s (digitQuery S A V c)) = true := by
+  simp only [gShapeE, digitQuery, Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or]
   exact decide_eq_true rfl
 
 theorem gShape_final66 (h : Vector UInt32 8) (m : Vector UInt32 16) :
-    gShape (.blake2s ⟨h, m, counter 66, true⟩) = true := by
-  simp [gShape]
+    gShapeE (.blake2s ⟨h, m, counter 66, true⟩) = true := by
+  simp [gShapeE]
 
 /-- **The lazy run of the program returns `none`** with probability at most
 `2^32 / 2^256 + otsMiss^(2^32)`. -/
@@ -452,7 +452,7 @@ theorem prEvent_exhProg_le (p : Position) :
     (le_of_eq (prEvent_eq_zero_of_forall_mem_support _ _ fun _ _ h => h))
     fun y hy _ => ?_).trans (le_of_eq (zero_add _))
   -- after the node, the table holds no compression of G
-  have hclean : ∀ x, gShape x = true → y.2.cache x = none := fun x hx => by
+  have hclean : ∀ x, gShapeE x = true → y.2.cache x = none := fun x hx => by
     rw [cache_of_safe_noDir (safe_signedNodeG mode S sec sib p) (noDir_signedNodeG mode S sec sib p)
       hy hx]
     rfl
@@ -465,8 +465,8 @@ theorem prEvent_exhProg_le (p : Position) :
       calc (firstsOf S p.digitHash y.1).card ^ 2 ≤ (2 ^ 16) ^ 2 :=
             Nat.pow_le_pow_left (card_firstsOf_le S _ _) 2
         _ = 2 ^ 32 := by norm_num
-  · obtain ⟨h1, h2, -⟩ := cache_blocksOf S p.digitHash y.1 allCtr y.2 hw
-    refine prEvent_search_none_le S p y.1 w.2 (fun c => h2 c (mem_allCtr c)) hc fun h m => ?_
+  · obtain ⟨h1, h2, -⟩ := cache_blocksOf S p.digitHash y.1 allCtrE y.2 hw
+    refine prEvent_search_none_le S p y.1 w.2 (fun c => h2 c (mem_allCtrE c)) hc fun h m => ?_
     rw [h1 _ fun c _ e => by cases e]
     exact hclean _ (gShape_final66 h m)
 

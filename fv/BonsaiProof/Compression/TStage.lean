@@ -33,9 +33,9 @@ variable {Ok : compSpec.QueryCache → Input UInt64 → Prop}
 
 /-- The honest hash at `p` keeps the invariant. -/
 def KeepsH (Ok : compSpec.QueryCache → Input UInt64 → Prop) (p : Point) : Prop :=
-  ∀ s, GoodS Ok s → ∀ z ∈ support (runO (honQ p) s), GoodS Ok z.2
+  ∀ s, GoodTS Ok s → ∀ z ∈ support (runO (honQ p) s), GoodTS Ok z.2
 
-theorem runO_honQ (p : Point) (s : OCache) :
+theorem runO_honQ_eq_runT (p : Point) (s : OCache) :
     runO (honQ p) s = runT ((Hashes.compression :
       Hashes (OracleComp Security.Compression.gameSpec)).query p) s := by
   rw [honQ, runO_query]
@@ -43,11 +43,11 @@ theorem runO_honQ (p : Point) (s : OCache) :
 
 /-- A run of BLAKE2s compressions keeps the invariant. -/
 theorem invH_sLoop (hOk : OkMono Ok) :
-    ∀ (d : List (Vector UInt32 16)) (h : Vector UInt32 8) (t tl : ℕ) (s : OCache), GoodS Ok s →
-      ∀ z ∈ support (runT (compressBlocksWith compressS h t tl d) s), GoodS Ok z.2 := by
-  have hstep : ∀ (x : Input UInt32) (s : OCache), GoodS Ok s →
+    ∀ (d : List (Vector UInt32 16)) (h : Vector UInt32 8) (t tl : ℕ) (s : OCache), GoodTS Ok s →
+      ∀ z ∈ support (runT (compressBlocksWith compressS h t tl d) s), GoodTS Ok z.2 := by
+  have hstep : ∀ (x : Input UInt32) (s : OCache), GoodTS Ok s →
       ∀ w ∈ support ((ownedRomImpl Bool compSpec (.inr (true, .blake2s x))).run s),
-        GoodS Ok w.2 := by
+        GoodTS Ok w.2 := by
     intro x s hs w hw
     cases hcx : s.cache (.blake2s x) with
     | some u =>
@@ -88,7 +88,7 @@ theorem invH_sLoop (hOk : OkMono Ok) :
 theorem keepsH_blake2s (hOk : OkMono Ok) (person : Vector UInt8 8) (input : Bytes) :
     KeepsH Ok (.blake2s person input) := by
   intro s hs z hz
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   change z ∈ support (runT (hashWith compressS 32 #[] person.toArray input >>= fun digest =>
     pure (Vector.ofFn fun i : Fin 20 => digest[i])) s) at hz
   rw [runT, tagged, simulateQ_bind, simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
@@ -136,7 +136,7 @@ theorem tl_le_of_blocks_single {key msg : Array UInt8} {di : Vector UInt64 16}
 /-- The first point of a hash of BLAKE2b from another initial chaining value is clean. -/
 theorem clean_first (c : compSpec.QueryCache) {key person msg : Array UInt8}
     (hiv : initState key.size 64 person ≠ ivT) :
-    Clean c (stepPt (initState key.size 64 person) 0
+    CleanPt c (stepPt (initState key.size 64 person) 0
       (if key.size = 0 then msg.size else msg.size + bb UInt64) (blocks key msg)) := by
   have hne : ∀ x : Input UInt64, x.h = initState key.size 64 person → ∀ S, x ≠ seedQueryT S :=
     fun x hx S e => hiv (by rw [← hx, e]; rfl)
@@ -159,10 +159,10 @@ theorem clean_first (c : compSpec.QueryCache) {key person msg : Array UInt8}
 
 /-- **An honest hash of BLAKE2b from another initial chaining value keeps the invariant.** -/
 theorem keepsH_hashB (hOk : OkMono Ok) (key person msg : Array UInt8)
-    (hiv : initState key.size 64 person ≠ ivT) {s : OCache} (hs : GoodS Ok s)
+    (hiv : initState key.size 64 person ≠ ivT) {s : OCache} (hs : GoodTS Ok s)
     {z : Vector UInt8 64 × OCache}
     (hz : z ∈ support (runT (hashWith compressB 64 key person msg :
-      OracleComp Security.Compression.gameSpec _) s)) : GoodS Ok z.2 := by
+      OracleComp Security.Compression.gameSpec _) s)) : GoodTS Ok z.2 := by
   obtain ⟨w, hw, hwz⟩ := mem_support_runT_hashB hz
   rw [← hwz]
   exact invH_cleanLoop hOk _ _ _ _ s hs (.inr (clean_first _ hiv)) w hw
@@ -170,9 +170,9 @@ theorem keepsH_hashB (hOk : OkMono Ok) (key person msg : Array UInt8)
 /-- **An honest hash of BLAKE2b whose final counter is not one of T keeps the invariant.** -/
 theorem keepsH_ctrB (hOk : OkMono Ok) (key person msg : Array UInt8)
     (hctr : ¬ TCtr (counter (if key.size = 0 then msg.size else msg.size + bb UInt64)))
-    {s : OCache} (hs : GoodS Ok s) {z : Vector UInt8 64 × OCache}
+    {s : OCache} (hs : GoodTS Ok s) {z : Vector UInt8 64 × OCache}
     (hz : z ∈ support (runT (hashWith compressB 64 key person msg :
-      OracleComp Security.Compression.gameSpec _) s)) : GoodS Ok z.2 := by
+      OracleComp Security.Compression.gameSpec _) s)) : GoodTS Ok z.2 := by
   obtain ⟨w, hw, hwz⟩ := mem_support_runT_hashB hz
   rw [← hwz]
   exact invH_ctrLoop hOk hctr _ _ _ s hs w hw
@@ -185,13 +185,13 @@ theorem initState_key_ne (kk : ℕ) (hk : kk = 20 ∨ kk = 40) (person : Array U
 
 theorem keepsH_key20 (hOk : OkMono Ok) (key : Node) (person : Vector UInt8 16) (input : Bytes) :
     KeepsH Ok (.blake2bKey20 key person input) := fun s hs z hz => by
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   exact keepsH_hashB hOk key.toArray person.toArray input
     (by rw [Vector.size_toArray]; exact initState_key_ne 20 (.inl rfl) _) hs hz
 
 theorem keepsH_key40 (hOk : OkMono Ok) (key : Vector UInt8 40) (person : Vector UInt8 16)
     (input : Bytes) : KeepsH Ok (.blake2bKey40 key person input) := fun s hs z hz => by
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   exact keepsH_hashB hOk key.toArray person.toArray input
     (by rw [Vector.size_toArray]; exact initState_key_ne 40 (.inr rfl) _) hs hz
 
@@ -203,18 +203,18 @@ theorem ivD_ne_ivT : (initState 0 64 digestPersonalization.toArray : CvB) ≠ iv
 
 theorem keepsH_I (hOk : OkMono Ok) (R : Node) (pk : PublicKey) (M : Bytes) :
     KeepsH Ok (Call.I R pk M).point := fun s hs z hz => by
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   exact keepsH_hashB hOk #[] messagePersonalization.toArray _ ivI_ne_ivT hs hz
 
 theorem keepsH_D (hOk : OkMono Ok) (R S : Node) (d : Vector UInt8 64) :
     KeepsH Ok (Call.D R S d).point := fun s hs z hz => by
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   exact keepsH_hashB hOk #[] digestPersonalization.toArray _ ivD_ne_ivT hs hz
 
 theorem keepsH_paramHash (hOk : OkMono Ok) : KeepsH Ok Call.paramHash.point := by
   rw [show Call.paramHash.point = Point.blake2b noPersonalization parameterBlock from rfl]
   intro s hs z hz
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   refine keepsH_ctrB hOk #[] _ parameterBlock ?_ hs hz
   have h171 : parameterBlock.size = 171 := by decide +kernel
   simp only [Array.size_empty, ↓reduceIte, h171]
@@ -225,7 +225,7 @@ theorem keepsH_paramHash (hOk : OkMono Ok) : KeepsH Ok Call.paramHash.point := b
 theorem keepsH_T (hOk : OkMono Ok) (S : Node) (m : Bytes) (hm : m.size ≠ 0)
     (hfin : ∀ c x, IsFinT c S m x → Ok c x) : KeepsH Ok (tPt S m) := by
   intro s hs z hz
-  rw [runO_honQ] at hz
+  rw [runO_honQ_eq_runT] at hz
   obtain ⟨w, hw, hwz⟩ := mem_support_runT_hashB hz
   rw [← hwz]
   have hblk : (blocks #[] (seedInputT S ++ m) : List (Vector UInt64 16)) =
@@ -235,7 +235,7 @@ theorem keepsH_T (hOk : OkMono Ok) (S : Node) (m : Bytes) (hm : m.size ≠ 0)
   obtain ⟨e, rest, hrest⟩ := List.exists_cons_of_ne_nil (blocks_unkeyed_ne_nil m)
   rw [hrest] at hw
   obtain ⟨v, hv, hw⟩ := mem_support_runT_cons hw
-  have hstep : GoodS Ok v.2 ∧ bTab v.2.cache (seedQueryT S) = some v.1 := by
+  have hstep : GoodTS Ok v.2 ∧ bTab v.2.cache (seedQueryT S) = some v.1 := by
     cases hcx : s.cache (.blake2b (seedQueryT S)) with
     | some u =>
       rw [show (⟨initState 0 64 (noPersonalization (n := 16)).toArray,
@@ -301,8 +301,8 @@ def kh (Ok : compSpec.QueryCache → Input UInt64 → Prop) : Budget (OracleComp
 /-- **A program whose honest hashes keep the invariant keeps it**, with its compression queries
 and its samples. -/
 theorem goodS_of_kh (hOk : OkMono Ok) {α : Type} {oa : OracleComp xSpec α}
-    (h : AllQueriesSatisfy oa (KX Ok)) {s : OCache} (hs : GoodS Ok s) {z : α × OCache}
-    (hz : z ∈ support (runO oa s)) : GoodS Ok z.2 := by
+    (h : AllQueriesSatisfy oa (KX Ok)) {s : OCache} (hs : GoodTS Ok s) {z : α × OCache}
+    (hz : z ∈ support (runO oa s)) : GoodTS Ok z.2 := by
   induction oa using OracleComp.inductionOn generalizing s with
   | pure a =>
     rw [runO_pure, support_pure, Set.mem_singleton_iff] at hz
@@ -518,8 +518,8 @@ theorem kh_plantStage (mode : Mode) (A : Security.Compression.Adversary) (a : PF
 
 /-- The recorded second stage keeps the invariant. -/
 theorem goodS_recd_plantStage (mode : Mode) (A : Security.Compression.Adversary) (a : PFirst)
-    {s : OCache} (hs : GoodS Ok s) {z : (Stage2Out × RecL) × OCache}
-    (hz : z ∈ support (runO (recd (plantStage cls mode A a)) s)) : GoodS Ok z.2 :=
+    {s : OCache} (hs : GoodTS Ok s) {z : (Stage2Out × RecL) × OCache}
+    (hz : z ∈ support (runO (recd (plantStage cls mode A a)) s)) : GoodTS Ok z.2 :=
   goodS_of_kh hOk (allQ_run_recImpl (kh_plantStage hOk hsafe mode A a) []) hs hz
 
 end Stage2
@@ -547,9 +547,9 @@ variable (S : Node) (sec : Address → Node) (sib : Address → Vector UInt8 64)
 the calls of T in the trace. -/
 theorem goodS_logRun {α : Type} (oa : OracleComp Oracle.hashSpec α)
     (hoa : AllQueriesSatisfy oa CallPt) (L : Array Scheme.Query) {s : OCache}
-    (hs : GoodS (finTr L) s) {z : (α × Array Scheme.Query) × OCache}
+    (hs : GoodTS (finTr L) s) {z : (α × Array Scheme.Query) × OCache}
     (hz : z ∈ support (runO ((simulateQ (famImpl (hkX S sec sib).logging) oa).run L) s)) :
-    GoodS (finTr z.1.2) z.2 := by
+    GoodTS (finTr z.1.2) z.2 := by
   induction oa using OracleComp.inductionOn generalizing L s with
   | pure a =>
     simp only [simulateQ_pure, StateT.run_pure, runO_pure, support_pure,
@@ -573,7 +573,7 @@ theorem goodS_logRun {α : Type} (oa : OracleComp Oracle.hashSpec α)
         finTr L c' x ∨ IsFinT c' S' (tMsg A X) x
       have hOk' : OkMono Ok' := fun c₁ c₂ x hle h =>
         h.elim (fun h => .inl (okMono_finTr L _ _ _ hle h)) fun h => .inr (isFinT_mono hle h)
-      have hs' : GoodS Ok' s := ⟨hs.1, hs.2.1, hs.2.2.mono fun _ _ h => .inl h⟩
+      have hs' : GoodTS Ok' s := ⟨hs.1, hs.2.1, hs.2.2.mono fun _ _ h => .inl h⟩
       have h1 := goodS_of_kh hOk' (kh_hkX hOk' S sec sib _
         (keepsH_callT hOk' S' A X fun _ _ h => .inr h)) hs' hu
       refine ⟨h1.1, h1.2.1, h1.2.2.mono fun c' x h => ?_⟩
@@ -590,7 +590,8 @@ end Stage1
 /-- **After the first stage of the twin**, the honest finals on a chain of T are the finals of
 the calls of T in the trace, unless the state is bad. -/
 theorem goodS_plantFirst (mode : Mode) {y : PFirst × OCache}
-    (hy : y ∈ support (runO (plantFirst mode) OwnedCache.empty)) : GoodS (finTr y.1.2.2.2) y.2 := by
+    (hy : y ∈ support (runO (plantFirst mode) OwnedCache.empty)) :
+    GoodTS (finTr y.1.2.2.2) y.2 := by
   unfold plantFirst at hy
   rw [runO_bind, runO_liftM, bind_map_left] at hy
   obtain ⟨S, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
