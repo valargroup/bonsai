@@ -20,9 +20,10 @@ queries.
   compression function.
 - `etaI`, `etaI_eq`: the bad term.
 - `hop_covered_custody`: **the bound.**
-- `hop_covered_of`, `hop_covered_regular`: the same chain for a regular key from a bound of the
-  prepared randomizers (`hreg`) and of the covered forgery of the twin by the three events
-  (`hsplit`).
+- `hop_covered_of`: the chain from the three events of the twin, for any key mode.
+- `CovEvR`, `hop_covered_regular`: the same for a regular key from a bound of the prepared
+  randomizers (`hreg`) and of the covered forgery of the twin by the three events with the
+  coverage at live positions (`hsplit`, not proven here).
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -32,7 +33,7 @@ namespace BonsaiProof.Compression
 open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
   BonsaiSpec.Security.Compression BonsaiSpec.Security.Notions BonsaiProof.Scheme
   BonsaiProof.StandardModel BonsaiProof.StandardModel.Itsr BonsaiProof.ROM
-  BonsaiProof.Numerics.ForsCoverage
+  BonsaiProof.Numerics.ForsCoverage BonsaiProof.ROM.Coverage
 
 section Table
 
@@ -201,5 +202,37 @@ theorem hop_covered_custody {mode : Mode} (hm : mode = .custody)
   rw [← etaI_eq]
   exact hop_covered_of hA (prEvent_covT_le hm hA hqs) (prEvent_guess_custody_le_g3CountW hm A)
     (prEvent_dCover_custody_le _ (isQueryBoundP_sibTwin mode hA) le_rfl)
+
+/-- **The coverage event of a regular key** of `prEvent_dCover_regular_le`: at most `2^21`
+honest finals of D at live positions, and the tag of a final of D of the adversary is covered
+by their tags. -/
+def CovEvR (s : OCache) : Prop :=
+  (keptTags hon dFinal dTag keepLive s).length ≤ 2 ^ 21 ∧
+    ∃ a ∈ otherTags hon dFinal dTag s, Covered (keptTags hon dFinal dTag keepLive s) a
+
+/-- **The covered digest of `game3` in the compression model, regular keys, from the two
+regular steps.** `hreg` is the bound of the prepared randomizers of a regular key (weight 2 on
+the finals of D, `prEvent_guess_regular_le_g3CountW`), and `hsplit` the split of the covered
+forgery of the twin with the coverage event at live positions (`CovEvR`). Then
+
+  `avg Pr[CoveredEv] ≤ 2 · 2^-160 · g3CountW mode A (ind dFinal) + q · 2^-162 +
+    (3 N² + N)/2^512`, `N = kN q qs`. -/
+theorem hop_covered_regular {mode : Mode} {A : Security.Compression.Adversary} {q qs : ℕ}
+    (hA : A.QueryBound q qs)
+    (hreg : Pr{let z ← runO (sibTwin mode A) OwnedCache.empty}[
+        GuessT mode z.1 z.2 ∧ ¬ Bad512 z.2] ≤
+      2 * (1 / 2 ^ 160) * g3CountW mode A (fun x => if dFinal x = true then 1 else 0))
+    (hsplit : Pr{let z ← runO (itsrTwin mode A) OwnedCache.empty}[
+        CovT z.1.1.1 z.1.1.2.1 z.1.2] ≤
+      Pr{let z ← runO (sibTwin mode A) OwnedCache.empty}[
+        (GuessT mode z.1 z.2 ∧ ¬ Bad512 z.2) ∨ Bad512 z.2 ∨ CovEvR z.2]) :
+    avg (fun g => Pr{let o ← game3 (hashesAt g) mode (stdAdv g A)}[
+        CoveredEv (hashesAt g) mode o]) ≤
+      2 * (1 / 2 ^ 160) * g3CountW mode A (fun x => if dFinal x = true then 1 else 0) +
+        q * (1 / 2 ^ 162) +
+        ((3 * (kN q qs * kN q qs) + kN q qs : ℕ) : ℝ≥0∞) / 2 ^ 512 := by
+  rw [← etaI_eq]
+  exact hop_covered_of hA hsplit hreg
+    (prEvent_dCover_regular_le _ (isQueryBoundP_sibTwin mode hA) le_rfl)
 
 end BonsaiProof.Compression
