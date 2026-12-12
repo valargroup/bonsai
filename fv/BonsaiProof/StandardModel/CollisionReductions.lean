@@ -20,9 +20,9 @@ stage (`plantChoose`) samples the tables `sec` and `sib` of `game3` and computes
 structure of all positions through the oracles of SM-TCR
 (`BonsaiProof/StandardModel/PlantedStructure.lean`): the calls of the attacked member are the
 targets. Its second stage (`plantForge`) receives the public seed, runs the adversary of `game3`
-against the signer `hashes3 H S sec sib`, and searches the forged calls of the signature
-(`forgedCalls`) for a call of the member at the address of a target with another message and the
-same digest (`findIn`).
+against the signer `hashes3 H S sec sib`, and, if it wins, searches the forged calls of the
+signature (`forgedCalls`) for a call of the member at the address of a target with another
+message and the same digest (`findIn`).
 
 **The bound** (`prEvent_le_tcr`). SM-TCR against the adversary is a function of `game3`
 (`smTcr_eq`): the public seed and the two tables are sampled in the same order, the first stage is
@@ -133,17 +133,21 @@ theorem findIn_isSome {K : Kind X} {H : Hashes Id} {S : Node} {targets : List (A
 /-! ## The adversary -/
 
 /-- The search of the second stage on the run `r` of the adversary of `game3` with the public
-seed `S` and the tables `sec` and `sib`: the forged calls of the signature it outputs, at the
-position and the FORS indices of its digest. -/
+seed `S` and the tables `sec` and `sib`: for a run that the adversary wins, the forged calls of
+the signature it outputs, at the position and the FORS indices of its digest. The second stage
+reads no forgery that verification rejects, so it evaluates the hash functions only where the
+verification of the forgery does. -/
 noncomputable def extractColl (K : Kind X) (H : Hashes Id) (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) (targets : List (Address × X)) (r : Run) :
     Option (ℕ × X) :=
-  match Signature.decode r.sig with
-  | none => none
-  | some σ =>
-    findIn K H S targets (forgedCalls (hk H S sec sib) S
-      (positionJ (messageDigest H σ.R { S, root := r.root } r.M).run)
-      (forsIndices (messageDigest H σ.R { S, root := r.root } r.M).run) σ)
+  if r.win = true then
+    match Signature.decode r.sig with
+    | none => none
+    | some σ =>
+      findIn K H S targets (forgedCalls (hk H S sec sib) S
+        (positionJ (messageDigest H σ.R { S, root := r.root } r.M).run)
+        (forsIndices (messageDigest H σ.R { S, root := r.root } r.M).run) σ)
+  else none
 
 /-- **The first stage**: the tables of `game3`, and the honest structure of all positions
 through the oracles. -/
@@ -269,7 +273,7 @@ theorem winColl_of_collision [Inhabited X] (K : Kind X) (H : Hashes Id) (mode : 
     (h : OnForgery H mode (fun Hk k _ D σ =>
       CollisionOf Pc Hk k (positionJ D) (forsIndices D) σ) o) :
     winColl K H mode o = true := by
-  obtain ⟨-, σ, hσ, honest, forged, hcol, hpath, hforged, hPc⟩ := h
+  obtain ⟨hwin, σ, hσ, honest, forged, hcol, hpath, hforged, hPc⟩ := h
   obtain ⟨a, x, x', hp, hp', hne, heq⟩ :=
     hK o.S o.sec o.sib _ _ σ honest forged hPc hpath hforged hcol
   have hmem := pathCall_mem_plantRec K H mode o.S o.sec o.sib hpath hp
@@ -278,7 +282,7 @@ theorem winColl_of_collision [Inhabited X] (K : Kind X) (H : Hashes Id) (mode : 
   have hext : extractColl K H o.S o.sec o.sib (plantRec K H mode o.S o.sec o.sib).1 o.run =
       some (j, x'') := by
     unfold extractColl
-    rw [hσ]
+    rw [ite_eq_left hwin, hσ]
     exact hfind
   obtain ⟨a', x₀, hget, hne', heq'⟩ := findIn_spec hfind
   unfold winColl
