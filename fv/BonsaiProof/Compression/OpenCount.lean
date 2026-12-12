@@ -16,6 +16,13 @@ of the hop, and the recorded count of the real end is the recorded count of `gam
   compression queries of the program of the class are at most the recorded ones, at most `q`.
 - `prEvent_rc_inner`, `openCountI`, `openErr_eq`, `prEvent_rc_tail`: the reverse direction of the
   hop on the tails of the recorded count.
+- `opStG`, `opRealG_step`, `fst_run_opRealG`, `recWith`, `simulateQ_recO_run`, `recWith_liftO`,
+  `recStepO_of_not_direct`, `recWith_of_noDir`, `opStG_liftO`, `opStG_openMapM`,
+  `sgnOX_stateless`, `recWith_stage2O`, `rec_real_eq`, `evalAt_rc_evalDistEq`: under a table,
+  once every leaf is challenged the marks of the real end are not read, the signer of the twin is
+  the signer of `game3`, and the recorded queries of the real end are those of `game3`.
+- `openCountR_eq`, `openErr_le`: **`openErr ≤ 2^-160 · g3CountW (fShape) + (q / 2^160) ·
+  openErr`.**
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -410,5 +417,328 @@ theorem prEvent_rc_tail (j : ℕ) :
   exact h
 
 end Reverse
+
+/-! ## The recorded count of the real end is that of `game3` -/
+
+section Rec
+
+variable (g : Table)
+
+/-- The real end of the twin under a table once every leaf is challenged, without the marks. -/
+noncomputable def opStG (secO : LIdx → Node) : QueryImpl xoSpec ProbComp :=
+  ⟨fun t => match t with
+    | .inl t => evalAt g t
+    | .inr (.inl _) => pure junkN
+    | .inr (.inr i) => pure (some (secO i))⟩
+
+theorem opRealG_step (S : Node) (secO : LIdx → Node) (t : xoSpec.Domain) (m : OMarks LIdx)
+    (hm : ∀ i, m i ≠ none) : ∃ upd : xoSpec.Range t → OMarks LIdx, (∀ u i, upd u i ≠ none) ∧
+      (opRealG g S secO t).run m = (fun u => (u, upd u)) <$> opStG g secO t := by
+  rcases t with t | i | i
+  · refine ⟨fun _ => m, fun _ => hm, ?_⟩
+    change (evalS g _ (StateT.mk fun m => (fun a => (a, m)) <$>
+      (liftM (xSpec.query t) : OracleComp xSpec _))).run m = _
+    rw [evalS, StateT.run_mapHom]
+    change simulateQ (evalAt g) ((fun a => (a, m)) <$> (liftM (xSpec.query t) : OracleComp xSpec _)) = _
+    rw [simulateQ_map, simulateQ_spec_query]
+    rfl
+  · refine ⟨fun _ => m, fun _ => hm, ?_⟩
+    change (evalS g _ (opReal S secO (.inr (.inl i)))).run m = _
+    rw [evalS, StateT.run_mapHom]
+    change simulateQ (evalAt g) (if m i = none then
+        (fun y => (y, Function.update m i (some false))) <$> hashesX.F S (leafAddrs.get i) (secO i)
+      else pure (junkN, m)) = _
+    simp only [hm i, ↓reduceIte, simulateQ_pure]
+    rfl
+  · refine ⟨fun _ => Function.update m i (some true), fun _ j => ?_, ?_⟩
+    · by_cases e : j = i
+      · subst e
+        simp
+      · simp only [Function.update_of_ne e]
+        exact hm j
+    · change (evalS g _ (opReal S secO (.inr (.inr i)))).run m = _
+      rw [evalS, StateT.run_mapHom]
+      change simulateQ (evalAt g) (if m i = some false then
+          pure (some (secO i), Function.update m i (some true))
+        else pure (if m i = some true then some (secO i) else none, m)) = _
+      rcases hmi : m i with _ | _ | _
+      · exact absurd hmi (hm i)
+      · simp
+        rfl
+      · simp only [↓reduceIte]
+        rw [Function.update_eq_self_iff.mpr hmi.symm]
+        rfl
+
+/-- **Once every leaf is challenged, the marks are not read.** -/
+theorem fst_run_opRealG (S : Node) (secO : LIdx → Node) {α : Type} (X : OracleComp xoSpec α)
+    (m : OMarks LIdx) (hm : ∀ i, m i ≠ none) :
+    Prod.fst <$> (simulateQ (opRealG g S secO) X).run m = simulateQ (opStG g secO) X := by
+  induction X using OracleComp.inductionOn generalizing m with
+  | pure a => simp
+  | query_bind t k ih =>
+    obtain ⟨upd, hupd, e⟩ := opRealG_step g S secO t m hm
+    rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, e, bind_map_left, map_bind,
+      simulateQ_bind, simulateQ_spec_query]
+    exact bind_congr fun u => ih u _ (hupd u)
+
+/-- A handler without a state, with the record of the compression queries. -/
+def recWith (H : QueryImpl xoSpec ProbComp) : QueryImpl xoSpec (StateT RecL ProbComp) :=
+  ⟨fun t => StateT.mk fun L => (fun u => (u, recStepO t L)) <$> H t⟩
+
+theorem simulateQ_recO_run (H : QueryImpl xoSpec ProbComp) {α : Type} (Y : OracleComp xoSpec α)
+    (L : RecL) : simulateQ H ((simulateQ recO Y).run L) = (simulateQ (recWith H) Y).run L := by
+  induction Y using OracleComp.inductionOn generalizing L with
+  | pure a => simp
+  | query_bind t k ih =>
+    rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, recO_run, bind_map_left,
+      simulateQ_bind, simulateQ_bind, simulateQ_spec_query, StateT.run_bind]
+    rw [simulateQ_spec_query]
+    change _ = (((fun u => (u, recStepO t L)) <$> H t) >>= _)
+    rw [bind_map_left]
+    exact bind_congr fun u => ih u _
+
+theorem recWith_liftO (secO : LIdx → Node) {α : Type} (x : OracleComp xSpec α) :
+    simulateQ (recWith (opStG g secO)) (liftO x) = recAt g x := by
+  have e1 : simulateQ (recWith (opStG g secO)) (liftM x : OracleComp xoSpec α) =
+      simulateQ (⟨fun t => recWith (opStG g secO) (.inl t)⟩ :
+        QueryImpl xSpec (StateT RecL ProbComp)) x :=
+    QueryImpl.simulateQ_liftM_eq_of_query _ _ (fun t => simulateQ_spec_query _ (Sum.inl t)) x
+  have e2 : recAt g x = simulateQ (⟨fun t => evalS g RecL (recImpl t)⟩ :
+      QueryImpl xSpec (StateT RecL ProbComp)) x := by
+    rw [recAt]
+    exact simulateQ_natural recImpl (evalS g RecL) x
+  rw [show liftO x = (liftM x : OracleComp xoSpec α) from rfl, e1, e2]
+  congr 1
+  ext t : 1
+  apply StateT.ext
+  intro L
+  change (fun u => (u, recStep t L)) <$> evalAt g t =
+    simulateQ (evalAt g) ((fun u => (u, recStep t L)) <$> (liftM (xSpec.query t) : OracleComp xSpec _))
+  rw [simulateQ_map, simulateQ_spec_query]
+
+theorem recStepO_of_not_direct {t : xoSpec.Domain} (ht : isDirectO t = false) (L : RecL) :
+    recStepO t L = L := by
+  rcases t with (n | p | x) | t
+  · rfl
+  · rfl
+  · cases ht
+  · rfl
+
+/-- **A program of the twin without compression queries records nothing.** -/
+theorem recWith_of_noDir (secO : LIdx → Node) {α : Type} {X : OracleComp xoSpec α}
+    (h : directO.B 0 X) :
+    simulateQ (recWith (opStG g secO)) X =
+      (liftM (simulateQ (opStG g secO) X) : StateT RecL ProbComp α) := by
+  induction X using OracleComp.inductionOn with
+  | pure a => simp
+  | query_bind t k ih =>
+    rw [directO_iff, isQueryBoundP_query_bind_iff] at h
+    have ht : isDirectO t = false := by
+      cases e : isDirectO t
+      · rfl
+      · exact absurd (h.1.resolve_left (not_not.2 e)) (lt_irrefl 0)
+    have hk : ∀ u, directO.B 0 (k u) := fun u => by
+      have := h.2 u
+      rwa [ht] at this
+    rw [simulateQ_bind, simulateQ_spec_query, simulateQ_bind, simulateQ_spec_query, liftM_bind]
+    have e : recWith (opStG g secO) t = (liftM (opStG g secO t) : StateT RecL ProbComp _) := by
+      apply StateT.ext
+      intro L
+      change (fun u => (u, recStepO t L)) <$> opStG g secO t = _
+      rw [recStepO_of_not_direct ht]
+      simp
+    rw [e]
+    exact bind_congr fun u => ih u (hk u)
+
+theorem opStG_liftO (secO : LIdx → Node) {α : Type} (x : OracleComp xSpec α) :
+    simulateQ (opStG g secO) (liftO x) =
+      MonadHom.ofLift ProbComp ProbComp (simulateQ (evalAt g) x) :=
+  QueryImpl.simulateQ_liftM_eq_of_query _ _ (fun t => simulateQ_spec_query _ (Sum.inl t)) x
+
+theorem opStG_openMapM (secO : LIdx → Node) (l : List Address) (hl : ∀ A ∈ l, A ∈ leafAddrs) :
+    (l.mapM fun A => simulateQ (opStG g secO) (openN (leafAddrs.idxOf A))) =
+      pure (l.map fun A => some (secIdx secO (leafAddrs.idxOf A))) := by
+  induction l with
+  | nil => simp
+  | cons A l ih =>
+    have hA : leafAddrs.idxOf A < leafAddrs.length :=
+      List.idxOf_lt_length_iff.2 (hl A (List.mem_cons_self ..))
+    rw [List.mapM_cons, ih fun B hB => hl B (List.mem_cons_of_mem _ hB), openN,
+      dite_eq_left_of_eq_true (eq_true hA), simulateQ_spec_query]
+    simp [opStG, secIdx, hA]
+
+/-- **The signer of the twin under a table, without the marks**, is the signer of `game3`. -/
+theorem sgnOX_stateless (mode : Mode) (S : Node) (secO : LIdx → Node) (sec : Address → Node)
+    (hsec : ∀ k, secO k = sec (secAddr (leafAddrs.get k))) (sib : Address → Vector UInt8 64)
+    (M : Bytes) :
+    StateT.mapHom (simulateQ' (opStG g secO)) (sgnOX mode S (otsOnly sec) sib
+      (leafOf (hashesAt g) S sec) (Itsr.rootOf (hashesAt g) mode S (otsOnly sec) sib) M) =
+      Itsr.sgn3 (hashesAt g) mode S sec sib M := by
+  apply StateT.ext
+  intro c
+  rw [StateT.run_mapHom, simulateQ'_apply,
+    simulateQ_sgnOX_run (opStG g secO) _ g (opStG_liftO g secO), rootOf_otsOnly, Itsr.sgn3_eq,
+    StateT.run_map]
+  change (Itsr.lazySearch _ _ _ _).run c >>= _ = _
+  rw [map_eq_bind_pure_comp]
+  refine bind_congr fun w => ?_
+  rcases w with ⟨_ | ⟨rc, R⟩, c'⟩
+  · simp
+  · simp only [Function.comp_apply, Option.map_some, Option.bind_some]
+    rw [← rootOf_otsOnly (hashesAt g) mode S sec sib,
+      simulateQ_tailOX (opStG g secO) _ g (opStG_liftO g secO), rootOf_otsOnly, tailC_isSome]
+    by_cases h : (Itsr.tailAns (hashesAt g) mode S sec sib M R).isSome = true
+    · simp only [h, ↓reduceIte]
+      rw [opStG_openMapM g secO _ (openAddrs_subset _), map_pure, tailC_eq_tailAns]
+      · rfl
+      intro A hA
+      rw [fsOf, lookup_zip_map _ _ hA]
+      have hA' : leafAddrs.idxOf A < leafAddrs.length :=
+        List.idxOf_lt_length_iff.2 (openAddrs_subset _ A hA)
+      simp only [Option.join, secIdx, hA', ↓reduceDIte, hsec]
+      rw [show leafAddrs.get ⟨_, hA'⟩ = A from List.getElem_idxOf hA']
+      rfl
+    · have h' : Itsr.tailAns (hashesAt g) mode S sec sib M R = none := by simpa using h
+      simp [h']
+
+/-- **The recorded second stage of the twin under a table, without the marks**, is the recorded
+second stage of `game3`. -/
+theorem recWith_stage2O (mode : Mode) (A : Security.Compression.Adversary) (S : Node)
+    (secO : LIdx → Node) (sec : Address → Node)
+    (hsec : ∀ k, secO k = sec (secAddr (leafAddrs.get k))) (sib : Address → Vector UInt8 64) :
+    simulateQ (recWith (opStG g secO)) (stage2O (root3X mode S (otsOnly sec) sib)
+      (sgnOX mode S (otsOnly sec) sib (leafOf (hashesAt g) S sec)) mode A S) =
+      recBody g (Itsr.rootOf (hashesAt g) mode S (otsOnly sec) sib)
+        (Itsr.sgn3 (hashesAt g) mode S sec sib) mode A S := by
+  set r := Itsr.rootOf (hashesAt g) mode S (otsOnly sec) sib with hr
+  have hroot : simulateQ (recWith (opStG g secO)) (liftO (root3X mode S (otsOnly sec) sib)) =
+      pure r := by
+    rw [recWith_liftO, recAt_of_noDir g (direct_root3X _ _ _ _),
+      simulateQ_evalAt_root3X]
+    simp
+    rfl
+  have hu : (⟨fun t => StateT.mapHom (simulateQ' (recWith (opStG g secO)))
+      (liftM (liftO (unifX t)) : StateT prfSpec.QueryCache (OracleComp xoSpec) _)⟩ :
+        QueryImpl unifSpec (StateT prfSpec.QueryCache (StateT RecL ProbComp))) =
+      ⟨fun t => StateT.mapHom (recAt g) (liftM (unifX t) :
+        StateT prfSpec.QueryCache (OracleComp xSpec) _)⟩ := by
+    ext t : 1
+    change StateT.mapHom (simulateQ' (recWith (opStG g secO)))
+      (liftM (liftO (unifX t)) : StateT prfSpec.QueryCache (OracleComp xoSpec) _) =
+      StateT.mapHom (recAt g) (liftM (unifX t) : StateT prfSpec.QueryCache (OracleComp xSpec) _)
+    rw [mapHom_liftM, mapHom_liftM, simulateQ'_apply, recWith_liftO]
+  have hc : (⟨fun x => StateT.mapHom (simulateQ' (recWith (opStG g secO)))
+      (liftM (liftO (compX x)) : StateT prfSpec.QueryCache (OracleComp xoSpec) _)⟩ :
+        QueryImpl Security.Compression.compSpec (StateT prfSpec.QueryCache (StateT RecL ProbComp))) =
+      ⟨fun x => StateT.mapHom (recAt g) (liftM (compX x) :
+        StateT prfSpec.QueryCache (OracleComp xSpec) _)⟩ := by
+    ext x : 1
+    change StateT.mapHom (simulateQ' (recWith (opStG g secO)))
+      (liftM (liftO (compX x)) : StateT prfSpec.QueryCache (OracleComp xoSpec) _) =
+      StateT.mapHom (recAt g) (liftM (compX x) : StateT prfSpec.QueryCache (OracleComp xSpec) _)
+    rw [mapHom_liftM, mapHom_liftM, simulateQ'_apply, recWith_liftO]
+  have hs : (fun M => StateT.mapHom (simulateQ' (recWith (opStG g secO)))
+      (sgnOX mode S (otsOnly sec) sib (leafOf (hashesAt g) S sec) r M)) =
+      fun M => StateT.mapHom (MonadHom.ofLift ProbComp (StateT RecL ProbComp))
+        (Itsr.sgn3 (hashesAt g) mode S sec sib M) := by
+    funext M
+    apply StateT.ext
+    intro c
+    rw [StateT.run_mapHom, StateT.run_mapHom, simulateQ'_apply,
+      recWith_of_noDir g secO (directO_sgnOX _ _ _ _ _ _ _ c), ← simulateQ'_apply,
+      ← StateT.run_mapHom, sgnOX_stateless g mode S secO sec hsec sib M]
+    rfl
+  unfold stage2O recBody
+  rw [simulateQ_bind, hroot, pure_bind, simulateQ_bind, ← simulateQ'_apply,
+    ← StateT.run_mapHom, map_forgeRunC, hu, hc, hs]
+  refine bind_congr fun z => ?_
+  rw [simulateQ_bind, recWith_liftO]
+  rfl
+
+/-- **The recorded queries of the second stage of the real end of the twin under a table** are
+those of `game3`, with the table of the secrets of the twin. -/
+theorem rec_real_eq (mode : Mode) (A : Security.Compression.Adversary) (S : Node)
+    (secO : LIdx → Node) (secT : Address → Node) (sib : Address → Vector UInt8 64) :
+    (fun p => p.1.2) <$> (simulateQ (opRealG g S secO) (recdO (stage2O
+      (root3X mode S (otsOnly secT) sib) (sgnOX mode S (otsOnly secT) sib
+        (leafOfYs (chalVals g S secO))) mode A S))).run (fun _ => some false) =
+      rec3 g mode A S (secOf secO secT) sib := by
+  rw [← otsOnly_secOf secO secT, leafOfYs_chalVals g S secO secT]
+  have e : (fun p : (Stage2Out × RecL) × OMarks LIdx => p.1.2) = Prod.snd ∘ Prod.fst := rfl
+  rw [e, comp_map, fst_run_opRealG g S secO _ _ fun _ => by simp, recdO,
+    simulateQ_recO_run, recWith_stage2O g mode A S secO _ (secOf_secAddr secO secT) sib,
+    rootOf_otsOnly]
+  rfl
+
+/-- **Under a table, the recorded count of the real end of the twin is that of `game3`.** -/
+theorem evalAt_rc_evalDistEq (mode : Mode) (A : Security.Compression.Adversary) :
+    (fun o => rcO o.1) <$> simulateQ (evalAt g) (gameOR mode A) =ᵈ
+      (fun z => z.2.countP fShape) <$> simulateQ (evalAt g) (g3O mode A) := by
+  have e2 : (fun z : Stage2Out × RecL => z.2.countP fShape) <$> simulateQ (evalAt g) (g3O mode A) =
+      (fun L : RecL => L.countP fShape) <$> (Prod.snd <$> simulateQ (evalAt g) (g3O mode A)) := by
+    rw [Functor.map_map]
+  rw [e2, snd_evalAt_g3O, evalAt_gameOR]
+  simp only [map_bind]
+  refine EvalDistEq.bind_right _ fun S => ?_
+  have e3 : ∀ secO, (fun o : OpenOut × OMarks LIdx => rcO o.1) <$>
+      (simulateQ (opRealG g S secO) (openBody mode A S)).run (fun _ => none) = (do
+        let secT ← ($ᵗ (Address → Node) : ProbComp _)
+        let sib ← ($ᵗ (Address → Vector UInt8 64) : ProbComp _)
+        (fun L : RecL => L.countP fShape) <$> rec3 g mode A S (secOf secO secT) sib) := by
+    intro secO
+    rw [run_opRealG_openBody]
+    simp only [map_bind]
+    refine bind_congr fun secT => bind_congr fun sib => ?_
+    rw [← rec_real_eq g mode A S secO secT sib, Functor.map_map, Functor.map_map]
+    rfl
+  simp only [e3]
+  exact secOf_evalDistEq fun sec => (do
+    let sib ← ($ᵗ (Address → Vector UInt8 64) : ProbComp _)
+    (fun L : RecL => L.countP fShape) <$> rec3 g mode A S sec sib)
+
+end Rec
+
+section Final
+
+variable (mode : Mode) (A : Security.Compression.Adversary)
+
+/-- **The recorded count of the real end of the twin is the recorded count of `game3`.** -/
+theorem openCountR_eq :
+    ∑' z, Pr{let u ← runO (gameOR mode A) OwnedCache.empty}[u = z] * (rcO z.1.1 : ℝ≥0∞) =
+      g3CountW mode A (fun x => if fShape x = true then 1 else 0) := by
+  have hW : (fun z : (OpenOut × OMarks LIdx) × OCache => rcO z.1.1) <$>
+      runO (gameOR mode A) OwnedCache.empty =ᵈ
+      (fun z : Stage2Out × RecL => z.2.countP fShape) <$> out3 mode A := by
+    have e1 : (fun z : (OpenOut × OMarks LIdx) × OCache => rcO z.1.1) <$>
+        runO (gameOR mode A) OwnedCache.empty =
+        (fun o : OpenOut × OMarks LIdx => rcO o.1) <$> (simulateQ implR (gameOR mode A)).run' ∅ := by
+      rw [run'_implR_eq, Functor.map_map]
+    rw [e1, out3]
+    refine ((evalAt_average _).map _).trans ?_
+    refine EvalDistEq.trans ?_ ((evalAt_average _).map _).symm
+    simp only [map_bind]
+    exact EvalDistEq.bind_right _ fun g => evalAt_rc_evalDistEq g mode A
+  rw [tsum_prEvent_mul_congr_of_evalDistEq hW (fun n : ℕ => (n : ℝ≥0∞)), g3CountW]
+  refine tsum_congr fun z => ?_
+  rw [wtSum_ind]
+
+/-- **The hop of T-openPRE bounds itself**: `openErr ≤ 2^-160 · g3CountW (fShape) + t · openErr`
+with `t = q / 2^160`. -/
+theorem openErr_le {q qs : ℕ} (hA : A.QueryBound q qs) :
+    openErr mode A ≤ 1 / 2 ^ 160 * g3CountW mode A (fun x => if fShape x = true then 1 else 0) +
+      (q / 2 ^ 160 : ℝ≥0∞) * openErr mode A := by
+  have h1 : openCountI mode A ≤ ∑' z, Pr{let u ← openRunI mode A}[u = z] * (rcO z.1 : ℝ≥0∞) :=
+    tsum_prEvent_mul_le_tsum_of_support _ fun z hz =>
+      Nat.cast_le.2 (openRunI_spec mode hA hz).1
+  have h2 := tsum_mul_le_add_of_prEvent_le (openRunI mode A) (runO (gameOR mode A)
+    OwnedCache.empty) (fun z => rcO z.1) (fun z => rcO z.1.1) q
+    (fun z hz => (openRunI_spec mode hA hz).2) _ (prEvent_rc_tail mode A)
+  rw [openCountR_eq] at h2
+  rw [openErr_eq]
+  refine (mul_le_mul_right (h1.trans h2) _).trans (le_of_eq ?_)
+  rw [mul_add, ENNReal.div_eq_inv_mul, ENNReal.div_eq_inv_mul, mul_one]
+  ring
+
+end Final
 
 end BonsaiProof.Compression
