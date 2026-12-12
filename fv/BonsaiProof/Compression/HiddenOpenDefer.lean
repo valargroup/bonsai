@@ -289,7 +289,7 @@ def DInvO (st : DOState I Sct) : Prop :=
 
 /-- A query of the lazily sampled secrets returns a cached secret, or samples one at an index
 without a secret. -/
-theorem randomOracle_support' {i : I} {c : (secSpec I Sct).QueryCache}
+theorem secOracle_support {i : I} {c : (secSpec I Sct).QueryCache}
     {y : Sct × (secSpec I Sct).QueryCache}
     (hy : y ∈ support (((secSpec I Sct).randomOracle i).run c)) :
     (y = (y.1, c) ∧ c i = some y.1) ∨ (c i = none ∧ y = (y.1, c.cacheQuery i y.1)) := by
@@ -406,7 +406,7 @@ theorem preservesInv_dInvO : QueryImpl.PreservesInv (deferO pt) (DInvO (Sct := S
     · simp only [hm, ↓reduceIte, support_map] at hz
       obtain ⟨u, hu, rfl⟩ := hz
       have hc : ∀ j, j ≠ i → u.2 j = st.2 j := fun j e => by
-        rcases randomOracle_support' hu with ⟨e', -⟩ | ⟨-, e'⟩ <;> rw [e']
+        rcases secOracle_support hu with ⟨e', -⟩ | ⟨-, e'⟩ <;> rw [e']
         exact QueryCache.cacheQuery_of_ne _ _ e
       by_cases hf : st.1.2.1 i = some false
       · simp only [hf, ↓reduceIte]
