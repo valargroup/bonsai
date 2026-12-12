@@ -57,13 +57,18 @@ fn smallest_counters(
     for (layer, height) in HEIGHTS.into_iter().enumerate() {
         let key = Position::new(layer, index);
         let counter = signature.take(WOTS_COUNTER_BYTES);
-        let qualifies = |smaller: u32| {
-            let (clear, digits) = wots::digits(&hashes, key, &signed, &smaller.to_be_bytes());
-            clear && wots::digit_sum(&digits) == WOTS_DIGIT_SUM
-        };
         let used = u32::from_be_bytes(counter.try_into().expect("four counter bytes"));
-        if (0..used).any(qualifies) {
-            return false;
+        const GROUP_SIZE: u32 = 1 << 16;
+        for base in (0..used).step_by(GROUP_SIZE as usize) {
+            let high = ((base >> 16) as u16).to_be_bytes();
+            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &signed, &high);
+            let count = (used - base).min(GROUP_SIZE);
+            if (0..count).any(|low| {
+                let (clear, sum, _) = search.try_counter(&(low as u16).to_be_bytes());
+                clear && sum == WOTS_DIGIT_SUM
+            }) {
+                return false;
+            }
         }
         let (_, digits) = wots::digits(&hashes, key, &signed, counter);
         let leaf = wots::public_key_from_digits(&hashes, key, &digits, &mut signature);

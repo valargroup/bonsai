@@ -43,7 +43,6 @@ pub(crate) fn digit_sum(digits: &Digits) -> u32 {
 }
 
 // The mask-based search reads three-bit digits from five big-endian words.
-#[cfg(feature = "sign")]
 const _: () = assert!(
     WOTS_DIGIT_BITS == 3 && WOTS_LEADING_ZERO_BITS + WOTS_CHAINS * WOTS_DIGIT_BITS <= 5 * 32
 );
@@ -72,7 +71,6 @@ impl DigitSearch {
         out
     }
 
-    #[cfg(feature = "sign")]
     pub(crate) fn try_counter(&self, low: &[u8; 2]) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
         crate::trace::count_digits();
@@ -88,7 +86,6 @@ impl DigitSearch {
 
 /// One mask per state word, marking bit `offset` (0 for the weight-4 bit, 2 for weight 1) of
 /// every digit, bits numbered from the most significant bit of the first word.
-#[cfg(feature = "sign")]
 const fn digit_bit_masks(offset: usize) -> [u32; 5] {
     let mut masks = [0; 5];
     let mut chain = 0;
@@ -102,7 +99,6 @@ const fn digit_bit_masks(offset: usize) -> [u32; 5] {
 
 /// The digit sum read from the state words. A digit adds 4, 2 and 1 for its three bits, so the
 /// sum is a weighted count of the set bits under three masks.
-#[cfg(feature = "sign")]
 fn sum_of_digits(words: &[u32; 5]) -> u32 {
     const MASKS: [[u32; 5]; 3] = [digit_bit_masks(0), digit_bit_masks(1), digit_bit_masks(2)];
     let mut sum = 0;
@@ -187,4 +183,37 @@ pub(crate) fn public_key_from_signature(
     let (clear, digits) = digits(hashes, key, message, signature.take(WOTS_COUNTER_BYTES));
     (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
         .then(|| public_key_from_digits(hashes, key, &digits, signature))
+}
+
+#[cfg(test)]
+mod compatibility {
+    use super::*;
+
+    #[test]
+    fn digit_vectors_at_counter_boundaries() {
+        let hashes = Hashes::new(&[0x12; N]);
+        let key = Position::new(0, 7);
+        let node = [0x34; N];
+        // Expected leading-bit checks and digit sums from the original per-counter search.
+        let vectors = [
+            (
+                0_u16,
+                &[
+                    (0_u16, true, 197_u32),
+                    (1, true, 166),
+                    (65534, false, 161),
+                    (65535, true, 187),
+                ][..],
+            ),
+            (1, &[(0, false, 150), (1, true, 194)][..]),
+            (u16::MAX, &[(u16::MAX, true, 172)][..]),
+        ];
+        for (high, cases) in vectors {
+            let search = DigitSearch::new(&hashes.pk_seed, key, &node, &high.to_be_bytes());
+            for &(low, clear, sum) in cases {
+                let (actual_clear, actual_sum, _) = search.try_counter(&low.to_be_bytes());
+                assert_eq!((actual_clear, actual_sum), (clear, sum));
+            }
+        }
+    }
 }
