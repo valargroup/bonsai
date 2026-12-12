@@ -26,6 +26,8 @@ and three terms of second order.
 - `safePt_g_F`, `safePt_g_H`, `safePt_g_blake2b`: the other roles make no compression of G.
 - `GCached`: the table holds the two compressions of G at a call, with its value.
 - `prEvent_gWin_le`: **the bound.**
+- `gCached_of_G`, `HoldsG`, `holdsG_stage2`: the entries of the trace of a second stage at a
+  point of G are evaluations whose compressions are in the table.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -34,7 +36,7 @@ namespace BonsaiProof.Compression
 
 open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
   BonsaiSpec.Security.Compression BonsaiProof.Scheme BonsaiProof.Scheme.Encodings
-  BonsaiProof.ROM
+  BonsaiProof.StandardModel BonsaiProof.ROM
 
 /-! ## G as a hash of two compressions -/
 
@@ -112,7 +114,7 @@ theorem exists_of_gFin {x : Security.Compression.Query} {d : Vector UInt32 8}
 /-- The digest of an answer. -/
 def gTag : (x : Security.Compression.Query) → compSpec.Range x → Node
   | .blake2s _, u => first20s u
-  | .blake2b _, _ => zeroNode
+  | .blake2b _, _ => Encodings.zeroNode
 
 /-- The compressions of G: a first block from the initial state of `[WOT]` with counter 64, or a
 final compression with counter 66. -/
@@ -340,5 +342,52 @@ theorem prEvent_gWin_le {α β : Type} (oa : OracleComp xSpec α) (ob : α → O
     (freshClassCount hon gFinal y.2 z.2 : ℝ≥0∞)) (1 / 2 ^ 160) (1 / 2 ^ 256) (2 ^ 32) q hlen
     (hnT y.1)
   exact h.trans hc
+
+/-! ## The trace of the verification at a point of G -/
+
+theorem GCached.mono {s s' : OCache} {S : Node} {A : Address} {V : Node} {c : UInt32} {y : Node}
+    (h : GCached s S A V c y) (hle : s.cache ≤ s'.cache) : GCached s' S A V c y := by
+  obtain ⟨cv, u, h1, h2, h3⟩ := h
+  exact ⟨cv, u, hle h1, hle h2, h3⟩
+
+/-- **An evaluation of G over compression queries leaves its two compressions in the table.** -/
+theorem gCached_of_G (S : Node) (A : Address) (V : Node) (c : UInt32) (s : OCache)
+    {z : Node × OCache} (hz : z ∈ support (runO (hashesC.G S A V c) s)) :
+    GCached z.2 S A V c z.1 := by
+  rw [hashesC, G_compression] at hz
+  change z ∈ support (runO (compX (.blake2s (digitQuery S A V c)) >>= fun h =>
+    compX (.blake2s ⟨h, block (digitRest c) 0, counter 66, true⟩) >>= fun y =>
+      pure (first20s y)) s) at hz
+  simp only [runO_bind, mem_support_bind_iff] at hz
+  obtain ⟨y₁, hy₁, y₂, hy₂, hz⟩ := hz
+  rw [runO_pure, support_pure, Set.mem_singleton_iff] at hz
+  obtain ⟨h1, -⟩ := cached_of_compX _ s hy₁
+  obtain ⟨h2, hle⟩ := cached_of_compX _ y₁.2 hy₂
+  rw [hz]
+  exact ⟨y₁.1, y₂.1, hle h1, h2, rfl⟩
+
+/-- An entry of a trace at a point of G is an evaluation whose compressions are in the table. -/
+def HoldsG (s : OCache) (q : Scheme.Query) : Prop :=
+  ∀ (S : Node) (A : Address) (V : Node) (c : UInt32) (y : Node),
+    q = ⟨(Call.G S A V c).point, y⟩ → GCached s S A V c y
+
+theorem holdsG_query (p : Point) (s : OCache) (z : p.Out × OCache)
+    (hz : z ∈ support (runO (hashesC.query p) s)) : HoldsG z.2 ⟨p, z.1⟩ := by
+  intro S A V c y hq
+  obtain ⟨u, s'⟩ := z
+  injection hq with hp hy
+  subst hp
+  obtain rfl := eq_of_heq hy
+  exact gCached_of_G S A V c s hz
+
+/-- **The entries of the trace of a second stage at a point of G** are evaluations whose
+compressions are in the table at the end of the run. -/
+theorem holdsG_stage2 (rootP : OracleComp xSpec Node)
+    (sgnP : Node → Bytes → StateT prfSpec.QueryCache (OracleComp xSpec) (Option Bytes))
+    (mode : Mode) (A : Security.Compression.Adversary) (S : Node) (s : OCache)
+    {z : Stage2Out × OCache} (hz : z ∈ support (runO (stage2 rootP sgnP mode A S) s)) :
+    ∀ q ∈ z.1.2.2.2, HoldsG z.2 q :=
+  entries_stage2 (fun _ _ _ h hle S A V c y hq => (h S A V c y hq).mono hle) holdsG_query
+    rootP sgnP mode A S s hz
 
 end BonsaiProof.Compression
