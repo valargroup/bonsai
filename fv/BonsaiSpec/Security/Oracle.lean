@@ -43,8 +43,8 @@ hash with a 256-bit chaining value behaves like a random function only up to abo
 below the 160-bit target, and the hash rule of spec section 1.3 (BLAKE2s only where a call is one
 compression after the seed block) is the design's answer. The model that keeps the block structure,
 with two ideal compression functions, is `BonsaiSpec/Security/Compression.lean`; its release
-statements hold at the constants of the shared-budget release theorems with a loss added
-(`custody_releaseC`, `regular_releaseC` in `BonsaiProof/Theorems.lean`).
+statements hold at `c = 63/8` with no lower-order term (`custody_releaseC`, `regular_releaseC` in
+`BonsaiProof/Theorems.lean`).
 
 The assumption is a modelling choice, expressed by definitions. Nothing is postulated in Lean:
 
