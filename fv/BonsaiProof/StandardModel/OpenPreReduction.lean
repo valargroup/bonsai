@@ -401,15 +401,16 @@ theorem unrevealed_iff {Ds : List (Vector UInt8 64)} {D : Vector UInt8 64} {t : 
 
 /-- **The output of the second stage** from the output of the adversary and the signing log, under
 the public key `pk`: at the first tree whose selected leaf the digests of the signing log do not
-reveal, the index of the target at that leaf and the FORS secret of the forgery. -/
+reveal, the index of the target at that leaf and the FORS secret of the forgery. Without such a
+tree it names the index `leafAddrs.length`, which is no target, so that it does not win. -/
 noncomputable def outO (H : Hashes Id) (pk : PublicKey)
     (z : (Bytes × Bytes) × QueryLog signSpec) : ℕ × Node :=
   match Signature.decode z.1.2 with
-  | none => (0, zeroNode)
+  | none => (leafAddrs.length, zeroNode)
   | some σ =>
     match (List.finRange 18).find? (unrevealed
         (signedDigests H pk (z.2.map fun e => (e.1, e.2))) (digest H σ.R pk z.1.1)) with
-    | none => (0, zeroNode)
+    | none => (leafAddrs.length, zeroNode)
     | some t =>
       (leafAddrs.idxOf ((position 0 (positionJ (digest H σ.R pk z.1.1))).forsNode 0
         (forsIndex (forsIndices (digest H σ.R pk z.1.1)) t)), σ.fors[t].secret)
