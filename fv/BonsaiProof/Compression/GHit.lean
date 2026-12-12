@@ -1,6 +1,7 @@
 import BonsaiProof.Compression.ChainHit
 import BonsaiProof.Compression.TcrGame
 import BonsaiProof.Compression.BadEventBlake2s
+import BonsaiProof.Compression.SibSafe
 
 /-!
 # A second preimage of the digit hash with a compression oracle
@@ -22,6 +23,7 @@ and three terms of second order.
   `gLink_digitQuery`, `gFin_final`.
 - `gShape`, `gFinal`: the class of the compressions of G, and the class of its finals.
 - `length_gFin_le`: at most `2^32` finals at one chaining value.
+- `safePt_g_F`, `safePt_g_H`, `safePt_g_blake2b`: the other roles make no compression of G.
 - `GCached`: the table holds the two compressions of G at a call, with its value.
 - `prEvent_gWin_le`: **the bound.**
 -/
@@ -158,6 +160,37 @@ theorem length_gFin_le (d : Vector UInt32 8) (m : List Security.Compression.Quer
     _ ≤ (Finset.univ.image f).card := Finset.card_le_card hsub
     _ ≤ (Finset.univ : Finset UInt32).card := Finset.card_image_le
     _ = 2 ^ 32 := by rw [Finset.card_univ, h32]
+
+/-! ## The other roles make no compression of G -/
+
+/-- The initial states of BLAKE2s-256 without a personalization and with `[WOT]` differ. -/
+theorem initState_digit_ne :
+    (initState 0 32 (noPersonalization (n := 8)).toArray : Vector UInt32 8) ≠
+      initState 0 32 digitPersonalization.toArray := by decide +kernel
+
+/-- The seed block of F and H is not a compression of G. -/
+theorem gShape_seedQuery (S : Node) : gShape (.blake2s (seedQuery S)) = false := by
+  simp [gShape, seedQuery, initState_digit_ne]
+
+/-- F makes no compression of G. -/
+theorem safePt_g_F (S : Node) (A : Address) (X : Node) : SafePt gShape (Call.F S A X).point := by
+  change AllQueriesSatisfy (tagged true ((Hashes.compression :
+    Hashes (OracleComp Security.Compression.gameSpec)).F S A X)) _
+  rw [F_compression]
+  exact safe_two _ _ _ (gShape_seedQuery S) fun h => by simp [gShape, counter_66_ne.symm]
+
+/-- H makes no compression of G. -/
+theorem safePt_g_H (S : Node) (A : Address) (L R : Node) :
+    SafePt gShape (Call.H S A L R).point := by
+  change AllQueriesSatisfy (tagged true ((Hashes.compression :
+    Hashes (OracleComp Security.Compression.gameSpec)).H S A L R)) _
+  rw [H_compression]
+  exact safe_two _ _ _ (gShape_seedQuery S) fun h => by simp [gShape, counter_66_ne_126.symm]
+
+/-- A hash of BLAKE2b makes no compression of G. -/
+theorem safePt_g_blake2b (person : Vector UInt8 16) (input : Bytes) :
+    SafePt gShape (.blake2b person input) :=
+  safePt_blake2b (fun _ => rfl) _ fun _ _ e => by cases e
 
 /-! ## The bound -/
 
