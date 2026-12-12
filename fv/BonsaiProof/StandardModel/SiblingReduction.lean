@@ -20,8 +20,8 @@ tree, and one sibling in each of the `2^9` built trees of layer 1 and the `2^16`
 layer 0. A custody key has no derived siblings, and the list is empty. Its second stage receives the
 public seed and the targets, samples a uniform table `g` and sets the table of the derived siblings
 to the targets in the first 20 bytes and `g` in the last 44 (`fillSib`), runs the adversary of
-`game3` against the signer `hashes3 H S sec sib`, and searches the forged calls of H of the
-signature for one whose digest is the target at its address (`findSib`).
+`game3` against the signer `hashes3 H S sec sib`, and, if it wins, searches the forged calls of H
+of the signature for one whose digest is the target at its address (`findSib`).
 
 **The distribution** (`fillSib_evalDistEq`). A uniform 64-byte string is a uniform first 20 bytes
 and an independent uniform last 44 bytes (`BonsaiProof.StandardModel.split_bijective`), and
@@ -367,16 +367,20 @@ def findSib (H : Hashes Id) (S : Node) (targets : List (Address × Node)) (cands
         fun j => (j, (L, R))
     | _ => none
 
-/-- The search of the second stage on the run `r` of the adversary of `game3`. -/
+/-- The search of the second stage on the run `r` of the adversary of `game3`, for a run that
+the adversary wins. The second stage reads no forgery that verification rejects, so it evaluates
+the hash functions only where the verification of the forgery does. -/
 noncomputable def extractSib (H : Hashes Id) (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) (targets : List (Address × Node)) (r : Run) :
     Option (ℕ × (Node × Node)) :=
-  match Signature.decode r.sig with
-  | none => none
-  | some σ =>
-    findSib H S targets (forgedCalls (hk H S sec sib) S
-      (positionJ (messageDigest H σ.R { S, root := r.root } r.M).run)
-      (forsIndices (messageDigest H σ.R { S, root := r.root } r.M).run) σ)
+  if r.win = true then
+    match Signature.decode r.sig with
+    | none => none
+    | some σ =>
+      findSib H S targets (forgedCalls (hk H S sec sib) S
+        (positionJ (messageDigest H σ.R { S, root := r.root } r.M).run)
+        (forsIndices (messageDigest H σ.R { S, root := r.root } r.M).run) σ)
+  else none
 
 /-- **The second stage**: the table of the derived siblings from the targets, the adversary of
 `game3` against the signer with the tables, and the search of its forgery. -/
@@ -527,7 +531,7 @@ theorem valid_targetsOf (H : Hashes Id) (mode : Mode) (g : Address → Vector UI
 event holds, the adversary wins SM-PRE with uniform targets. -/
 theorem winSib_of_sibling (H : Hashes Id) (mode : Mode) (o : Outcome3)
     (h : SiblingEv H mode o) : winSib H mode o = true := by
-  obtain ⟨-, σ, hσ, hres⟩ := h
+  obtain ⟨hwin, σ, hσ, hres⟩ := h
   cases hres with
   | siblingPreimage ℓ j regular above below index preimage live =>
     have hmode : mode = .regular := regular
@@ -560,7 +564,7 @@ theorem winSib_of_sibling (H : Hashes Id) (mode : Mode) (o : Outcome3)
     have hext : extractSib H o.S o.sec o.sib (targetsOf (sibAddrs .regular) o.sib) o.run =
         some (j', (L', R')) := by
       unfold extractSib
-      rw [hσ]
+      rw [ite_eq_left hwin, hσ]
       exact hfind
     obtain ⟨a, y, hget, hy⟩ := findSib_spec hfind
     have hget' : (targetsOf (sibAddrs .regular) o.sib)[j']? = some (a, y) := hget
