@@ -188,3 +188,8 @@ pub(crate) fn public_key_from_signature(
     (clear && digit_sum(&digits) == WOTS_DIGIT_SUM)
         .then(|| public_key_from_digits(hashes, key, &digits, signature))
 }
+
+/// Kani stubs for the digit hash, compiled only under `cargo kani`.
+#[cfg(kani)]
+#[path = "kani/wots_stubs.rs"]
+pub(crate) mod kani_stubs;
