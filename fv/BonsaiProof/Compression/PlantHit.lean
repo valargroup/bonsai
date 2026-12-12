@@ -86,7 +86,8 @@ theorem prEvent_pWin_le (mode : Mode) (A : Security.Compression.Adversary) :
   refine prEvent_win_le (plantFirst mode) (fun a => recd (plantStage clsH mode A a))
     (hit := fun a _ => hitP a) (fun a _ x => prEvent_hitP_le a x)
     (fun a _ x u h => hShape_of_hitP a x u h)
-    (fun a => allQ_run_recImpl (safe_plantStage mode A a) []) PWin fun y hy z hz hw => ?_
+    (fun a => allQ_run_recImpl (safe_plantStage hShape_blake2b safePtH_of_clsH mode A a) [])
+    PWin fun y hy z hz hw => ?_
   obtain ⟨A', L, R, hnot, hq⟩ := hw
   have hst := mem_support_runO_of_recd hz
   obtain ⟨cv, u, -, hu, hy'⟩ := holdsH_stage2 _ _ mode A y.1.1 y.2 hst _ hq y.1.1 A' L R _ rfl

@@ -15,6 +15,9 @@ honest hash of the class, and under a table it is the second stage of `game3`.
   under the deterministic signer's family.
 - `simulateQ_evalAt_recd_plantStage`: under a table, with that trace, the recorded second stage is
   the recorded second stage of `game3`.
+- `safe_plantStage`: for a memo class and a compression class such that every call outside the
+  memo class is at a safe point of the compression class (for H: `safePtH_of_clsH`), the honest
+  hashes of the second stage make no compression of the class.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -223,91 +226,118 @@ theorem clsH_of_ne {c : Call} (hc : ∀ S A L R, c ≠ .H S A L R) : clsH c.poin
 theorem clsH_H (S : Node) (A : Address) (L R : Node) : clsH (Call.H S A L R).point = true :=
   @decide_eq_true _ (Classical.propDecidable _) ⟨_, rfl, S, A, L, R, rfl⟩
 
+theorem safePtH_blake2b (p : Point) (hp : ∀ person input, p ≠ .blake2s person input) :
+    SafePt hShape p := safePt_blake2b hShape_blake2b p hp
+
+/-- Every call outside `clsH` is at a safe point of `hShape`. -/
+theorem safePtH_of_clsH (c : Call) (h : clsH c.point = false) : SafePt hShape c.point := by
+  cases c with
+  | F S A X => exact safePtH_F S A X
+  | G S A V c => exact safePtH_G S A V c
+  | H S A L R =>
+    rw [clsH_H] at h
+    cases h
+  | T S A X => exact safePtH_blake2b _ fun _ _ e => by cases e
+  | I R pk M => exact safePtH_blake2b _ fun _ _ e => by cases e
+  | D R S d => exact safePtH_blake2b _ fun _ _ e => by cases e
+  | paramHash =>
+    rw [show Call.paramHash.point = Point.blake2b noPersonalization parameterBlock from rfl]
+    generalize parameterBlock = b
+    exact safePt_blake2b hShape_blake2b _ fun _ _ e => Point.noConfusion e
+  | seed K mode role hashP => exact safePtH_blake2b _ fun _ _ e => by cases e
+  | randomizer prf S M c => exact safePtH_blake2b _ fun _ _ e => by cases e
+  | sibling prf S A => exact safePtH_blake2b _ fun _ _ e => by cases e
+
+/-! ## The honest hashes of the second stage, for a memo class and a compression class -/
+
+section Safe
+
+variable {cls : Point → Bool} {sh : Security.Compression.Query → Bool}
+  (hb : ∀ y, sh (.blake2b y) = false)
+include hb
+
 theorem safe_memoX (tr : Array Scheme.Query) (S : Node) (sec : Address → Node)
-    (sib : Address → Vector UInt8 64) (p : Point) (hp : clsH p = false → SafePt hShape p) :
-    (safe hShape).B 0 ((memoM clsH tr (hkX S sec sib)).query p) := by
-  cases h : clsH p
+    (sib : Address → Vector UInt8 64) (p : Point) (hp : cls p = false → SafePt sh p) :
+    (safe sh).B 0 ((memoM cls tr (hkX S sec sib)).query p) := by
+  cases h : cls p
   · rw [memoM_query_of_false _ _ h]
-    exact safe_hkX hShape_blake2b S sec sib p (hp h)
+    exact safe_hkX hb S sec sib p (hp h)
   · rw [memoM_query_of_true _ _ h]
     exact (safe _).pure' _
 
+omit hb in
 theorem safe_memo3X (tr : Array Scheme.Query) (S : Node) (sec : Address → Node)
-    (sib : Address → Vector UInt8 64) (p : Point) (hp : clsH p = false → SafePt hShape p) :
-    ((safe hShape).stateT prfSpec.QueryCache).B 0
-      ((memoM clsH tr (hashes3X S sec sib)).query p) := by
-  cases h : clsH p
+    (sib : Address → Vector UInt8 64) (p : Point) (hp : cls p = false → SafePt sh p) :
+    ((safe sh).stateT prfSpec.QueryCache).B 0
+      ((memoM cls tr (hashes3X S sec sib)).query p) := by
+  cases h : cls p
   · rw [memoM_query_of_false _ _ h]
     exact (safe _).hashes3X (fun _ hp => safe_honQ hp) (fun x => safe_liftM x) S sec sib p (hp h)
   · rw [memoM_query_of_true _ _ h]
     exact ((safe _).stateT _).pure' _
 
-theorem safePtH_blake2b (p : Point) (hp : ∀ person input, p ≠ .blake2s person input) :
-    SafePt hShape p := safePt_blake2b hShape_blake2b p hp
+variable (hsafe : ∀ c : Call, cls c.point = false → SafePt sh c.point)
+include hsafe
 
-/-- The memo over the deterministic signer's family costs nothing in the class. -/
+/-- The memo over the deterministic signer's family costs nothing in the class, when every call
+outside the memo class is at a safe point. -/
 theorem callsS_memoX (tr : Array Scheme.Query) (mode : Mode) (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) :
-    CallsS (safeC hShape) (memoM clsH tr (hkX S sec sib)) (seeds0 mode S) (fun _ => False) where
-  roleF A X := safeC_of_safe (safe_memoX tr S sec sib _ fun _ => safePtH_F S A X)
-  roleG A V c := safeC_of_safe (safe_memoX tr S sec sib _ fun _ => safePtH_G S A V c)
-  roleH A L R _ := safeC_of_safe (safe_memoX tr S sec sib _ fun h => by
-    rw [clsH_H] at h
-    cases h)
-  roleT A X := (safeC _).map (safeC_of_safe (safe_memoX tr S sec sib _ fun _ =>
-    safePtH_blake2b _ fun _ _ e => by cases e)) fun _ _ => trivial
-  roleI R pk M := safeC_of_safe (safe_memoX tr S sec sib _ fun _ =>
-    safePtH_blake2b _ fun _ _ e => by cases e)
-  roleD R d := safeC_of_safe (safe_memoX tr S sec sib _ fun _ =>
-    safePtH_blake2b _ fun _ _ e => by cases e)
-  sibling A := (safeC _).map (safeC_of_safe (safe_memoX tr S sec sib _ fun _ =>
-    safePtH_blake2b _ fun _ _ e => by cases e)) fun _ _ => trivial
-  randomizer M c := (safeC _).map (safeC_of_safe (safe_memoX tr S sec sib _ fun _ =>
-    safePtH_blake2b _ fun _ _ e => by cases e)) fun _ _ => trivial
+    CallsS (safeC sh) (memoM cls tr (hkX S sec sib)) (seeds0 mode S) (fun _ => False) where
+  roleF A X := safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.F _ A X)))
+  roleG A V c := safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.G _ A V c)))
+  roleH A L R _ := safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.H _ A L R)))
+  roleT A X := (safeC _).map (safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.T _ A X))))
+    fun _ _ => trivial
+  roleI R pk M := safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.I R pk M)))
+  roleD R d := safeC_of_safe (safe_memoX hb tr S sec sib _ (hsafe (.D R _ d)))
+  sibling A := (safeC _).map (safeC_of_safe (safe_memoX hb tr S sec sib _
+    (hsafe (.sibling _ _ A)))) fun _ _ => trivial
+  randomizer M c := (safeC _).map (safeC_of_safe (safe_memoX hb tr S sec sib _
+    (hsafe (.randomizer _ _ M c)))) fun _ _ => trivial
   treeNode _ _ _ _ _ _ := id
   forsNode _ _ _ := id
 
+omit hb in
 /-- The memo over the signer's family of `game3` costs nothing in the class. -/
 theorem callsS_memo3X (tr : Array Scheme.Query) (mode : Mode) (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) :
-    CallsS ((safeC hShape).stateT (σ := prfSpec.QueryCache)) (memoM clsH tr (hashes3X S sec sib))
+    CallsS ((safeC sh).stateT (σ := prfSpec.QueryCache)) (memoM cls tr (hashes3X S sec sib))
       (seeds0 mode S) (fun _ => False) := by
-  have hq : ∀ p, (clsH p = false → SafePt hShape p) →
-      ((safeC hShape).stateT (σ := prfSpec.QueryCache)).J 0
-        ((memoM clsH tr (hashes3X S sec sib)).query p) fun _ => True := fun p hp =>
-    safeCS_of_safe (safe_memo3X tr S sec sib p hp)
-  have hB : ∀ p : Point, (∀ person input, p ≠ .blake2s person input) →
-      clsH p = false → SafePt hShape p := fun p hp _ => safePtH_blake2b p hp
+  have hq : ∀ c : Call, ((safeC sh).stateT (σ := prfSpec.QueryCache)).J 0
+      ((memoM cls tr (hashes3X S sec sib)).query c.point) fun _ => True := fun c =>
+    safeCS_of_safe (safe_memo3X tr S sec sib c.point (hsafe c))
   exact
-    { roleF := fun A X => hq _ fun _ => safePtH_F S A X
-      roleG := fun A V c => hq _ fun _ => safePtH_G S A V c
-      roleH := fun A L R _ => hq _ fun h => by
-        rw [clsH_H] at h
-        cases h
-      roleT := fun A X => ((safeC hShape).stateT (σ := prfSpec.QueryCache)).map (hq _ (hB _ fun _ _ e => by cases e))
+    { roleF := fun A X => hq (.F _ A X)
+      roleG := fun A V c => hq (.G _ A V c)
+      roleH := fun A L R _ => hq (.H _ A L R)
+      roleT := fun A X => ((safeC sh).stateT (σ := prfSpec.QueryCache)).map (hq (.T _ A X))
         fun _ _ => trivial
-      roleI := fun R pk M => hq _ (hB _ fun _ _ e => by cases e)
-      roleD := fun R d => hq _ (hB _ fun _ _ e => by cases e)
-      sibling := fun A => ((safeC hShape).stateT (σ := prfSpec.QueryCache)).map (hq _ (hB _ fun _ _ e => by cases e))
-        fun _ _ => trivial
-      randomizer := fun M c => ((safeC hShape).stateT (σ := prfSpec.QueryCache)).map (hq _ (hB _ fun _ _ e => by cases e))
-        fun _ _ => trivial
+      roleI := fun R pk M => hq (.I R pk M)
+      roleD := fun R d => hq (.D R _ d)
+      sibling := fun A => ((safeC sh).stateT (σ := prfSpec.QueryCache)).map
+        (hq (.sibling _ _ A)) fun _ _ => trivial
+      randomizer := fun M c => ((safeC sh).stateT (σ := prfSpec.QueryCache)).map
+        (hq (.randomizer _ _ M c)) fun _ _ => trivial
       treeNode := fun _ _ _ _ _ _ => id
       forsNode := fun _ _ _ => id }
 
-/-- **The honest hashes of the second stage of the twin make no compression of the class.** -/
+/-- **The honest hashes of the second stage of the twin make no compression of the class**, when
+every call outside the memo class is at a safe point of it. -/
 theorem safe_plantStage (mode : Mode) (A : Security.Compression.Adversary) (a : PFirst) :
-    AllQueriesSatisfy (plantStage clsH mode A a) (SafeX hShape) := by
-  change (safe hShape).B 0 (plantStage clsH mode A a)
+    AllQueriesSatisfy (plantStage cls mode A a) (SafeX sh) := by
+  change (safe sh).B 0 (plantStage cls mode A a)
   unfold plantStage stage2
-  refine (safe _).zero_bind (safe_of_safeC (costS_xmssRoot (callsS_memoX a.2.2.2 mode a.1 a.2.1
-    a.2.2.1) 2 0)) fun root => ?_
+  refine (safe _).zero_bind (safe_of_safeC (costS_xmssRoot (callsS_memoX hb hsafe a.2.2.2 mode
+    a.1 a.2.1 a.2.2.1) 2 0)) fun root => ?_
   refine (safe _).zero_bind (((safe _).stateT prfSpec.QueryCache).forgeRunC_zero _ _ _
     (fun t => (safe _).stateT_liftM (safe_unifX t))
     (fun x => (safe _).stateT_liftM (safe_compX x))
     (fun M => ((safe _).stateT _).map _ (safe_of_safeCS
-      (costS_signMsg (callsS_memo3X a.2.2.2 mode a.1 a.2.1 a.2.2.1)
+      (costS_signMsg (callsS_memo3X hsafe a.2.2.2 mode a.1 a.2.1 a.2.2.1)
         (keyOf (seeds0 mode a.1) root) rfl M))) _ A ∅) fun z => ?_
   exact (safe _).zero_bind (safe_verifyLog _ _ _) fun _ => (safe _).pure' _
+
+end Safe
 
 end BonsaiProof.Compression

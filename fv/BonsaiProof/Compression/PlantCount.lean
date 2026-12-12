@@ -9,7 +9,8 @@ under a table is that of `game3`. So its class count is at most the recorded cou
 - `noDir_allStructureLog`, `clsCount_plantFirst`, `clsCount_plantTwin_le`: the logged queries of a
   run are at most the recorded ones.
 - `outP`, `plantCountW`, `classCount_plantTwin_le`: the recorded count of the twin.
-- `prEvent_outP_eq`, `plantCountW_le`: it is the recorded count of `game3`.
+- `prEvent_outP_eq`, `plantCountW_le`: it is the recorded count of `game3`, for every memo class
+  (`MemoOk`).
 - `hop_tree`: **`Hops.tree`.**
 -/
 
@@ -21,7 +22,7 @@ open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
   BonsaiSpec.Security.Compression BonsaiSpec.Security.Notions BonsaiProof.Scheme
   BonsaiProof.StandardModel BonsaiProof.ROM
 
-variable (mode : Mode) (A : Security.Compression.Adversary)
+variable (mode : Mode) (A : Security.Compression.Adversary) (mc : Point → Bool)
 
 theorem noDir_allStructureLog (S : Node) (sec : Address → Node)
     (sib : Address → Vector UInt8 64) :
@@ -55,7 +56,7 @@ theorem clsCount_plantFirst (cls : Security.Compression.Query → Bool) {y : PFi
 /-- The logged compression queries of a run of the twin are at most the recorded ones. -/
 theorem clsCount_plantTwin_le (cls : Security.Compression.Query → Bool)
     {z : (PFirst × (Stage2Out × RecL)) × OCache}
-    (hz : z ∈ support (runO (plantTwin clsH mode A) OwnedCache.empty)) :
+    (hz : z ∈ support (runO (plantTwin mc mode A) OwnedCache.empty)) :
     clsCount cls z.2 ≤ z.1.2.2.countP cls := by
   unfold plantTwin at hz
   rw [runO_bind, mem_support_bind_iff] at hz
@@ -68,26 +69,26 @@ theorem clsCount_plantTwin_le (cls : Security.Compression.Query → Bool)
 
 /-- The output of the twin with a lazily sampled compression function. -/
 noncomputable def outP : ProbComp (PFirst × (Stage2Out × RecL)) :=
-  (simulateQ implR (plantTwin clsH mode A)).run' ∅
+  (simulateQ implR (plantTwin mc mode A)).run' ∅
 
 /-- The weighted count of the recorded compression queries of the twin. -/
 noncomputable def plantCountW (wt : Security.Compression.Query → ℕ) : ℝ≥0∞ :=
-  ∑' z, Pr{let u ← outP mode A}[u = z] * (wtSum wt z.2.2 : ℝ≥0∞)
+  ∑' z, Pr{let u ← outP mode A mc}[u = z] * (wtSum wt z.2.2 : ℝ≥0∞)
 
 theorem classCount_plantTwin_le (cls : Security.Compression.Query → Bool) :
-    classCount cls (plantTwin clsH mode A) ≤
-      plantCountW mode A (fun x => if cls x = true then 1 else 0) := by
+    classCount cls (plantTwin mc mode A) ≤
+      plantCountW mode A mc (fun x => if cls x = true then 1 else 0) := by
   rw [classCount, plantCountW, outP, run'_implR_eq, tsum_prEvent_map_mul]
   refine tsum_prEvent_mul_le_tsum_of_support _ fun z hz => ?_
   rw [freshClassCount_pF, wtSum_ind]
-  exact Nat.cast_le.2 (clsCount_plantTwin_le mode A cls hz)
+  exact Nat.cast_le.2 (clsCount_plantTwin_le mode A mc cls hz)
 
 /-- **An event of the recorded queries of the twin has the probability it has in `game3`.** -/
-theorem prEvent_outP_eq (E : RecL → Prop) :
-    Pr{let z ← outP mode A}[E z.2.2] = Pr{let z ← out3 mode A}[E z.2] := by
+theorem prEvent_outP_eq {mc : Point → Bool} (hm : MemoOk mc) (E : RecL → Prop) :
+    Pr{let z ← outP mode A mc}[E z.2.2] = Pr{let z ← out3 mode A}[E z.2] := by
   rw [outP, out3, ← avg_evalAt, ← avg_evalAt]
   refine avg_congr fun g => ?_
-  rw [simulateQ_evalAt_plantTwin]
+  rw [simulateQ_evalAt_plantTwin g mode A hm]
   unfold g3O
   simp only [simulateQ_bind, simulateQ_evalAt_liftM, simulateQ_evalAt_probe, pure_bind]
   have e1 : ∀ (X : ProbComp (Node × (Address → Node) × (Address → Vector UInt8 64)))
@@ -108,7 +109,7 @@ theorem prEvent_outP_eq (E : RecL → Prop) :
 
 /-- The recorded list of the twin has at most `q` entries. -/
 theorem length_outP_le {q qs : ℕ} (hA : A.QueryBound q qs) {z : PFirst × (Stage2Out × RecL)}
-    (hz : z ∈ support (outP mode A)) : z.2.2.length ≤ q := by
+    (hz : z ∈ support (outP mode A mc)) : z.2.2.length ≤ q := by
   rw [outP, run'_implR_eq, support_map] at hz
   obtain ⟨y, hy, rfl⟩ := hz
   unfold plantTwin at hy
@@ -116,18 +117,19 @@ theorem length_outP_le {q qs : ℕ} (hA : A.QueryBound q qs) {z : PFirst × (Sta
   obtain ⟨y₁, -, hy⟩ := hy
   rw [runO_map, support_map] at hy
   obtain ⟨w, hw, rfl⟩ := hy
-  have h := length_le_of_mem_support_runO_rec (isQueryBoundP_stage2 (direct_rootM clsH mode _)
-    (direct_sgnM clsH mode _) hA mode _) [] _ hw
+  have h := length_le_of_mem_support_runO_rec (isQueryBoundP_stage2 (direct_rootM mc mode _)
+    (direct_sgnM mc mode _) hA mode _) [] _ hw
   simpa using h
 
 /-- **The recorded count of the twin is at most that of `game3`.** -/
-theorem plantCountW_le {q qs : ℕ} (hA : A.QueryBound q qs) {wt : Security.Compression.Query → ℕ}
-    {W : ℕ} (hW : ∀ x, wt x ≤ W) : plantCountW mode A wt ≤ g3CountW mode A wt := by
-  have h := tsum_mul_le_add_of_prEvent_le (outP mode A) (out3 mode A) (fun z => wtSum wt z.2.2)
+theorem plantCountW_le {mc : Point → Bool} (hm : MemoOk mc) {q qs : ℕ} (hA : A.QueryBound q qs)
+    {wt : Security.Compression.Query → ℕ} {W : ℕ} (hW : ∀ x, wt x ≤ W) :
+    plantCountW mode A mc wt ≤ g3CountW mode A wt := by
+  have h := tsum_mul_le_add_of_prEvent_le (outP mode A mc) (out3 mode A) (fun z => wtSum wt z.2.2)
     (fun z => wtSum wt z.2) (W * q)
-    (fun z hz => (wtSum_le hW z.2.2).trans (Nat.mul_le_mul_left W (length_outP_le mode A hA hz)))
+    (fun z hz => (wtSum_le hW z.2.2).trans (Nat.mul_le_mul_left W (length_outP_le mode A mc hA hz)))
     0 fun j => by
-      rw [prEvent_outP_eq mode A (fun L => j < wtSum wt L), add_zero]
+      rw [prEvent_outP_eq mode A hm (fun L => j < wtSum wt L), add_zero]
   rw [mul_zero, add_zero] at h
   exact h
 
@@ -138,7 +140,7 @@ theorem hop_tree {q qs : ℕ} (hA : A.QueryBound q qs) :
         (redTreeColl (hashesAt g) mode (stdAdv g A))) ≤
       1 / 2 ^ 160 * g3CountW mode A (fun x => if hShape x = true then 1 else 0) :=
   (avg_tcrAdvantage_tree_le mode A).trans (mul_le_mul_right
-    ((classCount_plantTwin_le mode A hShape).trans
-      (plantCountW_le mode A hA (W := 1) fun x => by split <;> simp)) _)
+    ((classCount_plantTwin_le mode A clsH hShape).trans
+      (plantCountW_le mode A memoOk_clsH hA (W := 1) fun x => by split <;> simp)) _)
 
 end BonsaiProof.Compression

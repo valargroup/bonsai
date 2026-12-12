@@ -12,6 +12,8 @@ after it only if the log holds an evaluation of H at that address and these two 
 - `hbShape m`: the final compressions of H with the block `m`.
 - `cache_of_safe_noDir`: a program without direct compressions whose honest hashes are at safe
   points leaves the table at the class.
+- `cache_hkX_hit`, `cache_logRun_hit`, `cache_plantFirst_hit`: the same for a compression of any
+  class and the calls that hit it, when every other call is at a safe point of the class.
 - `cache_hkX_call`: an honest hash of the deterministic signer's family at the point of a call
   adds a final compression of H with the block of `(A, L, R)` only for a call of H at `(A, L, R)`.
 - `cache_plantFirst`: **after the first stage, a final compression of H at `(A, L, R)` in the table
@@ -172,6 +174,28 @@ theorem noDir_hkX (S : Node) (sec : Address → Node) (sib : Address → Vector 
   rw [direct_iff] at h
   exact (isQueryBoundP_zero_iff _ _).1 (by simpa [NoDirX] using h)
 
+/-- **An honest hash of the deterministic signer's family at the point of a call** adds a
+compression `y` of a class only for a call that hits it, when every other call is at a safe point
+of the class. -/
+theorem cache_hkX_hit {sh : Security.Compression.Query → Bool} (hb : ∀ y, sh (.blake2b y) = false)
+    (Hit : Call → Prop) (hs : ∀ c, ¬ Hit c → SafePt sh c.point) (S : Node) (sec : Address → Node)
+    (sib : Address → Vector UInt8 64) (c : Call) {s : OCache} {z : c.point.Out × OCache}
+    (hz : z ∈ support (runO ((hkX S sec sib).query c.point) s)) {y : Security.Compression.Query}
+    (hy : sh y = true) (hc : z.2.cache y ≠ none) : s.cache y ≠ none ∨ Hit c := by
+  by_cases hH : Hit c
+  · exact .inr hH
+  · left
+    rw [← cache_of_safe_noDir (safe_hkX hb S sec sib _ (hs c hH)) (noDir_hkX S sec sib _) hz hy]
+    exact hc
+
+/-- The calls other than H at `(A, L, R)` are at safe points of the final compressions of H with
+the block of `(A, L, R)`. -/
+theorem safePt_hb_of_ne (A : Address) (L R : Node) (c : Call) (hH : ¬ ∃ S', c = .H S' A L R) :
+    SafePt (hbShape (hBlock A L R)) c.point :=
+  safePt_hb _ c fun S' A' L' R' e hb => by
+    obtain ⟨rfl, rfl, rfl⟩ := hBlock_inj hb
+    exact hH ⟨S', e⟩
+
 /-- **An honest hash of the deterministic signer's family at the point of a call** adds a final
 compression of H with the block of `(A, L, R)` only for a call of H at `(A, L, R)`. -/
 theorem cache_hkX_call (S : Node) (sec : Address → Node) (sib : Address → Vector UInt8 64)
@@ -179,16 +203,8 @@ theorem cache_hkX_call (S : Node) (sec : Address → Node) (sib : Address → Ve
     (hz : z ∈ support (runO ((hkX S sec sib).query c.point) s)) (h : Vector UInt32 8) (A : Address)
     (L R : Node) (hc : z.2.cache (.blake2s ⟨h, hBlock A L R, counter 126, true⟩) ≠ none) :
     s.cache (.blake2s ⟨h, hBlock A L R, counter 126, true⟩) ≠ none ∨
-      ∃ S', c = .H S' A L R := by
-  by_cases hH : ∃ S', c = .H S' A L R
-  · exact .inr hH
-  · left
-    have hsafe : SafePt (hbShape (hBlock A L R)) c.point := safePt_hb _ c fun S' A' L' R' e hb => by
-      obtain ⟨rfl, rfl, rfl⟩ := hBlock_inj hb
-      exact hH ⟨S', e⟩
-    rw [← cache_of_safe_noDir (safe_hkX (hbShape_blake2b _) S sec sib _ hsafe)
-      (noDir_hkX S sec sib _) hz (hbShape_self h _)]
-    exact hc
+      ∃ S', c = .H S' A L R :=
+  cache_hkX_hit (hbShape_blake2b _) _ (safePt_hb_of_ne A L R) S sec sib c hz (hbShape_self h _) hc
 
 /-! ## The first stage -/
 
@@ -221,15 +237,17 @@ theorem mem_log_run {α : Type} (oa : OracleComp Oracle.hashSpec α) (L : Array 
     obtain ⟨u, -, rfl⟩ := hw
     exact ih _ _ hz (Array.mem_push_of_mem _ hq)
 
-/-- **The run invariant of the first stage.** -/
-theorem cache_logRun {α : Type} (oa : OracleComp Oracle.hashSpec α)
+/-- **The run invariant of the first stage**, for a compression `y` of a class whose other calls
+are at safe points. -/
+theorem cache_logRun_hit {sh : Security.Compression.Query → Bool}
+    (hb : ∀ y, sh (.blake2b y) = false) (Hit : Call → Prop)
+    (hs : ∀ c, ¬ Hit c → SafePt sh c.point) {y : Security.Compression.Query} (hy : sh y = true)
+    {α : Type} (oa : OracleComp Oracle.hashSpec α)
     (hoa : AllQueriesSatisfy oa CallPt) (L : Array Scheme.Query) {s : OCache}
     {z : (α × Array Scheme.Query) × OCache}
     (hz : z ∈ support (runO ((simulateQ (famImpl (hkX S sec sib).logging) oa).run L) s))
-    (h : Vector UInt32 8) (A : Address) (L' R' : Node)
-    (hc : z.2.cache (.blake2s ⟨h, hBlock A L' R', counter 126, true⟩) ≠ none) :
-    s.cache (.blake2s ⟨h, hBlock A L' R', counter 126, true⟩) ≠ none ∨
-      ∃ q ∈ z.1.2, ∃ S', q.point = (Call.H S' A L' R').point := by
+    (hc : z.2.cache y ≠ none) :
+    s.cache y ≠ none ∨ ∃ q ∈ z.1.2, ∃ c, Hit c ∧ q.point = c.point := by
   induction oa using OracleComp.inductionOn generalizing L s with
   | pure a =>
     simp only [simulateQ_pure, StateT.run_pure, runO_pure, support_pure,
@@ -247,12 +265,51 @@ theorem cache_logRun {α : Type} (oa : OracleComp Oracle.hashSpec α)
     rw [runO_map, support_map] at hw
     obtain ⟨u, hu, rfl⟩ := hw
     rcases ih u.1 (hk u.1) _ hz with h1 | h1
-    · rcases cache_hkX_call S sec sib c hu h A L' R' h1 with h2 | ⟨S', rfl⟩
+    · rcases cache_hkX_hit hb Hit hs S sec sib c hu hy h1 with h2 | h2
       · exact .inl h2
-      · exact .inr ⟨_, mem_log_run S sec sib _ _ hz (Array.mem_push_self), S', rfl⟩
+      · exact .inr ⟨_, mem_log_run S sec sib _ _ hz (Array.mem_push_self), c, h2, rfl⟩
     · exact .inr h1
 
+/-- **The run invariant of the first stage.** -/
+theorem cache_logRun {α : Type} (oa : OracleComp Oracle.hashSpec α)
+    (hoa : AllQueriesSatisfy oa CallPt) (L : Array Scheme.Query) {s : OCache}
+    {z : (α × Array Scheme.Query) × OCache}
+    (hz : z ∈ support (runO ((simulateQ (famImpl (hkX S sec sib).logging) oa).run L) s))
+    (h : Vector UInt32 8) (A : Address) (L' R' : Node)
+    (hc : z.2.cache (.blake2s ⟨h, hBlock A L' R', counter 126, true⟩) ≠ none) :
+    s.cache (.blake2s ⟨h, hBlock A L' R', counter 126, true⟩) ≠ none ∨
+      ∃ q ∈ z.1.2, ∃ S', q.point = (Call.H S' A L' R').point := by
+  rcases cache_logRun_hit S sec sib (hbShape_blake2b _) _ (safePt_hb_of_ne A L' R')
+    (hbShape_self h _) oa hoa L hz hc with h1 | ⟨q, hq, c, ⟨S', rfl⟩, hp⟩
+  · exact .inl h1
+  · exact .inr ⟨q, hq, S', hp⟩
+
 end Stage1
+
+/-- **After the first stage**, a compression `y` of a class in the table has, in the trace, an
+evaluation of a call that hits it, when every other call is at a safe point of the class. -/
+theorem cache_plantFirst_hit {sh : Security.Compression.Query → Bool}
+    (hb : ∀ y, sh (.blake2b y) = false) (Hit : Call → Prop)
+    (hs : ∀ c, ¬ Hit c → SafePt sh c.point) {y : Security.Compression.Query} (hy : sh y = true)
+    (mode : Mode) {w : PFirst × OCache}
+    (hw : w ∈ support (runO (plantFirst mode) OwnedCache.empty)) (hc : w.2.cache y ≠ none) :
+    ∃ q ∈ w.1.2.2.2, ∃ c, Hit c ∧ q.point = c.point := by
+  unfold plantFirst at hw
+  rw [runO_bind, runO_liftM, bind_map_left] at hw
+  obtain ⟨S, -, hw⟩ := (mem_support_bind_iff _ _ _).mp hw
+  rw [runO_bind, runO_liftM, bind_map_left] at hw
+  obtain ⟨sec, -, hw⟩ := (mem_support_bind_iff _ _ _).mp hw
+  rw [runO_bind, runO_liftM, bind_map_left] at hw
+  obtain ⟨sib, -, hw⟩ := (mem_support_bind_iff _ _ _).mp hw
+  rw [runO_bind] at hw
+  obtain ⟨z, hz, hw⟩ := (mem_support_bind_iff _ _ _).mp hw
+  rw [runO_pure, support_pure, Set.mem_singleton_iff] at hw
+  subst hw
+  rw [Natural.eq_simulateQ (natural_allStructure (seeds0 mode S))] at hz
+  rcases cache_logRun_hit S sec sib hb Hit hs hy _ (allQ_callPt_allStructure _) #[] hz hc with
+    h1 | h1
+  · exact absurd rfl h1
+  · exact h1
 
 /-- **After the first stage**, a final compression of H with the block of `(A, L, R)` in the table
 has an evaluation of H at `(A, L, R)` in the trace. -/
@@ -261,20 +318,8 @@ theorem cache_plantFirst (mode : Mode) {y : PFirst × OCache}
     (A : Address) (L R : Node)
     (hc : y.2.cache (.blake2s ⟨h, hBlock A L R, counter 126, true⟩) ≠ none) :
     ∃ q ∈ y.1.2.2.2, ∃ S', q.point = (Call.H S' A L R).point := by
-  unfold plantFirst at hy
-  rw [runO_bind, runO_liftM, bind_map_left] at hy
-  obtain ⟨S, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
-  rw [runO_bind, runO_liftM, bind_map_left] at hy
-  obtain ⟨sec, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
-  rw [runO_bind, runO_liftM, bind_map_left] at hy
-  obtain ⟨sib, -, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
-  rw [runO_bind] at hy
-  obtain ⟨z, hz, hy⟩ := (mem_support_bind_iff _ _ _).mp hy
-  rw [runO_pure, support_pure, Set.mem_singleton_iff] at hy
-  subst hy
-  rw [Natural.eq_simulateQ (natural_allStructure (seeds0 mode S))] at hz
-  rcases cache_logRun S sec sib _ (allQ_callPt_allStructure _) #[] hz h A L R hc with h1 | h1
-  · exact absurd rfl h1
-  · exact h1
+  obtain ⟨q, hq, c, ⟨S', rfl⟩, hp⟩ := cache_plantFirst_hit (hbShape_blake2b _) _
+    (safePt_hb_of_ne A L R) (hbShape_self h _) mode hy hc
+  exact ⟨q, hq, S', hp⟩
 
 end BonsaiProof.Compression

@@ -18,6 +18,8 @@ evaluation of H at the address in that trace: a win of the twin (`PWin`).
 - `forsChildren_hk`: the children of a forged call of a FORS tree under the deterministic signer's
   family.
 - `pWin_of_winColl`: **a win of SM-TCR of H on an outcome of `game3` is a win of the twin.**
+- `MemoOk`, `simulateQ_evalAt_plantTwin`: for a memo class of tweaked calls that `allStructure`
+  evaluates, the twin under a table is the tables, the trace and the recorded `game3`.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -265,14 +267,24 @@ theorem pWin_of_winColl (H : Hashes Id) (mode : Mode) (S : Node) (sec : Address 
 
 /-! ## Under a table -/
 
+/-- **A memo class**: a class of tweaked calls whose honest calls `allStructure` evaluates. -/
+structure MemoOk (cls : Point → Bool) : Prop where
+  tweaked : ∀ p, cls p = true → ∃ c : Call, p = c.point ∧ IsTweaked c
+  evaluated : ∀ (H : Hashes Id) (k : Seeds) (c : Call), cls c.point = true → HonestCall H k c →
+    Evaluated (trace (allStructure H.logging k)) c
+
+theorem memoOk_clsH : MemoOk clsH := ⟨clsH_tweaked, clsH_evaluated⟩
+
+theorem memoOk_clsF : MemoOk clsF := ⟨clsF_tweaked, clsF_evaluated⟩
+
 section Table
 
 variable (g : Table) (mode : Mode) (A : Security.Compression.Adversary)
 
 /-- The twin under a table: the tables, the trace of `allStructure`, and the recorded second stage
 of `game3`. -/
-theorem simulateQ_evalAt_plantTwin :
-    simulateQ (evalAt g) (plantTwin clsH mode A) = (do
+theorem simulateQ_evalAt_plantTwin {cls : Point → Bool} (hm : MemoOk cls) :
+    simulateQ (evalAt g) (plantTwin cls mode A) = (do
       let S ← ($ᵗ Node : ProbComp Node)
       let sec ← ($ᵗ (Address → Node) : ProbComp _)
       let sib ← ($ᵗ (Address → Vector UInt8 64) : ProbComp _)
@@ -281,8 +293,8 @@ theorem simulateQ_evalAt_plantTwin :
   unfold plantTwin
   simp only [simulateQ_bind, simulateQ_map, simulateQ_evalAt_plantFirst, bind_assoc, pure_bind]
   refine bind_congr fun S => bind_congr fun sec => bind_congr fun sib => ?_
-  rw [simulateQ_evalAt_recd_plantStage g mode A clsH_tweaked
-    (fun S sec sib c h hc => clsH_evaluated _ _ c h hc) S sec sib]
+  rw [simulateQ_evalAt_recd_plantStage g mode A hm.tweaked
+    (fun S sec sib c h hc => hm.evaluated _ _ c h hc) S sec sib]
 
 /-- **Under a table, SM-TCR of H against `plantRed` is at most a win of the twin.** -/
 theorem tcrAdvantage_tree_le_twin :
@@ -305,7 +317,7 @@ theorem tcrAdvantage_tree_le_twin :
           let sib ← ($ᵗ (Address → Vector UInt8 64) : ProbComp _)
           (fun y : Stage2Out => (((S, sec, sib, trOf g mode S sec sib) : PFirst), y)) <$>
             simulateQ (evalAt g) (g3Stage mode A sec sib S)) := by
-      rw [simulateQ_evalAt_plantTwin]
+      rw [simulateQ_evalAt_plantTwin g mode A memoOk_clsH]
       simp only [map_bind, Functor.map_map]
       refine bind_congr fun S => bind_congr fun sec => bind_congr fun sib => ?_
       conv_rhs => rw [← fst_recd (g3Stage mode A sec sib S), simulateQ_map, Functor.map_map]
