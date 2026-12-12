@@ -9,11 +9,14 @@ first stage: it hashes with the roles G, H, T, I and D, with the derived sibling
 randomizers, and with F at FORS leaves, and it reads the chain values from the memo. So its
 honest hashes are outside every class of compressions that leaves these roles out. The signer's
 hash family would pass an F at a chain address on, so the fact is not visible query by query:
-the family is replaced by one that answers only at safe points (`guardS`), which the
+the family is replaced by one that answers only at chosen points (`guardS`), which the
 computations over cells do not tell apart (`PubSim`).
 
 - `guardS`, `pubSim_guardS`: the guarded family and its agreement on the public roles.
 - `Budget.cells`: a computation over cells costs nothing if the hash family and the cells do.
+- `OkRoles Ok S`, `Budget.hkX`, `Budget.hashes3X`, `Budget.rootX`, `Budget.sgnX`: the root and
+  the signing oracle of the second stage cost nothing in a budget in which the honest hashes at
+  the points of G, H, F at the FORS leaves and BLAKE2b cost nothing.
 - `SafeRoles cls S`: G, H, F at the FORS leaves and BLAKE2b are outside the class.
 - `safe_rootX`, `safe_sgnX`, `safe_verifyLog`, `safe_udDist`: the honest hashes of the second
   stage are at safe points.
@@ -38,61 +41,56 @@ def zeroOut : (p : Point) → p.Out
 
 section Guard
 
-variable {m : Type → Type} [Monad m] (cls : Security.Compression.Query → Bool)
+variable {m : Type → Type} [Monad m] (Ok : Point → Prop)
 
 open Classical in
-/-- The hash family `Hm` at the safe points of the class, and a fixed value elsewhere. -/
+/-- The hash family `Hm` at the points with `Ok`, and a fixed value elsewhere. -/
 noncomputable def guardS (Hm : Hashes m) : Hashes m :=
-  ⟨fun p => if SafePt cls p then Hm.query p else pure (zeroOut p)⟩
+  ⟨fun p => if Ok p then Hm.query p else pure (zeroOut p)⟩
 
-variable {cls}
+variable {Ok}
 
-theorem guardS_query (Hm : Hashes m) {p : Point} (hp : SafePt cls p) :
-    (guardS cls Hm).query p = Hm.query p := by
+theorem guardS_query (Hm : Hashes m) {p : Point} (hp : Ok p) :
+    (guardS Ok Hm).query p = Hm.query p := by
   simp [guardS, hp]
 
-/-- A guarded family costs nothing if the family costs nothing at the safe points. -/
+/-- A guarded family costs nothing if the family costs nothing at the points with `Ok`. -/
 theorem Budget.guardS (b : Budget m) (Hm : Hashes m)
-    (h : ∀ p, SafePt cls p → b.B 0 (Hm.query p)) (p : Point) :
-    b.B 0 ((guardS cls Hm).query p) := by
-  by_cases hp : SafePt cls p
+    (h : ∀ p, Ok p → b.B 0 (Hm.query p)) (p : Point) :
+    b.B 0 ((guardS Ok Hm).query p) := by
+  by_cases hp : Ok p
   · rw [guardS_query Hm hp]
     exact h p hp
   · simp only [Compression.guardS, hp, ite_false]
     exact b.pure' _
 
-variable (cls)
+variable (Ok)
 
-/-- G, H, F at the FORS leaves and the compressions of BLAKE2b are outside the class. -/
-structure SafeRoles (S : Node) : Prop where
-  G : ∀ (A : Address) (V : Node) (c : UInt32), SafePt cls (Call.G S A V c).point
-  H : ∀ (A : Address) (L R : Node), SafePt cls (Call.H S A L R).point
-  leaf : ∀ (p : Position) (x : ℕ) (X : Node), SafePt cls (Call.F S (p.forsNode 0 x) X).point
-  blake2b : ∀ y, cls (.blake2b y) = false
+/-- The points of G, of H, of F at the FORS leaves and of BLAKE2b have `Ok`. -/
+structure OkRoles (S : Node) : Prop where
+  G : ∀ (A : Address) (V : Node) (c : UInt32), Ok (Call.G S A V c).point
+  H : ∀ (A : Address) (L R : Node), Ok (Call.H S A L R).point
+  leaf : ∀ (p : Position) (x : ℕ) (X : Node), Ok (Call.F S (p.forsNode 0 x) X).point
+  other : ∀ p : Point, (∀ person input, p ≠ .blake2s person input) → Ok p
 
-variable {cls}
-
-theorem SafeRoles.of_not_blake2s {S : Node} (h : SafeRoles cls S) {p : Point}
-    (hp : ∀ person input, p ≠ .blake2s person input) : SafePt cls p :=
-  safePt_blake2b h.blake2b p hp
+variable {Ok}
 
 /-- **The guarded family agrees with the family on the public roles.** -/
-theorem pubSim_guardS {S : Node} (h : SafeRoles cls S) (Hm : Hashes m) (prf : Node) :
-    PubSim Hm (guardS cls Hm) S prf where
+theorem pubSim_guardS {S : Node} (h : OkRoles Ok S) (Hm : Hashes m) (prf : Node) :
+    PubSim Hm (guardS Ok Hm) S prf where
   roleG A V c := guardS_query Hm (h.G A V c)
   roleH A L R := guardS_query Hm (h.H A L R)
   roleT A X := congrArg (first20 <$> ·)
-    (guardS_query Hm (p := (Call.T S A X).point) (h.of_not_blake2s fun _ _ e => by cases e))
+    (guardS_query Hm (p := (Call.T S A X).point) (h.other _ fun _ _ e => by cases e))
   roleI R pk M' :=
-    guardS_query Hm (p := (Call.I R pk M').point) (h.of_not_blake2s fun _ _ e => by cases e)
+    guardS_query Hm (p := (Call.I R pk M').point) (h.other _ fun _ _ e => by cases e)
   roleD R d :=
-    guardS_query Hm (p := (Call.D R S d).point) (h.of_not_blake2s fun _ _ e => by cases e)
+    guardS_query Hm (p := (Call.D R S d).point) (h.other _ fun _ _ e => by cases e)
   sibling A := congrArg (first20 <$> ·)
-    (guardS_query Hm (p := (Call.sibling prf S A).point)
-      (h.of_not_blake2s fun _ _ e => by cases e))
+    (guardS_query Hm (p := (Call.sibling prf S A).point) (h.other _ fun _ _ e => by cases e))
   randomizer M' c := congrArg (first20 <$> ·)
     (guardS_query Hm (p := (Call.randomizer prf S M' c).point)
-      (h.of_not_blake2s fun _ _ e => by cases e))
+      (h.other _ fun _ _ e => by cases e))
 
 end Guard
 
@@ -158,43 +156,12 @@ end CellsBudget
 
 section Stage2
 
-variable {cls : Security.Compression.Query → Bool}
+variable (b : Budget (OracleComp xSpec)) {Ok : Point → Prop}
 
-/-- The deterministic signer's hash family costs nothing at a safe point. -/
-theorem safe_hkX (S : Node) (sec : Address → Node) (sib : Address → Vector UInt8 64)
-    (hb : ∀ y, cls (.blake2b y) = false) (p : Point) (hp : SafePt cls p) :
-    (safe cls).B 0 ((hkX S sec sib).query p) := by
-  have hB : ∀ p : Point, (∀ person input, p ≠ .blake2s person input) →
-      (safe cls).B 0 (hashesX.query p) := fun p h => safe_honQ (safePt_blake2b hb p h)
-  cases p with
-  | blake2s person input =>
-    change (safe cls).B 0 (match secretCall S (.blake2s person input) with
-      | some (A, _) => pure (sec A)
-      | none => _)
-    split
-    · exact (safe cls).pure' _
-    · exact safe_honQ hp
-  | blake2b person input => exact safe_honQ hp
-  | blake2bKey40 key person input => exact safe_honQ hp
-  | blake2bKey20 key person input =>
-    change (safe cls).B 0 (match roleOf person with
-      | some role => k20With S sib (key20M hashesX key) (role, input)
-      | none => _)
-    split
-    · unfold k20With
-      split
-      · exact (safe cls).pure' _
-      · exact hB _ fun _ _ h => by cases h
-    · exact safe_honQ hp
-
-/-- The hash family of the signer of `game3` costs nothing at a safe point. -/
-theorem safe_hashes3X (S : Node) (sec : Address → Node) (sib : Address → Vector UInt8 64)
-    (p : Point) (hp : SafePt cls p) :
-    ((safe cls).stateT prfSpec.QueryCache).B 0 ((hashes3X S sec sib).query p) := by
-  let b := (safe cls).stateT prfSpec.QueryCache
-  have hHx : ∀ p, SafePt cls p → b.B 0 ((hashesX.map (MonadHom.ofLift (OracleComp xSpec)
-      (StateT prfSpec.QueryCache (OracleComp xSpec)))).query p) :=
-    fun p hp => (safe cls).stateT_liftM (safe_honQ hp)
+/-- The deterministic signer's hash family costs nothing at a point with `Ok`. -/
+theorem Budget.hkX (hhon : ∀ p, Ok p → b.B 0 (honQ p)) (S : Node) (sec : Address → Node)
+    (sib : Address → Vector UInt8 64) (h : OkRoles Ok S) (p : Point) (hp : Ok p) :
+    b.B 0 ((hkX S sec sib).query p) := by
   cases p with
   | blake2s person input =>
     change b.B 0 (match secretCall S (.blake2s person input) with
@@ -202,62 +169,124 @@ theorem safe_hashes3X (S : Node) (sec : Address → Node) (sib : Address → Vec
       | none => _)
     split
     · exact b.pure' _
-    · exact hHx _ hp
-  | blake2b person input => exact hHx _ hp
-  | blake2bKey40 key person input => exact hHx _ hp
+    · exact hhon _ hp
+  | blake2b person input => exact hhon _ hp
+  | blake2bKey40 key person input => exact hhon _ hp
   | blake2bKey20 key person input =>
     change b.B 0 (match roleOf person with
-      | some role => k20With S sib (fun t => lazyPrf t) (role, input)
+      | some role => k20With S sib (key20M hashesX key) (role, input)
       | none => _)
     split
     · unfold k20With
       split
       · exact b.pure' _
-      · exact (safe cls).withCaching _ (fun t => safe_liftM _) _
+      · exact hhon _ (h.other _ fun _ _ e => by cases e)
+    · exact hhon _ hp
+
+/-- The hash family of the signer of `game3` costs nothing at a point with `Ok`. -/
+theorem Budget.hashes3X (hhon : ∀ p, Ok p → b.B 0 (honQ p))
+    (hlift : ∀ {α : Type} (x : ProbComp α), b.B 0 (liftM x : OracleComp xSpec α)) (S : Node)
+    (sec : Address → Node) (sib : Address → Vector UInt8 64) (p : Point) (hp : Ok p) :
+    (b.stateT prfSpec.QueryCache).B 0 ((hashes3X S sec sib).query p) := by
+  have hHx : ∀ p, Ok p → (b.stateT prfSpec.QueryCache).B 0
+      ((hashesX.map (MonadHom.ofLift (OracleComp xSpec)
+        (StateT prfSpec.QueryCache (OracleComp xSpec)))).query p) :=
+    fun p hp => b.stateT_liftM (hhon p hp)
+  cases p with
+  | blake2s person input =>
+    change (b.stateT prfSpec.QueryCache).B 0 (match secretCall S (.blake2s person input) with
+      | some (A, _) => pure (sec A)
+      | none => _)
+    split
+    · exact (b.stateT _).pure' _
     · exact hHx _ hp
+  | blake2b person input => exact hHx _ hp
+  | blake2bKey40 key person input => exact hHx _ hp
+  | blake2bKey20 key person input =>
+    change (b.stateT prfSpec.QueryCache).B 0 (match roleOf person with
+      | some role => k20With S sib (fun t => lazyPrf t) (role, input)
+      | none => _)
+    split
+    · unfold k20With
+      split
+      · exact (b.stateT _).pure' _
+      · exact b.withCaching _ (fun t => hlift _) _
+    · exact hHx _ hp
+
+/-- **The root that the second stage computes** costs nothing, if the honest hashes at the
+points with `Ok` cost nothing. -/
+theorem Budget.rootX (hhon : ∀ p, Ok p → b.B 0 (honQ p)) (mode : Mode) (S : Node)
+    (st : Wots.State) (h : OkRoles Ok S) : b.B 0 (Compression.rootX mode S st) := by
+  have e : Compression.rootX mode S st = Cells.xmssRoot (Compression.guardS Ok (Compression.hkX S st.1 st.2.1))
+      (memoCellsM hashesX S st.1 st.2.2) (seeds0 mode S) 2 0 :=
+    (Cells.xmssRoot_congr (k := seeds0 mode S) (k' := seeds0 mode S)
+      (pubSim_guardS h (Compression.hkX S st.1 st.2.1) _) rfl rfl rfl (fun _ _ => rfl) 2 0).symm
+  rw [e]
+  refine b.cells (fun n _ H C => Cells.xmssRoot H C (seeds0 mode S) 2 0)
+    (fun G => map_cells_xmssRoot _ _ _ _ _ _) _ _
+    (b.guardS _ (b.hkX hhon S st.1 st.2.1 h)) (fun p i t => ?_) (fun p x => ?_)
+    (fun p x => ?_)
+  · exact b.pure' _
+  · exact b.pure' _
+  · exact hhon _ (h.leaf p x _)
+
+/-- **The signing oracle of the second stage** costs nothing, if the honest hashes at the points
+with `Ok` cost nothing. -/
+theorem Budget.sgnX (hhon : ∀ p, Ok p → b.B 0 (honQ p))
+    (hlift : ∀ {α : Type} (x : ProbComp α), b.B 0 (liftM x : OracleComp xSpec α)) (mode : Mode)
+    (S : Node) (st : Wots.State) (root : Node) (M : Bytes) (h : OkRoles Ok S) :
+    (b.stateT prfSpec.QueryCache).B 0 (Compression.sgnX mode S st root M) := by
+  let C := (memoCellsM hashesX S st.1 st.2.2).map (MonadHom.ofLift (OracleComp xSpec)
+    (StateT prfSpec.QueryCache (OracleComp xSpec)))
+  have e : Cells.signMessageWithContext (Compression.hashes3X S st.1 st.2.1) C
+      (keyOf (seeds0 mode S) root) M =
+      Cells.signMessageWithContext (Compression.guardS Ok (Compression.hashes3X S st.1 st.2.1)) C
+        (keyOf (seeds0 mode S) root) M :=
+    (Cells.signMessageWithContext_congr (sk := keyOf (seeds0 mode S) root)
+      (sk' := keyOf (seeds0 mode S) root)
+      (pubSim_guardS h (Compression.hashes3X S st.1 st.2.1) _)
+      rfl rfl rfl rfl (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) M).symm
+  have hs : (b.stateT prfSpec.QueryCache).B 0 (Cells.signMessageWithContext
+      (Compression.hashes3X S st.1 st.2.1) C (keyOf (seeds0 mode S) root) M) := by
+    rw [e]
+    refine (b.stateT prfSpec.QueryCache).cells
+      (fun n _ H C => Cells.signMessageWithContext H C (keyOf (seeds0 mode S) root) M)
+      (fun G => map_cells_signMessageWithContext _ _ _ _ _) _ _
+      ((b.stateT prfSpec.QueryCache).guardS _ (b.hashes3X hhon hlift S st.1 st.2.1))
+      (fun p i t => ?_) (fun p x => ?_) (fun p x => ?_)
+    · exact b.stateT_liftM (b.pure' _)
+    · exact b.stateT_liftM (b.pure' _)
+    · exact b.stateT_liftM (hhon _ (h.leaf p x _))
+  unfold Compression.sgnX Cells.signMsg
+  exact (b.stateT _).map _ ((b.stateT _).zero_bind hs fun _ => (b.stateT _).pure' _)
+
+end Stage2
+
+section Safe
+
+variable {cls : Security.Compression.Query → Bool}
+
+/-- G, H, F at the FORS leaves and the compressions of BLAKE2b are outside the class. -/
+structure SafeRoles (cls : Security.Compression.Query → Bool) (S : Node) : Prop where
+  G : ∀ (A : Address) (V : Node) (c : UInt32), SafePt cls (Call.G S A V c).point
+  H : ∀ (A : Address) (L R : Node), SafePt cls (Call.H S A L R).point
+  leaf : ∀ (p : Position) (x : ℕ) (X : Node), SafePt cls (Call.F S (p.forsNode 0 x) X).point
+  blake2b : ∀ y, cls (.blake2b y) = false
+
+theorem SafeRoles.ok {S : Node} (h : SafeRoles cls S) : OkRoles (SafePt cls) S :=
+  ⟨h.G, h.H, h.leaf, safePt_blake2b h.blake2b⟩
 
 /-- **The root that the second stage computes** is computed with honest hashes at safe
 points. -/
 theorem safe_rootX (mode : Mode) (S : Node) (st : Wots.State) (h : SafeRoles cls S) :
-    (safe cls).B 0 (rootX mode S st) := by
-  have e : rootX mode S st = Cells.xmssRoot (guardS cls (hkX S st.1 st.2.1))
-      (memoCellsM hashesX S st.1 st.2.2) (seeds0 mode S) 2 0 :=
-    (Cells.xmssRoot_congr (k := seeds0 mode S) (k' := seeds0 mode S)
-      (pubSim_guardS h (hkX S st.1 st.2.1) _) rfl rfl rfl (fun _ _ => rfl) 2 0).symm
-  rw [e]
-  refine (safe cls).cells (fun n _ H C => Cells.xmssRoot H C (seeds0 mode S) 2 0)
-    (fun G => map_cells_xmssRoot _ _ _ _ _ _) _ _
-    ((safe cls).guardS _ (safe_hkX S st.1 st.2.1 h.blake2b)) (fun p i t => ?_) (fun p x => ?_)
-    (fun p x => ?_)
-  · exact (safe cls).pure' _
-  · exact (safe cls).pure' _
-  · exact safe_honQ (h.leaf p x _)
+    (safe cls).B 0 (rootX mode S st) :=
+  (safe cls).rootX (fun _ hp => safe_honQ hp) mode S st h.ok
 
 /-- **The signing oracle of the second stage** hashes at safe points. -/
 theorem safe_sgnX (mode : Mode) (S : Node) (st : Wots.State) (root : Node) (M : Bytes)
     (h : SafeRoles cls S) :
-    ((safe cls).stateT prfSpec.QueryCache).B 0 (sgnX mode S st root M) := by
-  let b := (safe cls).stateT prfSpec.QueryCache
-  let C := (memoCellsM hashesX S st.1 st.2.2).map (MonadHom.ofLift (OracleComp xSpec)
-    (StateT prfSpec.QueryCache (OracleComp xSpec)))
-  have e : Cells.signMessageWithContext (hashes3X S st.1 st.2.1) C (keyOf (seeds0 mode S) root)
-      M = Cells.signMessageWithContext (guardS cls (hashes3X S st.1 st.2.1)) C
-        (keyOf (seeds0 mode S) root) M :=
-    (Cells.signMessageWithContext_congr (sk := keyOf (seeds0 mode S) root)
-      (sk' := keyOf (seeds0 mode S) root) (pubSim_guardS h (hashes3X S st.1 st.2.1) _)
-      rfl rfl rfl rfl (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) M).symm
-  have hs : b.B 0 (Cells.signMessageWithContext (hashes3X S st.1 st.2.1) C
-      (keyOf (seeds0 mode S) root) M) := by
-    rw [e]
-    refine b.cells (fun n _ H C => Cells.signMessageWithContext H C (keyOf (seeds0 mode S) root) M)
-      (fun G => map_cells_signMessageWithContext _ _ _ _ _) _ _
-      (b.guardS _ (safe_hashes3X S st.1 st.2.1)) (fun p i t => ?_) (fun p x => ?_)
-      (fun p x => ?_)
-    · exact (safe cls).stateT_liftM ((safe cls).pure' _)
-    · exact (safe cls).stateT_liftM ((safe cls).pure' _)
-    · exact (safe cls).stateT_liftM (safe_honQ (h.leaf p x _))
-  unfold sgnX Cells.signMsg
-  exact b.map _ (b.zero_bind hs fun _ => b.pure' _)
+    ((safe cls).stateT prfSpec.QueryCache).B 0 (sgnX mode S st root M) :=
+  (safe cls).sgnX (fun _ hp => safe_honQ hp) (fun x => safe_liftM x) mode S st root M h.ok
 
 /-- The handler of the compression queries of a composed hash by compression queries of the
 program. -/
@@ -319,7 +348,7 @@ theorem safe_udDist (mode : Mode) (A : Security.Compression.Adversary)
     (fun M => safe_sgnX mode S st.1.1 root M h) _ A ∅) fun z => ?_
   exact (safe cls).zero_bind (safe_verifyLog _ _ _) fun _ => (safe cls).pure' _
 
-end Stage2
+end Safe
 
 /-! ## The class of a hybrid -/
 
