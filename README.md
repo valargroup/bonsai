@@ -14,7 +14,7 @@ Verify a checked-in signature from the repository root with Rust 1.87 or later:
 cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vectors/130.sig
 ```
 
-The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. For this example, pin `zpq-blake2-160 = "=0.4.0-rc.2"` in Cargo.toml. It signs with a public test key:
+The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. For this example, pin `zpq-blake2-160 = "=0.4.0-rc.3"` in Cargo.toml. It signs with a public test key:
 
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
