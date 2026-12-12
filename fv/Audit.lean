@@ -6,6 +6,12 @@ import BonsaiProof.Generic.WotsCBound
 import BonsaiProof.Generic.PreFromDspr
 import BonsaiProof.Numerics.WotsCAcceptance
 import BonsaiProof.Numerics.ForsCoverage
+import BonsaiProof.Scheme.WotsCAntichain
+import BonsaiProof.Scheme.Classify
+import BonsaiProof.Scheme.Leakage
+import BonsaiProof.StandardModel.GamesBound
+import BonsaiProof.StandardModel.CollisionTargetCounts
+import BonsaiProof.StandardModel.OpenPreTargetCounts
 
 /-!
 # Audit
@@ -40,9 +46,13 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes). The release theorems are declared
   in the namespace `BonsaiProof`, which this file opens.
-- The last section prints the axioms of the generic results and of the numerics with
-  `#print axioms`. They are not release statements, and the lines are not checks: they put the
-  axioms of each result in the build log.
+- The sections on the generic results, the numerics and the lemmas about the specification
+  print the axioms of the main results with `#print axioms`. They are not release statements,
+  and the lines are not checks: they put the axioms of each result in the build log.
+- The last two sections print the axioms of the standard-model theorem T6-B for the two key modes
+  (`t6b_custody`, `t6b_regular` of `BonsaiProof/Theorems.lean`) and those of the counts of its
+  adversaries. T6-B is not a release statement: it is an inequality between advantages, not a
+  security level, so it has no `#release` line.
 -/
 
 namespace Audit
@@ -148,5 +158,102 @@ and regular keys (NUM2). T2, T8, L7 and L6 are items of `fv/sphincs-roadmap.typ`
 #print axioms BonsaiProof.Numerics.WotsCAcceptance.trials_bonsai
 #print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_custody_le
 #print axioms BonsaiProof.Numerics.ForsCoverage.avgCoveredFraction_regular_le
+
+/-! ## Lemmas about the specification (not release statements)
+
+The lemmas of `BonsaiProof/Scheme/` hold for an arbitrary hash family `H : Hashes Id`, with no
+oracle and no probability. The lines below print the axioms of the main ones: the address
+encoding is injective (ENC1) and distinct calls evaluate distinct points (ENC2); the digit
+vectors of qualifying digit hashes form an antichain (L1 for WOTS+C), and their number is the
+size of the slice of NUM1; a signature that verifies under a key of `keyGen` shows one of the
+events of extraction; two honest calls of F, H or T with one role and one address are one call,
+and every evaluation of `sign` is a call of the key (R5); the trace of `sign` is a function of
+public data and of the number of rejected randomizer candidates (LEAK). The labels are defined
+in the files that prove the results. -/
+
+#print axioms BonsaiProof.Scheme.Encodings.address_encode_injective
+#print axioms BonsaiProof.Scheme.Encodings.point_injective
+#print axioms BonsaiProof.Scheme.WotsCAntichain.l1Property
+#print axioms BonsaiProof.Scheme.WotsCAntichain.card_qualifies
+#print axioms BonsaiProof.Scheme.extraction_keyGen
+#print axioms BonsaiProof.Scheme.HonestCall.eq_of_tweak_eq
+#print axioms BonsaiProof.Scheme.classified_sign
+#print axioms BonsaiProof.Scheme.Leakage.observation_sign
+
+/-! ## The standard-model theorem T6-B (not a release statement)
+
+For every hash family `H : Hashes Id` and every adversary, the EU-CMA advantage in the experiment
+of `BonsaiSpec/Security/Games.lean` with every hash query answered by `H` is at most
+`BonsaiProof.StandardModel.bound`: a sum of advantages against the notions of
+`BonsaiSpec/Security/Notions.lean` for explicit adversaries, plus the probability of an exhausted
+counter search. No random oracle appears. The statement has the form
+`BonsaiSpec.Security.Statements.StandardModel`, which is not a release statement: it is an
+inequality between advantages, not a security level. `t6b_custody` and `t6b_regular` of
+`BonsaiProof/Theorems.lean` are T6-B for the two key modes; the bound and the table of its
+adversaries are in `BonsaiProof/StandardModel/AdvantageBound.lean`.
+
+The adversaries of the bound are built from `TableExperiment.toStandard A`: the adversary `A`
+against the scheme on the message with its context M'. A signing query of `A` with a context of
+at most 255 bytes becomes a signing query on its M', a signing query with a longer context is
+refused without a query, and the output `(ctx, M, sig)` is read as `(M', sig)`
+(`BonsaiProof/StandardModel/ContextExperiment.lean`).
+
+The parts of T6-B for an arbitrary collection of tweakable hash functions are T2 for `d`
+instances of WOTS-TW, T8 for WOTS+C, and L7 and L6, printed above; `wotsC_advantage_le` is T8
+and T2 at Bonsai's collection. The targets of every adversary of the bound are at most the
+counts of `BonsaiProof/Generic/TargetCounts.lean`, and the queries of the PRF adversary for `K`
+and of the ITSR adversary are at most `q_K` and `q_s` (the next section). -/
+
+#print axioms t6b_custody
+#print axioms t6b_regular
+#print axioms BonsaiProof.StandardModel.advantage_le
+#print axioms BonsaiProof.StandardModel.Collection.wotsC_advantage_le
+#print axioms BonsaiProof.StandardModel.ctxExperiment_eq
+#print axioms BonsaiProof.StandardModel.TableExperiment.experiment_eq_simulateQ
+
+/-! ## The counts of T6-B
+
+The targets of the adversaries of `BonsaiProof.StandardModel.bound` against the notions with
+targets are at most the counts of `BonsaiProof/Generic/TargetCounts.lean`: SM-TCR (`q_4` to
+`q_7`), T-openPRE (`q_8`), SM-PRE with uniform targets (`q_sib`; none for a custody key, whose
+term A-PREU-H is 0), and through T8 and T2 the WOTS+C term: `q_G` instances and S-TCR(Prop)
+targets, `q_2` SM-UD and SM-PRE targets, `q_3` SM-TCR targets
+(`BonsaiProof/StandardModel/WotsTargetCounts.lean`, `BonsaiProof/Generic/WotsQueryBounds.lean`).
+
+The PRF adversary for `K` makes at most `q_K = 2` function queries. For an adversary with at
+most `q_s` signing queries with a context of at most 255 bytes, the ITSR adversary makes at most
+`q_s` ITSR queries (`BonsaiProof/StandardModel/ReductionQueries.lean`): a signing query with a
+longer context is refused before any reduction sees it
+(`BonsaiProof.StandardModel.isQueryBoundP_toMsg`). The PRF adversary for SK.seed asks its
+function oracle only at the public seed and one of at most `q_1` secrets of the hypertree. The
+PRF adversary for SK.prf asks its function oracle, whose input is a role of SK.prf and input
+bytes, only at the inputs of at most `q_sib` derived siblings (none for a custody key) and of
+randomizer candidates, of which there are at most `q_s` for a custody key and `2^32 q_s` for a
+regular key (`BonsaiProof/StandardModel/PrfQueries.lean`). -/
+
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_treeColl_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_rootsColl_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_otsKeyColl_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_leafColl_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_open_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_sibling_run
+#print axioms BonsaiProof.StandardModel.preUAdvantage_sibling_custody
+#print axioms BonsaiProof.StandardModel.Counts.length_signed_wots_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_stcr_run
+#print axioms BonsaiProof.StandardModel.Counts.length_signed_wotsTw_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_ud_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_tcr_run
+#print axioms BonsaiProof.StandardModel.Counts.length_targets_pre_run
+#print axioms BonsaiProof.StandardModel.isQueryBoundP_redK
+#print axioms BonsaiProof.StandardModel.isQueryBoundP_toMsg
+#print axioms BonsaiProof.StandardModel.GamesBound.isQueryBoundP_redItsr
+#print axioms BonsaiProof.StandardModel.Queries.allQueriesSatisfy_seedRun
+#print axioms BonsaiProof.StandardModel.Queries.allQueriesSatisfy_redSeed
+#print axioms BonsaiProof.StandardModel.Queries.card_secretSet_le
+#print axioms BonsaiProof.StandardModel.Queries.allQueriesSatisfy_prfRun
+#print axioms BonsaiProof.StandardModel.Queries.isQueryBoundP_prfRun
+#print axioms BonsaiProof.StandardModel.Queries.allQueriesSatisfy_redPrf
+#print axioms BonsaiProof.StandardModel.Queries.isQueryBoundP_redPrf
+#print axioms BonsaiProof.StandardModel.GamesBound.isQueryBoundP_redPrf
 
 end Audit

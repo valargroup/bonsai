@@ -19,6 +19,8 @@ WOTS-TW. There are no checksum chains: the code words satisfy L1 by themselves.
   of the digit hash of an instance is not the tweak of a chain step. For Bonsai this holds
   because the tweak of its collection contains the role: the digit hash and step 0 of chain 0
   have the same address (`Tweak` in `BonsaiSpec/Security/Notions.lean`).
+- `WotsC.signOracle p` is the signing oracle of the game, and `WotsC.signOracle_run` writes one
+  of its queries as `WotsC.signStep` at the counter of the node.
 - `WotsC.game adv` is the game of D2 for `d` instances of WOTS+C.
 - `WotsC.stcrRed adv` is the S-TCR(Prop) adversary, and `WotsC.wotsRed adv` the adversary
   against `d` instances of WOTS-TW.
@@ -100,6 +102,28 @@ def WotsC.signOracle [SampleableType X] (p : P) :
           ProbComp (Vector (X × X) S.len)) : StateT _ ProbComp _)
       record (q.1, q.2, some (r, chains.map (·.1), chains.map (·.2)))
       return some (r, chains.map (·.1), chains.map (·.2))
+
+/-- One query of the signing oracle of WOTS+C on the records `r`, as a function of the result of
+the counter search: without a counter the query is recorded without an answer, and with a
+counter the chains of the code word are planted under fresh uniform secrets. -/
+def WotsC.signStep [SampleableType X] (p : P) (i : I) (V : N) (r : List W.Entry × List T) :
+    Option R → ProbComp (Option (R × Vector X S.len × Vector X S.len) × (List W.Entry × List T))
+  | none => pure (none, (r.1 ++ [(i, V, none)], r.2))
+  | some ctr =>
+    (Vector.ofFnM fun c : Fin S.len => (fun u => S.plant p i c
+        (S.digit (W.code (W.G.eval p i (V, ctr))) c) 0 u) <$> ($ᵗ X : ProbComp X)) >>=
+      fun chains => pure (some (ctr, chains.map (·.1), chains.map (·.2)),
+        (r.1 ++ [(i, V, some (ctr, chains.map (·.1), chains.map (·.2)))], r.2))
+
+/-- One query of the signing oracle of WOTS+C on the records `r` is `WotsC.signStep` at the
+counter of the node. -/
+theorem WotsC.signOracle_run [SampleableType X] (p : P) (i : I) (V : N)
+    (r : List W.Entry × List T) :
+    (W.signOracle p (i, V)).run r = W.signStep p i V r (W.counter p i V) := by
+  simp only [WotsC.signOracle]
+  cases W.counter p i V with
+  | none => simp [record, WotsC.signStep]
+  | some ctr => simp [record, WotsC.signStep]
 
 /-- **D2** for WOTS+C, the condition on a first stage: the signed instances are pairwise distinct,
 and no collection query has the tweak of the digit hash or of a chain step of a signed
