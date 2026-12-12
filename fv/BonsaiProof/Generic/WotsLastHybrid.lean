@@ -987,4 +987,55 @@ theorem game_last_le (hS : S.Lawful) (adv : S.Adversary) :
 
 end Bound
 
+/-! ## The first stage of `preRed` with any second stage -/
+
+section PreFin
+
+variable [SampleableType X] [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+  [DecidableEq X]
+
+/-- **The first stage of `preRed` with any second stage**, whose bit is taken after a valid first
+stage of the game: under the oracles of SM-PRE, with the condition of SM-PRE, it is the first
+stage of the game of the last hybrid with that second stage. -/
+theorem preRed_fin_evalDistEq (hS : S.Lawful) (adv : S.Adversary) (p : P)
+    (fin : adv.State × S.RedState → ProbComp Bool) :
+    ((simulateQ (stageOracles (preChallenge S.F p) S.coll p) (S.preRed adv).choose).run ([], [])
+        >>= fun z => fin z.1 >>= fun b =>
+          pure (b && S.GameValid z.1.2.1 z.1.2.2 && Valid (z.2.1.map fun t => S.F.tweak t.1) z.2.2))
+      =ᵈ ((simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) >>= fun w => fin w >>= fun b =>
+          pure (b && S.GameValid w.2.1 w.2.2)) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (preChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.preChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_preChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.bind_left _).trans ?_
+  refine EvalDistEq.trans ?_ (h'.bind_left _).symm
+  have key : ∀ {α β γ : Type} (x : ProbComp α) (f : α → β) (g : β → ProbComp γ),
+      ((f <$> x) >>= g) =ᵈ (x >>= fun a => g (f a)) := fun x f g => by rw [bind_map_left]
+  refine (key _ _ _).trans ?_
+  refine EvalDistEq.trans ?_ (key _ _ _).symm
+  refine EvalDistEq.bind_congr_of_support ((simulateQ (S.instr (startAt (S.steps - 1)) p
+    (S.preIncr (startAt (S.steps - 1)) p)) adv.choose).run (([], []), ([], []))) fun z hz => ?_
+  have hinv : S.PreInv z.2 :=
+    simulateQ_run_preservesInv _ _ (preInv_preserved S (startAt (S.steps - 1)) p) adv.choose _
+      ⟨rfl, fun t ht => by simp at ht⟩ z hz
+  have hv : ∀ w : Bool, (w && S.GameValid z.2.2.1 z.2.2.2 &&
+      Valid (z.2.1.1.map fun t => S.F.tweak t.1) z.2.1.2) = (w && S.GameValid z.2.2.1 z.2.2.2) := by
+    intro w
+    cases hg : S.GameValid z.2.2.1 z.2.2.2
+    · simp
+    · simp [pre_valid S hS hinv hg]
+  simp only [Prod.map, id, hv]
+  exact EvalDistEq.rfl
+
+end PreFin
+
 end BonsaiProof.Generic.Wots
