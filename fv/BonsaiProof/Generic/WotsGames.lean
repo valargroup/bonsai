@@ -262,14 +262,17 @@ def WotsTw.preFind [DecidableEq A] [DecidableEq X] (p : P) (targets : List (A ×
           S.F.eval p t.1 x' = t.2)).map fun j => (j, x')
       else none
 
-/-- **The SM-PRE adversary of the last hybrid.** -/
-def WotsTw.preRed [SampleableType X] [Inhabited X] [DecidableEq A] [DecidableEq X]
-    (adv : S.Adversary) : PreAdversary P Q A X X where
+/-- **The SM-PRE adversary of the last hybrid.** Its second stage names a target only after a
+first stage that is valid in the game. -/
+def WotsTw.preRed [SampleableType X] [Inhabited X] [DecidableEq I] [DecidableEq T] [DecidableEq A]
+    [DecidableEq X] (adv : S.Adversary) : PreAdversary P Q A X X where
   State := adv.State × S.RedState
   choose := S.redChoose (fun i m => Vector.ofFnM fun c => S.preChain i c (S.digit m c)) adv
   forge targets st p := do
     let out ← adv.forge st.2.1 st.1 p
-    return (S.preFind p targets st.2.1 out).getD (targets.length, default)
+    return if S.GameValid st.2.1 st.2.2 then
+      (S.preFind p targets st.2.1 out).getD (targets.length, default)
+    else (targets.length, default)
 
 end Reductions
 

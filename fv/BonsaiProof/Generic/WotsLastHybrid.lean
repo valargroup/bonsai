@@ -516,18 +516,21 @@ private theorem run_preChains (hS : S.Lawful) (p : P) (i : I) (m : D)
   simp [WotsTw.preIncr, WotsTw.entry, WotsTw.planted, startAt_digit S hS]
 
 /-- Whether the outcome of the instrumented game wins SM-PRE. -/
-private def WotsTw.preWin [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+private def WotsTw.preWin [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X]
     (y : P × ((List (A × X × X) × List T) × S.RedState) × (ℕ × D × Vector X S.len)) : Bool :=
   let targets := y.2.1.1.1.map fun t => (t.1, t.2.2)
-  let jx := (S.preFind y.1 targets y.2.1.2.1 y.2.2).getD (targets.length, default)
+  let jx := if S.GameValid y.2.1.2.1 y.2.1.2.2 then
+      (S.preFind y.1 targets y.2.1.2.1 y.2.2).getD (targets.length, default)
+    else (targets.length, default)
   match y.2.1.1.1[jx.1]? with
   | none => false
   | some (a, _, x) => decide (S.F.eval y.1 a jx.2 = x) &&
       Valid (y.2.1.1.1.map fun t => S.F.tweak t.1) y.2.1.1.2
 
 /-- SM-PRE against the reduction is the instrumented game. -/
-private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq A]
-    [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
+private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq I]
+    [DecidableEq A] [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
     smPre S.coll S.F (S.preRed adv) =ᵈ
       S.preWin <$> S.expt (startAt (S.steps - 1)) (S.preIncr (startAt (S.steps - 1))) adv := by
   unfold smPre WotsTw.expt
@@ -551,8 +554,8 @@ private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
 /-- **The first stage of `preRed` is the first stage of the game of the last hybrid.** The run
 of the first stage of `preRed` under the oracles of SM-PRE, without the records of SM-PRE, has
 the distribution of the run of the adversary under the oracles of the game. -/
-theorem preRed_choose_evalDistEq [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
-    (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+theorem preRed_choose_evalDistEq [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) (p : P) :
     Prod.fst <$> (simulateQ (stageOracles (preChallenge S.F p) S.coll p)
         (S.preRed adv).choose).run ([], []) =ᵈ
       (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
@@ -913,7 +916,7 @@ private theorem preWin_of_find (hS : S.Lawful)
   obtain ⟨a', u, x''⟩ := t
   simp only [Prod.mk.injEq] at hta
   obtain ⟨rfl, rfl⟩ := hta
-  simp [WotsTw.preWin, hjx, ht, heq, pre_valid S hS hinv hv]
+  simp [WotsTw.preWin, hv, hjx, ht, heq, pre_valid S hS hinv hv]
 
 end Extraction
 

@@ -355,7 +355,8 @@ theorem WotsTw.isQueryBoundP_tcrRed [Inhabited X] [DecidableEq I] [DecidableEq T
     (fun i _ => isQueryBoundP_ofFnM _ fun c => isQueryBoundP_tcrChain S i c _) adv d h
 
 /-- **`preRed` makes at most `len` challenge queries per signing query of the adversary.** -/
-theorem WotsTw.isQueryBoundP_preRed [Inhabited X] [DecidableEq A] [DecidableEq X]
+theorem WotsTw.isQueryBoundP_preRed [Inhabited X] [DecidableEq I] [DecidableEq T] [DecidableEq A]
+    [DecidableEq X]
     (adv : S.Adversary) (d : ℕ) (h : IsQueryBoundP adv.choose IsChal d) :
     IsQueryBoundP (S.preRed adv).choose IsChal (d * S.len) := by
   have := S.isQueryBoundP_redChoose
