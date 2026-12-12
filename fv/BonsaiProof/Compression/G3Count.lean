@@ -418,6 +418,20 @@ theorem prEvent_out3_le (E : RecL → Bool) (hE : E [] = false) :
 noncomputable def g3CountW (wt : Security.Compression.Query → ℕ) : ℝ≥0∞ :=
   ∑' z, Pr{let u ← out3 mode A}[u = z] * (wtSum wt z.2 : ℝ≥0∞)
 
+theorem g3CountW_add (w₁ w₂ : Security.Compression.Query → ℕ) :
+    g3CountW mode A (fun x => w₁ x + w₂ x) = g3CountW mode A w₁ + g3CountW mode A w₂ := by
+  rw [g3CountW, g3CountW, g3CountW, ← tsum_mul_natCast_add]
+  simp only [wtSum_add]
+
+theorem g3CountW_mul (c : ℕ) (w : Security.Compression.Query → ℕ) :
+    g3CountW mode A (fun x => c * w x) = c * g3CountW mode A w := by
+  rw [g3CountW, g3CountW, ← tsum_mul_natCast_mul]
+  simp only [wtSum_mul]
+
+theorem g3CountW_mono {w₁ w₂ : Security.Compression.Query → ℕ} (h : ∀ x, w₁ x ≤ w₂ x) :
+    g3CountW mode A w₁ ≤ g3CountW mode A w₂ :=
+  tsum_le_tsum fun z => mul_le_mul_right (Nat.cast_le.2 (wtSum_mono h z.2)) _
+
 /-- The second stage of `game3` records at most as many compression queries as the adversary
 costs. -/
 theorem length_out3_le {q qs : ℕ} (hA : A.QueryBound q qs) {z : Stage2Out × RecL}

@@ -50,6 +50,35 @@ theorem wtSum_ind (cls : Security.Compression.Query → Bool)
     rw [ih]
     split <;> omega
 
+theorem wtSum_add (w₁ w₂ : Security.Compression.Query → ℕ)
+    (L : List Security.Compression.Query) :
+    wtSum (fun x => w₁ x + w₂ x) L = wtSum w₁ L + wtSum w₂ L := by
+  simp [wtSum, List.sum_map_add]
+
+theorem wtSum_mul (c : ℕ) (w : Security.Compression.Query → ℕ)
+    (L : List Security.Compression.Query) : wtSum (fun x => c * w x) L = c * wtSum w L := by
+  simp [wtSum, List.sum_map_mul_left]
+
+theorem wtSum_mono {w₁ w₂ : Security.Compression.Query → ℕ} (h : ∀ x, w₁ x ≤ w₂ x)
+    (L : List Security.Compression.Query) : wtSum w₁ L ≤ wtSum w₂ L :=
+  List.sum_le_sum fun x _ => h x
+
+/-- The expectation of a sum of two counts. -/
+theorem tsum_mul_natCast_add {α : Type} (mx : ProbComp α) (f g : α → ℕ) :
+    ∑' x, Pr{let u ← mx}[u = x] * ((f x + g x : ℕ) : ℝ≥0∞) =
+      ∑' x, Pr{let u ← mx}[u = x] * (f x : ℝ≥0∞) + ∑' x, Pr{let u ← mx}[u = x] * (g x : ℝ≥0∞) := by
+  simp only [Nat.cast_add, mul_add]
+  exact tsum_add
+
+/-- The expectation of a multiple of a count. -/
+theorem tsum_mul_natCast_mul {α : Type} (mx : ProbComp α) (c : ℕ) (f : α → ℕ) :
+    ∑' x, Pr{let u ← mx}[u = x] * ((c * f x : ℕ) : ℝ≥0∞) =
+      c * ∑' x, Pr{let u ← mx}[u = x] * (f x : ℝ≥0∞) := by
+  rw [← ENNReal.tsum_mul_left]
+  refine tsum_congr fun x => ?_
+  rw [Nat.cast_mul]
+  ring
+
 /-- The weighted count of the recorded compression queries of an output. -/
 def cntW (wt : Security.Compression.Query → ℕ) : Option RecOut → ℕ
   | some y => wtSum wt y.2
@@ -73,6 +102,29 @@ noncomputable def udCountW (k : ℕ) (wt : Security.Compression.Query → ℕ) :
 theorem udCountW_ind (k : ℕ) (cls : Security.Compression.Query → Bool) :
     udCountW mode A k (fun x => if cls x = true then 1 else 0) = udCount mode A k cls := by
   simp only [udCountW, udCount, cntW_ind]
+
+theorem udCountW_add (k : ℕ) (w₁ w₂ : Security.Compression.Query → ℕ) :
+    udCountW mode A k (fun x => w₁ x + w₂ x) = udCountW mode A k w₁ + udCountW mode A k w₂ := by
+  rw [udCountW, udCountW, udCountW, ← tsum_mul_natCast_add]
+  refine tsum_congr fun o => ?_
+  cases o with
+  | none => rfl
+  | some y => simp only [cntW, wtSum_add]
+
+theorem udCountW_mul (k : ℕ) (c : ℕ) (w : Security.Compression.Query → ℕ) :
+    udCountW mode A k (fun x => c * w x) = c * udCountW mode A k w := by
+  rw [udCountW, udCountW, ← tsum_mul_natCast_mul]
+  refine tsum_congr fun o => ?_
+  cases o with
+  | none => simp [cntW]
+  | some y => simp only [cntW, wtSum_mul]
+
+theorem udCountW_mono (k : ℕ) {w₁ w₂ : Security.Compression.Query → ℕ}
+    (h : ∀ x, w₁ x ≤ w₂ x) : udCountW mode A k w₁ ≤ udCountW mode A k w₂ := by
+  refine tsum_le_tsum fun o => mul_le_mul_right (Nat.cast_le.2 ?_) _
+  cases o with
+  | none => exact le_rfl
+  | some y => exact wtSum_mono h y.2
 
 /-- A weighted count is at most the largest weight times the cost of the adversary. -/
 theorem cntW_le {q qs : ℕ} (hA : A.QueryBound q qs) (k : ℕ)
