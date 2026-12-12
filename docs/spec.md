@@ -74,7 +74,7 @@ Each triangle shows its height. The right column gives the bytes that each part 
   D  = BLAKE2b-512[DGS](R || S || I)
 ```
 
-The public key `PK` has two parts: the public seed `S` and the root `PK.root` of the top tree. Each hash output is truncated to $n = 20$ bytes. `[MSG]`, `[DGS]` and `[RND]` name three BLAKE2b personalizations ([section 2](#2-parameters)). A personalization sets the initial state of BLAKE2b and adds no input bytes.
+The public key `PK` has two parts: the public seed `S` and the root `PK.root` of the top tree. Bonsai uses 20-byte tree nodes to keep signatures compact at its 160-bit security target. Of the three hashes above, only the randomizer `R` is truncated to its first 20 bytes. `I` and `D` retain the full 64-byte BLAKE2b output. Neither is included in the signature. `[MSG]`, `[DGS]` and `[RND]` name three BLAKE2b personalizations ([section 2](#2-parameters)). A personalization sets the initial state of BLAKE2b and adds no input bytes.
 
 The signer takes a context `ctx` of 0 to 255 bytes with the message, as in FIPS 205 pure SLH-DSA, and encodes both into `M'` the same way. The context separates uses of one key, such as different protocols or message types. It is often empty. Bonsai encodes it itself, so callers pass the context and the message separately and never build `M'`.
 
