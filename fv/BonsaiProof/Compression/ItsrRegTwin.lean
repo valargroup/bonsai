@@ -1,5 +1,6 @@
 import BonsaiProof.Compression.ItsrRegSign
 import BonsaiProof.Compression.ItsrTwin
+import BonsaiProof.Compression.KeyedCounts
 import BonsaiProof.ROM.AcceptanceProbability
 
 /-!
@@ -23,6 +24,7 @@ sample. It is a weight on the finals of D, not a summand.
 - `potR_bodyS`: the second stage after the root has the potential property.
 - `prEvent_guessT_of_potR`: the bound for the twin, for a weight with the potential property.
 - `prEvent_guess_regular_le`, `prEvent_guess_regular_le_g3CountW`: **the bound for the twin.**
+- `kN_succ_le`: the budget of the log holds with `N = kN q qs` for `q ≤ 2^158` and `qs ≤ 2^21`.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -208,5 +210,13 @@ theorem prEvent_guess_regular_le_g3CountW {mode : Mode} (hm : mode = .regular)
       2 * (1 / 2 ^ 160) * g3CountW mode A (fun x => if dFinal x = true then 1 else 0) :=
   (prEvent_guess_regular_le hm A hN hL).trans
     (mul_le_mul_right (classCount_sibTwin_le mode A dFinal) _)
+
+/-- The budget of the log for an adversary within `2^158` compressions and the signing budget
+of a regular key: `kN q qs + 1 ≤ 2^159`. -/
+theorem kN_succ_le {q qs : ℕ} (hq : q ≤ 2 ^ 158) (hqs : qs ≤ 2 ^ 21) :
+    kN q qs + 1 ≤ 2 ^ 159 := by
+  have h : qs * 2 ^ 96 ≤ 2 ^ 21 * 2 ^ 96 := Nat.mul_le_mul_right _ hqs
+  rw [kN]
+  omega
 
 end BonsaiProof.Compression
