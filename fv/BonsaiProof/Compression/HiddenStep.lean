@@ -502,6 +502,28 @@ theorem prEvent_realS_le (hinj : ∀ i i' s s', pt i s = pt i' s' → i = i') {�
     rw [mergeS, merge, mergeCache_empty]] at h
   exact h.trans (prEvent_or_le _ _ _)
 
+/-- **Ideal against real**, the reverse direction: an event of the output and the log with the
+ideal challenges is at most the event with the real ones, plus the probability that the ideal
+run makes a compression query at the point of a challenge that was asked. -/
+theorem prEvent_idealS_le (hinj : ∀ i i' s s', pt i s = pt i' s' → i = i') {α : Type}
+    (oa : OracleComp (osSpec I Sct) α) (s : OCache)
+    (P : α × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let z ← (simulateQ (idealS (I := I) pt) oa).run ((s, ∅), fun _ => none)}[
+        P (z.1, z.2.1.1.log)] ≤
+      Pr{let z ← (simulateQ (realS pt sec) oa).run (s, fun _ => none)}[P (z.1, z.2.1.log)] +
+      Pr{let z ← (simulateQ (idealS (I := I) pt) oa).run ((s, ∅), fun _ => none)}[
+        HidQS pt sec z.2] := by
+  have h := (dominatedS (sec := sec) hinj).prEvent_simulateQ_run_map_and_not_bad_le
+    preservesInv_invS preservesInv_hidQS oa ((s, ∅), fun _ => none)
+    (fun i hi => absurd rfl hi) (fun z => P (z.1, z.2.1.log))
+  rw [show mergeS pt sec ((s, ∅), fun _ => none) = (s, fun _ => none) from by
+    rw [mergeS, merge, mergeCache_empty]] at h
+  refine (prEvent_mono _ _ (fun z => (P (z.1, z.2.1.1.log) ∧ ¬ HidQS pt sec z.2) ∨
+    HidQS pt sec z.2) fun z hz => ?_).trans ((prEvent_or_le _ _ _).trans (add_le_add h le_rfl))
+  by_cases hb : HidQS pt sec z.2
+  · exact .inr hb
+  · exact .inl ⟨hz, hb⟩
+
 /-- In the ideal run from a state whose cached points are logged, a cached point is logged or
 is a public evaluation at an index that is not challenged. -/
 theorem covS_of_mem_support_ideal {α : Type} (oa : OracleComp (osSpec I Sct) α) {s : OCache}
@@ -582,6 +604,48 @@ theorem prEvent_realS_le_ideal_add {ms : ProbComp (I → Sct)} {ε : ℝ≥0∞}
       have h := prEvent_hidQS_le shape hinj hε hshape z.2 (covS_of_mem_support_ideal oa hs hz)
       simpa only [prEvent_norm] using h
     · simp [prEvent_eq_zero_of_not_mem_support _ hz]
+
+/-- **The reverse bound for challenges with hidden inputs.** An event of the output and the
+log with the ideal challenges is at most the event with the real ones, plus `ε` times the
+expected number of logged points of the shape of the challenges in the ideal run. -/
+theorem prEvent_idealS_le_real_add {ms : ProbComp (I → Sct)} {ε : ℝ≥0∞}
+    (shape : Security.Compression.Query → Bool)
+    (hinj : ∀ i i' s s', pt i s = pt i' s' → i = i')
+    (hε : ∀ x : Security.Compression.Query,
+      Pr{let sec ← ms}[∃ i, x = .blake2s (pt i (sec i))] ≤ ε)
+    (hshape : ∀ i s, shape (.blake2s (pt i s)) = true) {α : Type}
+    (oa : OracleComp (osSpec I Sct) α) (s : OCache) (hs : s.Covered)
+    (P : α × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let z ← (simulateQ (idealS (I := I) pt) oa).run ((s, ∅), fun _ => none)}[
+        P (z.1, z.2.1.1.log)] ≤
+      Pr{let sec ← ms; let z ← (simulateQ (realS pt sec) oa).run (s, fun _ => none)}[
+        P (z.1, z.2.1.log)] +
+      ε * ∑' z, Pr{let u ← (simulateQ (idealS (I := I) pt) oa).run ((s, ∅), fun _ => none)}[
+        u = z] * (z.2.1.1.log.countP fun e => shape e.2 : ℕ) := by
+  set X := (simulateQ (idealS (I := I) pt) oa).run ((s, ∅), fun _ => none) with hX
+  have hL : Pr{let z ← X}[P (z.1, z.2.1.1.log)] =
+      Pr{let sec ← ms; let z ← X}[P (z.1, z.2.1.1.log)] := by
+    have e := (OracleComp.EvalDistEq.bind_const ms X).prEvent_eq fun z => P (z.1, z.2.1.1.log)
+    simpa only [prEvent_norm] using e.symm
+  rw [hL]
+  have hA := prEvent_bind_le_add_of_forall_le' ms (fun _ => X)
+    (fun sec => (simulateQ (realS pt sec) oa).run (s, fun _ => none)) (fun _ => X)
+    (fun _ z => P (z.1, z.2.1.1.log)) (fun _ z => P (z.1, z.2.1.log))
+    (fun sec z => HidQS pt sec z.2)
+    fun sec => prEvent_idealS_le hinj oa s P
+  refine hA.trans (add_le_add le_rfl ?_)
+  have hswap := prEvent_bind_bind_swap ms X fun sec z => pure (HidQS pt sec z.2)
+  have e := prEvent_bind_eq_tsum X (fun z => (fun sec => (z, sec)) <$> ms)
+    fun y => HidQS pt y.2 y.1.2
+  simp only [prEvent_norm] at hswap e ⊢
+  rw [hswap, e, ← ENNReal.tsum_mul_left]
+  refine tsum_le_tsum fun z => ?_
+  rw [mul_left_comm]
+  by_cases hz : z ∈ support X
+  · refine mul_le_mul_right ?_ _
+    have h := prEvent_hidQS_le shape hinj hε hshape z.2 (covS_of_mem_support_ideal oa hs hz)
+    simpa only [prEvent_norm] using h
+  · simp [prEvent_eq_zero_of_not_mem_support _ hz]
 
 end Secret
 

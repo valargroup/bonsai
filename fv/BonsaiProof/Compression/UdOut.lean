@@ -111,6 +111,40 @@ theorem prEvent_gameRO_le {Tw : UdAdvO β} (hp : AllQueriesSatisfy Tw.pick (Safe
   exact prEvent_udReal_le S (bodyO K S Tw) (safe_bodyO K S hp fun l st => hd l st S) hcv hcov
     (probe_logOutside K S hz₁) P
 
+/-- A pointwise bound by a second event and an expectation over a third computation, after a
+first stage. -/
+theorem prEvent_bind_le_add_tsum₃ {α β γ δ : Type} (mx : ProbComp α) (f : α → ProbComp β)
+    (g : α → ProbComp γ) (k : α → ProbComp δ) (p : β → Prop) (r : γ → Prop) (ε : ℝ≥0∞)
+    (φ : δ → ℝ≥0∞)
+    (h : ∀ a ∈ support mx, Pr{let y ← f a}[p y] ≤
+      Pr{let y ← g a}[r y] + ε * ∑' y, Pr{let u ← k a}[u = y] * φ y) :
+    Pr{let y ← mx >>= f}[p y] ≤
+      Pr{let y ← mx >>= g}[r y] + ε * ∑' y, Pr{let u ← mx >>= k}[u = y] * φ y := by
+  rw [prEvent_bind_eq_tsum, prEvent_bind_eq_tsum, tsum_prEvent_bind_mul,
+    ← ENNReal.tsum_mul_left, ← tsum_add]
+  refine tsum_le_tsum fun a => ?_
+  by_cases ha : a ∈ support mx
+  · rw [mul_left_comm ε, ← mul_add]
+    exact mul_le_mul_right (h a ha) _
+  · simp [prEvent_eq_zero_of_not_mem_support _ ha]
+
+/-- **The reverse direction of the hop**, for events of the output and of the logged
+compression queries of the program: the ideal end is at most the real end plus `2^-160` times
+the class count of the ideal end. -/
+theorem prEvent_gameIO_le {Tw : UdAdvO β} (hp : AllQueriesSatisfy Tw.pick (SafeP (udShape K)))
+    (hd : ∀ l st S, AllQueriesSatisfy (Tw.out l st S) (SafeX (udShape K)))
+    (P : Option β × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let z ← runO (gameIO K Tw) OwnedCache.empty}[P (z.1, (pF z.2).log)] ≤
+      Pr{let z ← runO (gameRO K Tw) OwnedCache.empty}[P (z.1, (pF z.2).log)] +
+        1 / 2 ^ 160 * ∑' z, Pr{let u ← runO (gameIO K Tw) OwnedCache.empty}[u = z] *
+          ((pF z.2).log.countP fun e => udShape K e.2 : ℕ) := by
+  simp only [gameRO, gameIO, runO_bind, runO_liftM, bind_map_left]
+  refine prEvent_bind_le_add_tsum₃ _ _ _ _ _ _ _ _ fun S _ => ?_
+  refine prEvent_bind_le_add_tsum₃ _ _ _ _ _ _ _ _ fun z₁ hz₁ => ?_
+  obtain ⟨⟨cv, hcv⟩, hcov⟩ := probe_spec S hz₁
+  exact prEvent_udIdeal_le S (bodyO K S Tw) (safe_bodyO K S hp fun l st => hd l st S) hcv hcov
+    (probe_logOutside K S hz₁) P
+
 /-! ## A function of the output -/
 
 theorem bodyO_map (f : β → γ) (S : Node) (Tw : UdAdvO β) :

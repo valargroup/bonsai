@@ -768,6 +768,86 @@ theorem prEvent_udReal_le (S : Node) {α : Type} (x : OracleComp (xuSpec K) α)
   rw [e1, ← e2, ← e3]
   simpa only [prEvent_norm] using hH
 
+/-- **The reverse direction of the hop of SM-UD**: an event of the output and the logged
+compression queries of the program in the ideal end is at most the event in the real end, plus
+`2^-160` times the expected number of logged compression queries of the class in the ideal
+end. -/
+theorem prEvent_udIdeal_le (S : Node) {α : Type} (x : OracleComp (xuSpec K) α)
+    (hx : AllQueriesSatisfy x (SafeXU K (udShape K))) {cv : Vector UInt32 8} {s₁ : OCache}
+    (hcv : s₁.cache (.blake2s (seedQuery S)) = some cv) (hcov : s₁.Covered)
+    (hout : LogOutside (udShape K) s₁)
+    (P : α × List (Bool × Security.Compression.Query) → Prop) :
+    Pr{let z ← runO ((simulateQ (udIdeal K S) x).run' fun _ => none) s₁}[
+          P (z.1, (pF z.2).log)] ≤
+      Pr{let z ← ($ᵗ (Address → Node) : ProbComp _) >>= fun T =>
+        runO ((simulateQ (udReal K S T) x).run' fun _ => none) s₁}[P (z.1, (pF z.2).log)] +
+        1 / 2 ^ 160 *
+          ∑' z, Pr{let u ← runO ((simulateQ (udIdeal K S) x).run' fun _ => none) s₁}[u = z] *
+            ((pF z.2).log.countP fun e => udShape K e.2 : ℕ) := by
+  set Q := simulateQ (wrapU K) x
+  set X := (simulateQ (idealS (Sct := Node) (udPt K cv)) Q).run ((s₁, ∅), fun _ => none) with hX
+  have hinj : ∀ (i i' : KAddr K) (s s' : Node), udPt K cv i s = udPt K cv i' s' → i = i' :=
+    fun _ _ _ _ h => (udPt_inj h).1
+  have hH := prEvent_idealS_le_real_add (pt := udPt K cv)
+    (ms := (fun (T : Address → Node) (A : KAddr K) => T A.1) <$>
+      ($ᵗ (Address → Node) : ProbComp _))
+    (ε := 1 / 2 ^ 160) (udShape K) hinj (prEvent_udPt_le cv) (udShape_udPt cv) Q s₁ hcov
+    (fun y => P (y.1, y.2.filter fun e => !e.1))
+  -- The real end.
+  have hreal : ∀ T : Address → Node,
+      Pr{let z ← runO ((simulateQ (udReal K S T) x).run' fun _ => none) s₁}[
+        P (z.1, (pF z.2).log)] =
+      Pr{let z ← (simulateQ (realS (udPt K cv) fun A => T A.1) Q).run (s₁, fun _ => none)}[
+        P (z.1, z.2.1.log.filter fun e => !e.1)] := fun T => by
+    have h := (real_evalDistEqU S T cv x s₁ (fun _ => none) hcv).prEvent_eq
+      fun y : α × (OCache × Marks (KAddr K)) => P (y.1, y.2.1.log)
+    rw [prEvent_map, prEvent_map] at h
+    rw [StateT.run'_eq, runO_map, prEvent_map]
+    exact h.symm
+  have e1 : Pr{let z ← (($ᵗ (Address → Node) : ProbComp _) >>= fun T =>
+        runO ((simulateQ (udReal K S T) x).run' fun _ => none) s₁)}[P (z.1, (pF z.2).log)] =
+      Pr{let z ← (((fun (T : Address → Node) (A : KAddr K) => T A.1) <$>
+        ($ᵗ (Address → Node) : ProbComp _)) >>= fun sec =>
+          (simulateQ (realS (udPt K cv) sec) Q).run (s₁, fun _ => none))}[
+        P (z.1, z.2.1.log.filter fun e => !e.1)] := by
+    rw [bind_map_left, prEvent_bind_eq_tsum, prEvent_bind_eq_tsum]
+    exact tsum_congr fun T => by rw [hreal T]
+  -- The ideal end.
+  have hW : (fun z : α × StepState (KAddr K) => (z.1, projU z.2)) <$> X =ᵈ
+      (fun z : (α × Marks (KAddr K)) × OCache => (z.1.1, (pF z.2, z.1.2))) <$>
+        runO ((simulateQ (udIdeal K S) x).run fun _ => none) s₁ :=
+    ideal_evalDistEqU S cv x s₁ (fun _ => none) hcv
+  have e2 : Pr{let z ← X}[P (z.1, z.2.1.1.log.filter fun e => !e.1)] =
+      Pr{let z ← runO ((simulateQ (udIdeal K S) x).run' fun _ => none) s₁}[
+        P (z.1, (pF z.2).log)] := by
+    have h := hW.prEvent_eq fun y : α × (OCache × Marks (KAddr K)) => P (y.1, y.2.1.log)
+    rw [prEvent_map, prEvent_map] at h
+    rw [StateT.run'_eq, runO_map, prEvent_map]
+    exact h
+  have key : ∀ c : List (Bool × Security.Compression.Query) → ℝ≥0∞,
+      (∀ z ∈ support X, c z.2.1.1.log = c (pF z.2.1.1).log) →
+      ∑' z, Pr{let u ← X}[u = z] * c z.2.1.1.log =
+        ∑' z, Pr{let u ← runO ((simulateQ (udIdeal K S) x).run' fun _ => none) s₁}[u = z] *
+          c (pF z.2).log := by
+    intro c hc
+    rw [StateT.run'_eq, runO_map]
+    exact tsum_ideal_log c hW hc
+  have e3 := key (fun l => ((l.countP fun e => udShape K e.2 : ℕ) : ℝ≥0∞)) fun z hz => by
+    have hlo : LogOutside (udShape K) z.2.1.1 :=
+      logOutside_idealS (pt := udPt K cv) (st := ((s₁, ∅), fun _ => none))
+        (safeOS_wrapU hx) hout hz
+    have hcnt : (z.2.1.1.log.countP fun e => udShape K e.2) =
+        (z.2.1.1.log.filter fun e => !e.1).countP fun e => udShape K e.2 := by
+      rw [List.countP_filter]
+      refine List.countP_congr fun e he => ?_
+      have h1 := hlo e he
+      cases hc : udShape K e.2
+      · simp
+      · simp [h1 hc]
+    exact congrArg (fun n : ℕ => (n : ℝ≥0∞)) hcnt
+  rw [e1, ← e2, ← e3]
+  simpa only [prEvent_norm] using hH
+
 end Ud
 
 end BonsaiProof.Compression
