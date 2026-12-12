@@ -10,7 +10,7 @@ A key is defined by three values ([specification, section 4](spec.md#4-key-gener
 
 | Input | Size | What the HSM does with it |
 | --- | ---: | --- |
-| Secret K | 40 bytes | Generate it uniformly at random inside the HSM, or derive it with a keyed pseudorandom function on a Bonsai-specific path. Use it for Bonsai seed derivation and nothing else. |
+| Secret K | 40 bytes | For each new key, generate K uniformly at random inside the HSM, or derive K with a keyed pseudorandom function on a Bonsai-specific path used for no other key. Use it for Bonsai seed derivation and nothing else. |
 | Public seed S | 20 bytes | Choose it uniformly at random for each key, independently of every other key, or derive it on a path unique to the key, mode and scheme revision. No one else may choose or influence it. |
 | Mode | 1 byte | 0 for a regular key, 1 for a custody key. Store it with K. The same K and S give a different key in the other mode. |
 
