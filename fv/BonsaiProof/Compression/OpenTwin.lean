@@ -93,6 +93,60 @@ theorem prEvent_hit20_le' (u : Vector UInt32 8) :
     Pr{let v ← ($ᵗ Vector UInt32 8 : ProbComp _)}[first20s v = first20s u] ≤ 1 / 2 ^ 160 :=
   prEvent_first20s_le (first20s u)
 
+/-- **Uniform secrets indexed by a list.** The list of the values of a uniform table on the
+positions of a list is distributed as independent uniform values along the list. -/
+theorem ofFn_evalDistEq_mapM {β : Type} (l : List β) :
+    (List.ofFn <$> ($ᵗ (Fin l.length → Node) : ProbComp _)) =ᵈ
+      l.mapM fun _ => ($ᵗ Node : ProbComp Node) := by
+  induction l with
+  | nil =>
+    simp only [List.length_nil, List.mapM_nil]
+    have e : (List.ofFn <$> ($ᵗ (Fin 0 → Node) : ProbComp _)) =
+        ($ᵗ (Fin 0 → Node) : ProbComp _) >>= fun _ => pure [] := by
+      rw [map_eq_bind_pure_comp]
+      exact bind_congr fun f => by simp
+    rw [e]
+    exact OracleComp.EvalDistEq.bind_const _ _
+  | cons a l ih =>
+    let : MeasurableSpace Node := ⊤
+    have hR : 𝒟[($ᵗ Node : ProbComp Node)] = ProbabilityTheory.uniformOn Set.univ :=
+      SampleableType.evalDist_uniformSample
+    have hT : 𝒟[($ᵗ (Fin (l.length + 1) → Node) : ProbComp _)] =
+        ProbabilityTheory.uniformOn Set.univ := SampleableType.evalDist_uniformSample
+    have hT' : 𝒟[($ᵗ (Fin l.length → Node) : ProbComp _)] =
+        ProbabilityTheory.uniformOn Set.univ := SampleableType.evalDist_uniformSample
+    simp only [List.length_cons, List.mapM_cons]
+    -- Split off the first cell.
+    have h1 : (List.ofFn <$> ($ᵗ (Fin (l.length + 1) → Node) : ProbComp _)) =
+        ($ᵗ (Fin (l.length + 1) → Node) : ProbComp _) >>= fun g =>
+          (fun f u => (pure (u :: List.ofFn (Fin.tail f)) : ProbComp (List Node))) g (g 0) := by
+      rw [map_eq_bind_pure_comp]
+      exact bind_congr fun g => by
+        simp only [List.ofFn_succ, Function.comp_apply]
+        rfl
+    rw [h1]
+    let : MeasurableSpace (List Node) := ⊤
+    refine EvalDistEq.trans (EvalDistEq.of_evalDist_eq (evalDist_bind_cell_extract
+      ($ᵗ Node : ProbComp Node) ($ᵗ (Fin (l.length + 1) → Node)) hR hT 0
+      fun f u => (pure (u :: List.ofFn (Fin.tail f)) : ProbComp (List Node)))) ?_
+    simp only [Fin.tail_update_zero]
+    refine EvalDistEq.bind_right _ fun u => ?_
+    have h2 : (($ᵗ (Fin (l.length + 1) → Node) : ProbComp _) >>= fun g =>
+        (pure (u :: List.ofFn (Fin.tail g)) : ProbComp (List Node))) =
+        (fun xs => u :: xs) <$> (List.ofFn <$> ((fun g => g ∘ Fin.succ) <$>
+          ($ᵗ (Fin (l.length + 1) → Node) : ProbComp _))) := by
+      simp only [Functor.map_map]
+      rw [map_eq_bind_pure_comp]
+      rfl
+    rw [h2]
+    have h3 : ((fun g => g ∘ Fin.succ) <$> ($ᵗ (Fin (l.length + 1) → Node) : ProbComp _)) =ᵈ
+        ($ᵗ (Fin l.length → Node) : ProbComp _) :=
+      EvalDistEq.of_evalDist_eq (evalDist_map_table_comp_injective _ _ hT' hT
+        (Fin.succ_injective _))
+    refine (((h3.map List.ofFn).trans ih).map fun xs => u :: xs).trans ?_
+    rw [map_eq_bind_pure_comp]
+    exact EvalDistEq.rfl
+
 /-- The program over single compressions, challenges and openings. -/
 def wrapO : QueryImpl xoSpec (OracleComp (ooSpec LIdx Node)) :=
   ⟨fun t => match t with
