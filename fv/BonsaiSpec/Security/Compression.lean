@@ -91,20 +91,14 @@ to `2^128` bytes.
 **The claim.** `CustodyBoundC` and `RegularBoundC` are release statements, checked by `#release` in
 `Audit.lean`: a release theorem of `BonsaiProof/Theorems.lean` states one of them at explicit
 constants `c` and `c₀` and an explicit lower-order term `η`, which must satisfy
-`Statements.LowerOrder`: at most `2^-160` up to `2^160` compressions. The term `η` carries the
-loss of the model against the random-oracle model of `BonsaiSpec/Security/Oracle.lean`. The loss
-has two sources, the two kinds of chaining value that the compression model has and the
-random-oracle model hides:
-
-- the 256-bit chaining values of BLAKE2s. F and H under a public seed S share one, the value
-  after the seed block of S. The digit hash G has one for each first block, and its first block
-  holds the signed node and the high two bytes of the counter, so the chaining values of G
-  under S are as many as the pairs of a one-time key and a node, times `2^16`. A second node
-  whose first block has the chaining value of an honestly signed node, at the same one-time key,
-  has the digits of that node for the same low counter bytes;
-- the 512-bit chaining values of BLAKE2b, along the chains of compressions of T, of the two
-  digest stages, of the parameter hash and of the keyed calls, those of the signing queries and
-  of key generation included.
+`Statements.LowerOrder`: at most `2^-160` up to `2^160` compressions. The release theorems have
+`c = 63/8`, `c₀ = 0` and the lower-order term 0. The model has two kinds of chaining value that
+the random-oracle model hides: the 256-bit chaining values of BLAKE2s (F and H under a public seed
+share one; the digit hash G has one for each first block) and the 512-bit chaining values of
+BLAKE2b along the chains of T, of the two digest stages, of the parameter hash and of the keyed
+calls. The proof charges a compression query to the notions that its class can serve. The
+chaining values of G cost a term of second order, below `2^-30 · q / 2^160`, and those of BLAKE2b
+a term below `q / 2^164`; both are inside `c`.
 
 The proofs for this model are in `BonsaiProof/Compression/`. The release theorems that state
 `Statements.CustodyBound` and `Statements.RegularBound` do not depend on this file.

@@ -103,22 +103,30 @@ compositional  events        → reductions to notions, no oracle            →
   keyed by SK.prf on a budget of its own; the `_shared_prf` pair puts it on the shared budget. A
   provisional generic-attack estimate gives `c ≥ 1.93` for every bound of this form, so at most
   about 159.05 bits; `c ≤ 2` is a research target.
-- **Compression model** (`custody_releaseC`, `regular_releaseC`). The constants of `_shared_prf`,
-  with BLAKE2 built from two ideal compression functions, the cost counted in compressions and
-  the loss of that step added to `η` (`BonsaiSpec/Security/Compression.lean`).
+- **Compression model** (`custody_releaseC`, `regular_releaseC`). BLAKE2 is built from two ideal
+  compression functions and the cost is counted in compressions
+  (`BonsaiSpec/Security/Compression.lean`). The proof is the compositional one with numbers: the
+  game sequence of T6-B at the hash family of a uniform compression table, and for each notion a
+  bound against a lazily sampled compression function. A compression query is charged only to
+  the notions that its class can serve, at most four of them (a final compression of F at a
+  chain address: SM-UD of its step, SM-TCR, and SM-PRE twice). With the terms of second order
+  and the covered digests, `c = 63/8` for both key modes, about 157.02 bits, with `c₀ = 0` and
+  no lower-order term.
 - **Compositional** (T6-B: `t6b_custody`, `t6b_regular`, not release statements). In place of the
   ROM, each event but the exhausted search is bounded by the advantage of an explicit adversary,
   built from the forger, against a notion of a tweakable hash (`BonsaiSpec/Security/Notions.lean`):
   an inequality between advantages for every hash family, with no random oracle (`StandardModel`). A
   number needs generic bounds for the notions (T7-B, deferred); classically they would give
   `c = 161/8` (custody) and `85/4` (regular) with `c₀ = 1`, about 155.67 and 155.59 bits. The
-  value of T6-B is its shape: the modular statement of the literature, for every hash family that
-  meets the notions, and the one that carries over to quantum statements. A QROM statement is
-  future work along this route: T6-B with quantum generic bounds for the notions.
+  compression model gives such bounds with class counts: `c = 63/8` (`custody_releaseC`,
+  `regular_releaseC`). The value of T6-B is its shape: the modular statement of the literature,
+  for every hash family that meets the notions, and the one that carries over to quantum
+  statements. A QROM statement is future work along this route: T6-B with quantum generic
+  bounds for the notions.
 
 The numbers of the release theorems are upper bounds on the advantage of a forger against a
 single key in the classical ROM; the best proven levels are about 158.91 bits (custody) and
-158.51 bits (regular).
+158.51 bits (regular), and about 157.02 bits for both in the compression model.
 
 **The lower-order term** of the six theorems is
 
@@ -128,9 +136,10 @@ single key in the classical ROM; the best proven levels are about 158.91 bits (c
 The first summand bounds the exhausted counter searches; the others are the terms of the 512-bit
 first digest stage I, where a regular key tries up to `2^32` randomizers per signature. The summand
 `2/2^160` of `c` accounts for two key-guess terms `q / 2^320`, each at most `2^-160 · q / 2^160`.
-The release theorems `custody_releaseC` and `regular_releaseC` state the same bounds in the
-compression model (`BonsaiSpec/Security/Compression.lean`), and `completeness` states
-`Completeness`: nine release theorems in all.
+The release theorems `custody_releaseC` and `regular_releaseC` state the bound
+`63/8 · q / 2^160` in the compression model, with no lower-order term
+(`BonsaiSpec/Security/Compression.lean`), and `completeness` states `Completeness`: nine release
+theorems in all.
 
 **Completeness.** `Complete mode` says that every signature that `sign` produces under a key of
 `keyGen`, for a context of at most 255 bytes and a message, is accepted by `verify` under the

@@ -4,7 +4,7 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.SharedPrfAssembly
-import BonsaiProof.Compression.ReleaseBounds
+import BonsaiProof.Compression.Release
 
 /-!
 # Theorems
@@ -174,44 +174,40 @@ theorem regular_release_shared_prf :
 
 `custody_releaseC` and `regular_releaseC` are the security theorems of the two key modes in the
 model of `BonsaiSpec/Security/Compression.lean`, where the two BLAKE2 compression functions are
-ideal and the cost `q` counts compression queries. They are proven by a simulation
-(`BonsaiProof/Compression/`) from `custody_release_shared_prf` and `regular_release_shared_prf`.
-The constant `c` has the summand `2^32`: the probability that two chains of BLAKE2s have one
-chaining value is quadratic in `q`, and below `2^128` compression queries it is at most
-`2^32 · q / 2^160`. The last term of `η` is the same probability for BLAKE2b, with
-`q + 2^96 qs + 2^64` chaining values. -/
+ideal and the cost `q` counts compression queries. They are proven through the game sequence of
+T6-B at the hash family of a uniform compression table (`BonsaiProof/Compression/Release.lean`):
+each notion of T6-B is bounded against a lazily sampled compression function, and a compression
+query is charged only to the notions that its class can serve, at most four of them. The
+constant is `63/8` for both key modes, and there is no lower-order term: the 512-bit chaining
+values of BLAKE2b and the exhausted counter searches cost less than `q / 2^164` and are inside the
+constant. -/
 
 /-- **Security of custody keys in the compression model.** The statement `CustodyBoundC` with
-`c = 17/8 + 2 / 2^160 + 2^32` and `c₀ = 0`: for a single custody key and every adversary that
+`c = 63/8`, `c₀ = 0` and the lower-order term 0: for a single custody key and every adversary that
 makes at most `q` compression queries, including those that verify its output, and at most
 `qs ≤ 2^28` signing queries with a context of at most 255 bytes, each on a message with its
 context of fewer than `2^64` bytes, the EU-CMA advantage is at most
 
-  `c · q / 2^160 + 2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513 + (N² + 5 N) / 2^512`,
-  `N = q + 2^96 qs + 2^64`.
+  `63/8 · q / 2^160`.
 
-The proof is `custodyBoundC` of `BonsaiProof/Compression/ReleaseBounds.lean`. -/
+The constant `c` is 7.875, so the security level `160 − log₂ c` is about 157.02 bits.
+The proof is `custodyBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
 theorem custody_releaseC :
-    BonsaiSpec.Security.Compression.CustodyBoundC (17 / 8 + 2 / 2 ^ 160 + 2 ^ 32) 0 fun q qs =>
-      2 / 2 ^ 1496310 + (q * qs : ℕ) / 2 ^ 512 + ((q + qs) ^ 2 : ℕ) / 2 ^ 513 +
-        ((q + qs * 2 ^ 96 + 2 ^ 64) ^ 2 + 5 * (q + qs * 2 ^ 96 + 2 ^ 64) : ℕ) / 2 ^ 512 :=
-  BonsaiProof.Compression.custodyBoundC
+    BonsaiSpec.Security.Compression.CustodyBoundC (63 / 8) 0 fun _ _ => 0 :=
+  BonsaiProof.Compression.custodyBoundIcm
 
 /-- **Security of regular keys in the compression model.** The statement `RegularBoundC` with
-`c = 45/16 + 2 / 2^160 + 2^32` and `c₀ = 0`: for a single regular key and every adversary that
+`c = 63/8`, `c₀ = 0` and the lower-order term 0: for a single regular key and every adversary that
 makes at most `q` compression queries, including those that verify its output, and at most
 `qs ≤ 2^21` signing queries with a context of at most 255 bytes, each on a message with its
 context of fewer than `2^64` bytes, the EU-CMA advantage is at most
 
-  `c · q / 2^160 + 2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513`
-  `+ (N² + 5 N) / 2^512`, `N = q + 2^96 qs + 2^64`.
+  `63/8 · q / 2^160`.
 
-The proof is `regularBoundC` of `BonsaiProof/Compression/ReleaseBounds.lean`. -/
+The constant `c` is 7.875, so the security level `160 − log₂ c` is about 157.02 bits.
+The proof is `regularBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
 theorem regular_releaseC :
-    BonsaiSpec.Security.Compression.RegularBoundC (45 / 16 + 2 / 2 ^ 160 + 2 ^ 32) 0 fun q qs =>
-      2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
-        ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 +
-        ((q + qs * 2 ^ 96 + 2 ^ 64) ^ 2 + 5 * (q + qs * 2 ^ 96 + 2 ^ 64) : ℕ) / 2 ^ 512 :=
-  BonsaiProof.Compression.regularBoundC
+    BonsaiSpec.Security.Compression.RegularBoundC (63 / 8) 0 fun _ _ => 0 :=
+  BonsaiProof.Compression.regularBoundIcm
 
 end BonsaiProof

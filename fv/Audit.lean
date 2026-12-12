@@ -16,7 +16,7 @@ import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.SharedPrfAssembly
 import BonsaiProof.ROM.LeakageCount
-import BonsaiProof.Compression.ReleaseBounds
+import BonsaiProof.Compression.Release
 
 /-!
 # Audit
@@ -353,20 +353,19 @@ bound. It is not part of the security theorems. -/
 
 /-! ## The compression model (not release statements)
 
-The main results of `BonsaiProof/Compression/`: the cost relation of the simulated adversary;
-the domination of the compression experiment by the eager game and its invariant; the bound on
-the bad event; the simulation bound; an adversary of cost zero; the transfer; and the two
-release statements. -/
+The main results of `BonsaiProof/Compression/`: the cost relation of the simulated adversary,
+the invariant of the eager game and the bound on its bad event, from the files of the simulator
+and the eager game that the hops import; an adversary of cost zero; the weights of the classes
+of compression queries; the hops of T6-B with every bound proven; and the bounds that
+`custody_releaseC` and `regular_releaseC` state. -/
 
 #print axioms BonsaiProof.Compression.simAdversary_queryBound
-#print axioms BonsaiProof.Compression.domE
 #print axioms BonsaiProof.Compression.preservesInv_invE
 #print axioms BonsaiProof.Compression.bad_bound
-#print axioms BonsaiProof.Compression.chargeBound
-#print axioms BonsaiProof.Compression.simulates
 #print axioms BonsaiProof.Compression.advantage_eq_zero
-#print axioms BonsaiProof.Compression.boundC_of_bound
-#print axioms BonsaiProof.Compression.custodyBoundC
-#print axioms BonsaiProof.Compression.regularBoundC
+#print axioms BonsaiProof.Compression.weights_le
+#print axioms BonsaiProof.Compression.hops_icm
+#print axioms BonsaiProof.Compression.custodyBoundIcm
+#print axioms BonsaiProof.Compression.regularBoundIcm
 
 end Audit
