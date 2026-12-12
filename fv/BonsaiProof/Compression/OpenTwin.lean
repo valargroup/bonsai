@@ -56,6 +56,43 @@ theorem ptO_inj {cv : Vector UInt32 8} {i i' : LIdx} {x x' : Node} (h : ptO cv i
   obtain ⟨ha, hx⟩ := fBlock_inj hm
   exact ⟨Fin.ext ((List.Nodup.get_inj_iff leafAddrs_nodup).mp ha |> congrArg Fin.val), hx⟩
 
+/-- A leaf of `leafAddrs` has the address type of FORS. -/
+theorem leafAddrs_type (i : LIdx) : (leafAddrs.get i).type = .fors := by
+  obtain ⟨J, x, -, hA⟩ := mem_leafAddrs.mp (List.get_mem leafAddrs i)
+  rw [hA]
+  rfl
+
+/-- The point of a challenge is of the class of the FORS leaves. -/
+theorem fShape_ptO (cv : Vector UInt32 8) (i : LIdx) (x : Node) :
+    fShape (.blake2s (ptO cv i x)) = true := by
+  unfold fShape
+  rw [Bool.and_eq_true, Bool.and_eq_true]
+  exact ⟨⟨rfl, decide_eq_true rfl⟩, @decide_eq_true _ (Classical.propDecidable _)
+    ⟨leafAddrs.get i, x, leafAddrs_type i, rfl⟩⟩
+
+/-- A compression query is the point of the challenge at `i` for a uniform secret with
+probability at most `2^-160`. -/
+theorem prEvent_ptO_le (cv : Vector UInt32 8) (i : LIdx) (x : Security.Compression.Query) :
+    Pr{let s ← ($ᵗ Node : ProbComp Node)}[x = .blake2s (ptO cv i s)] ≤ 1 / 2 ^ 160 := by
+  by_cases hx : ∃ k₀, x = .blake2s (ptO cv i k₀)
+  · obtain ⟨k₀, rfl⟩ := hx
+    refine (prEvent_mono _ _ (fun s : Node => s = k₀) fun s hs => ?_).trans ?_
+    · exact ((ptO_inj (Security.Compression.Query.blake2s.inj hs)).2).symm
+    · rw [SampleableType.prEvent_uniformSample_eq_singleton_natCard,
+        WotsCAntichain.natCard_node, one_div, Nat.cast_pow, Nat.cast_ofNat]
+  · refine le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun s _ hs => ?_) zero_le
+    exact hx ⟨s, hs⟩
+
+/-- The hit of the twin: the first twenty bytes of two answers agree. A uniform answer hits a
+fixed one with probability at most `2^-160`, on either side. -/
+theorem prEvent_hit20_le (v : Vector UInt32 8) :
+    Pr{let u ← ($ᵗ Vector UInt32 8 : ProbComp _)}[first20s v = first20s u] ≤ 1 / 2 ^ 160 :=
+  (prEvent_mono _ _ _ fun _ h => h.symm).trans (prEvent_first20s_le (first20s v))
+
+theorem prEvent_hit20_le' (u : Vector UInt32 8) :
+    Pr{let v ← ($ᵗ Vector UInt32 8 : ProbComp _)}[first20s v = first20s u] ≤ 1 / 2 ^ 160 :=
+  prEvent_first20s_le (first20s u)
+
 /-- The program over single compressions, challenges and openings. -/
 def wrapO : QueryImpl xoSpec (OracleComp (ooSpec LIdx Node)) :=
   ⟨fun t => match t with
