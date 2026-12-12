@@ -1,7 +1,7 @@
 import BonsaiProof.Compression.ExhaustBound
 import BonsaiProof.Compression.ItsrRegSplit
 import BonsaiProof.Compression.OpenCount
-import BonsaiProof.Compression.SimulationAssembly
+import BonsaiProof.Compression.AdvantageZero
 import BonsaiProof.Compression.StcrCount
 import BonsaiProof.Compression.TLog
 import BonsaiProof.Numerics.IcmTotal
@@ -61,7 +61,8 @@ of the hop for `K` that does not grow with `q`, and the 512-bit chaining values 
 together at most `etaIcm q qs = 2^-171 + (q + 2^96 qs + 2^98)² / 2^507`. For `1 ≤ q ≤ 2^158` this
 is at most `q / 2^164`, the last `t / 16` of the sum above. An adversary with `q = 0` has
 advantage 0: its output is verified without a compression query, so it is rejected
-(`advantage_eq_zero`). So the released bound is `63/8 · q / 2^160` with no other term.
+(`advantage_eq_zero` of `AdvantageZero.lean`). So the released bound is `63/8 · q / 2^160` with
+no other term.
 
 - `wUd`, `w3`: the weights of a query for the six hops, and for the terms counted in `game3`.
 - `udShape_iff`, `secShape_iff`, `fShape_iff`: the classes of F by the address of the block.

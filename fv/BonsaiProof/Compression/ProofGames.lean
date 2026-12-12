@@ -2,12 +2,11 @@ import BonsaiProof.Compression.Simulator
 import VCVio.OracleComp.QueryTracking.RandomOracle.Commute
 
 /-!
-# The games of the simulation bound
+# The games of the compression experiment
 
-The definitions that the proof of the simulation bound shares: one experiment over honest hash
-queries and the adversary's compression queries, and the handlers that turn it into the
-compression experiment, into the experiment of the simulated adversary, and into the two games
-between them.
+One experiment over honest hash queries and the adversary's compression queries, and the
+handlers that turn it into the compression experiment, into the experiment of the simulated
+adversary, and into the two games between them.
 
 - `xSpec`, `xExp`: the experiment after the sampling of `K` and `S`, with the hash evaluations of
   key generation, of the signing oracle and of the final verification as queries to the hash

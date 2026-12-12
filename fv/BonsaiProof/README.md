@@ -169,29 +169,24 @@ BonsaiProof/
     PrfCost.lean                -- the expected cost of the query log for SK.prf: `unkeyed`, `isStopPt`, `stoppedLog`, `prfCost`, `map_obs_logImplQ_force_evalDistEq_obl`, `tsum_first20_prfCost_le`, `tsum_prfCost_directRunL_le`
     SharedPrf.lean              -- the query keyed by SK.prf on the budget of the target hits: `Credit.stopAt`, `unkeyed_of_jointTarget`, `QStop`, `stopComp`, `prEvent_directRunQ_or_prf_le`, `prEvent_targetWin_or_guess_or_prf_le` (at most `q / 2^160 + q / 2^320`), `prEvent_targetWin_or_badAt_or_prf_le`
     SharedPrfAssembly.lean      -- the sum with the query keyed by SK.prf on the shared budget and its constants (NUM3): `prfBound_custody`, `prfBound_regular`, `custodyBoundPrf` (`c = 17/8 + 2/2^160`), `regularBoundPrf` (`c = 45/16 + 2/2^160`)
-  Compression/                  -- the compression model: the simulator that answers compression queries with the hash oracles, the coupling of the compression experiment with the experiment of the simulated adversary until a bad event, the bound on the bad event, and the release statements
+  Compression/                  -- the compression model: the compression experiment as an average over uniform compression tables, the hops of T6-B at the hash family of a table, each bounded against a lazily sampled compression function by `2^-160` times the count of a class of compression queries, and the released bounds at `c = 63/8`; and the files of the simulator, the eager game and its bad event, from which the hops use the experiment of the proof, the chains of compressions and lemmas on chaining values
     MessageBlocks.lean          -- padded blocks and length determine the message: `LEWord`, `block_congr`, `blocks_unkeyed`, `eq_of_blocks_eq`
     Blake2Composition.lean      -- composing the compression function of RFC 7693 gives BLAKE2: `hashWith_F`, `hashes_compression_F`
     RoleCompressions.lean       -- F, H, G and T as their chains of compressions: `hashWith_prefix`, `F_compression`, `H_compression`, `G_compression`, `T_compression`, `F_final_inj`, `H_final_inj`, `G_final_inj`
     Simulator.lean              -- the simulator and the simulated adversary: `decodeFinal`, `startsS`, `startsB`, `tapeSpec`, `SimCore`, `stepS`, `stepB`, `simImpl`, `simAdversary`, `simAdversary_queryBound`
-    ProofGames.lean             -- the games of the simulation bound: `xExp`, `implR`, `sem`, `progI`, `progL`, `progE`, `fill`, `viewR`, `GoodPt`, `Bad`, `wtX`, `wtSX`
+    ProofGames.lean             -- the games of the compression experiment: `xExp`, `implR`, `sem`, `progI`, `progL`, `progE`, `fill`, `viewR`, `GoodPt`, `Bad`, `wtX`, `wtSX`
     Decoder.lean                -- `decodeFinal_sound`, `decodeFinal_complete`, `pointB_keyMsg`, `initB_injOn`, `initS_injOn`
     UniformChaining.lean        -- uniform chaining values and their bytes: `joinS_bijective`, `wordsOf_bytes_evalDistEq`, `joinS_evalDistEq`
     LazyEager.lean              -- the lazy and the eager game: `intertwines_fill`, `prEvent_progE_eq_progI`, `prEvent_progE_or_le`
     Invariant.lean              -- the invariant of the eager game and the bad event: `InvE`, `invE_init`, `bad_mono`, `preservesInv_bad`, `BadS`, `DomE`
     InvariantPreserved.lean     -- `preservesInv_invE`: the eager game keeps its invariant
     DominationHonestB.lean      -- `domE_honB`: the domination at an honest BLAKE2b hash
-    DominationAdversaryB.lean   -- `domE_advB`: the domination at a BLAKE2b compression of the adversary
     DominationBlake2s.lean      -- `domE_unif`, `domE_honS`, `domE_hon_notGood`, `domE_advS`: the domination at uniform sampling and at BLAKE2s
     BadEvent.lean               -- `badB_bound`: the bad event at BLAKE2b has probability at most `(N² + 5N) / 2^512`
     BadEventBlake2s.lean        -- `badS_bound`, `bad_bound`: the bad event at BLAKE2s has probability at most `C(M, 2) / 2^256`
     SchemeQueries.lean          -- the hash queries of key generation, signing and verification: `goodPt_call`, `keyGen_charge`, `sign_charge`, `sign_refused`, `keyGen_good`, `sign_good`, `verify_good`
-    ExperimentCharge.lean       -- the budgets of the experiment of the proof: `verify_charge`, `charge_run`, `xBody_charge`, `xExp_charge`, `xExp_good`
     CompressionEnd.lean         -- `advantage_eq_implR`: the compression experiment as a run of `implR`
-    IdealEnd.lean               -- `advantage_eq_progI`: the experiment of the simulated adversary as a run of `sem progI`
-    SimulationAssembly.lean     -- `domE`, `chargeBound`, `lossC`, `simulates`, `advantage_eq_zero`: the simulation bound
-    Transfer.lean               -- `lossS_le`, `lossB`, `boundC_of_bound`: a bound of the idealized model gives the bound of the compression model with `c + 2^32`
-    ReleaseBounds.lean          -- `custodyBoundC` (`c = 17/8 + 2/2^160 + 2^32`), `regularBoundC` (`c = 45/16 + 2/2^160 + 2^32`)
+    AdvantageZero.lean          -- `verify_eq_false_of_noComp`, `advantage_eq_zero`: an adversary of cost zero has advantage zero
     Averaging.lean              -- the compression experiment under a uniform compression table: `Table`, `hashesAt`, `fixAdv`, `Natural.simulateQ_compression_table`, `experiment_at`, `advantage_eq_average`, `evalAt`, `evalAt_average`
     IcmAssembly.lean            -- the hops of T6-B at the hash family of a uniform table, with the distinguishing hops as inequalities between averages: `avg`, `stdAdv`, `HopBounds`, `Hops`, `advantage_le_of_hops`
     TwinGames.lean              -- the games of T6-B at the hash family of a table as programs with a compression oracle: `compImpl`, `forgeRunC`, `forgeRun_stdAdv`, `seedsRunC`, `seedsRun_stdAdv`, `hashesX`, `answerX`, `evalAt_eq`, `avg_evalAt`, `hashesC`, `map_hashesC`, `game0X`, `avg_game0`, `hop_key_of_lazy`
