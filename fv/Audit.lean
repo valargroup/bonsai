@@ -16,6 +16,7 @@ import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.SharedPrfAssembly
 import BonsaiProof.ROM.LeakageCount
+import BonsaiProof.Compression.Release
 
 /-!
 # Audit
@@ -53,8 +54,9 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
   `regular_release` (the direct finish), `custody_release_shared` and `regular_release_shared`
   (the shared-budget finish), and `custody_release_shared_prf` and `regular_release_shared_prf`
   (the shared-budget finish with the query keyed by SK.prf). The three finishes bound the events
-  of one winning run in different ways and prove the same statements at different constants. The
-  release theorems are declared in the namespace `BonsaiProof`, which this file opens.
+  of one winning run in different ways and prove the same statements at different constants.
+  `custody_releaseC` and `regular_releaseC` are the security theorems in the compression model.
+  The release theorems are declared in the namespace `BonsaiProof`, which this file opens.
 - The sections on the generic results, the numerics and the lemmas about the specification
   print the axioms of the main results with `#print axioms`. They are not release statements,
   and the lines are not checks: they put the axioms of each result in the build log.
@@ -62,8 +64,8 @@ release statements of `BonsaiSpec/Security/Statements.lean` and
   (`t6b_custody`, `t6b_regular` of `BonsaiProof/Theorems.lean`) and those of the counts of its
   adversaries. T6-B is not a release statement: it is an inequality between advantages, not a
   security level, so it has no `#release` line.
-- The last section prints the axioms of the bounds of the random-oracle model that the security
-  theorems add up.
+- A section prints the axioms of the bounds of the random-oracle model that the security
+  theorems add up, and the last section those of the main results of the compression model.
 -/
 
 namespace Audit
@@ -164,6 +166,14 @@ says how each is proven. -/
 #release regular_release_shared
 #release custody_release_shared_prf
 #release regular_release_shared_prf
+
+/-! ## Security in the compression model
+
+The security theorems of the two key modes in the model of
+`BonsaiSpec/Security/Compression.lean`: `custody_releaseC` and `regular_releaseC`. -/
+
+#release custody_releaseC
+#release regular_releaseC
 
 /-! ## Generic results and numerics (not release statements)
 
@@ -340,5 +350,22 @@ bound. It is not part of the security theorems. -/
 #print axioms BonsaiProof.ROM.custodyBoundPrf
 #print axioms BonsaiProof.ROM.regularBoundPrf
 #print axioms BonsaiProof.ROM.Leakage.prEvent_findRandomizer_count
+
+/-! ## The compression model (not release statements)
+
+The main results of `BonsaiProof/Compression/`: the cost relation of the simulated adversary,
+the invariant of the eager game and the bound on its bad event, from the files of the simulator
+and the eager game that the hops import; an adversary of cost zero; the weights of the classes
+of compression queries; the hops of T6-B with every bound proven; and the bounds that
+`custody_releaseC` and `regular_releaseC` state. -/
+
+#print axioms BonsaiProof.Compression.simAdversary_queryBound
+#print axioms BonsaiProof.Compression.preservesInv_invE
+#print axioms BonsaiProof.Compression.bad_bound
+#print axioms BonsaiProof.Compression.advantage_eq_zero
+#print axioms BonsaiProof.Compression.weights_le
+#print axioms BonsaiProof.Compression.hops_icm
+#print axioms BonsaiProof.Compression.custodyBoundIcm
+#print axioms BonsaiProof.Compression.regularBoundIcm
 
 end Audit

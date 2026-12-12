@@ -415,17 +415,20 @@ private theorem run_tcrChains (hS : S.Lawful) (p : P) (i : I) (m : D) (st : List
   simp [WotsTw.tcrIncr, WotsTw.tcrEntry, WotsTw.entry, WotsTw.planted, startAt_digit S hS]
 
 /-- Whether the outcome of the instrumented game wins SM-TCR. -/
-private def WotsTw.tcrWin [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+private def WotsTw.tcrWin [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X]
     (y : P × ((List (A × X) × List T) × S.RedState) × (ℕ × D × Vector X S.len)) : Bool :=
-  let jx := (S.tcrFind y.1 y.2.1.1.1 y.2.1.2.1 y.2.2).getD (y.2.1.1.1.length, default)
+  let jx := if S.GameValid y.2.1.2.1 y.2.1.2.2 then
+      (S.tcrFind y.1 y.2.1.1.1 y.2.1.2.1 y.2.2).getD (y.2.1.1.1.length, default)
+    else (y.2.1.1.1.length, default)
   match y.2.1.1.1[jx.1]? with
   | none => false
   | some (a, x) => decide (jx.2 ≠ x ∧ S.F.eval y.1 a jx.2 = S.F.eval y.1 a x) &&
       Valid (y.2.1.1.1.map fun t => S.F.tweak t.1) y.2.1.1.2
 
 /-- SM-TCR against the reduction is the instrumented game. -/
-private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq A]
-    [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
+private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq I]
+    [DecidableEq A] [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
     smTcr S.coll S.F (S.tcrRed adv) =ᵈ
       S.tcrWin <$> S.expt (startAt (S.steps - 1)) (S.tcrIncr (startAt (S.steps - 1))) adv := by
   unfold smTcr WotsTw.expt
@@ -439,6 +442,30 @@ private theorem smTcr_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
     adv.choose ([], []) ([], [])
   refine (h.bind_left _).trans ?_
   simp only [bind_map_left, WotsTw.tcrRed, bind_assoc, pure_bind, WotsTw.tcrWin]
+  exact .rfl
+
+/-- **The first stage of `tcrRed` is the first stage of the game of the last hybrid.** The run
+of the first stage of `tcrRed` under the oracles of SM-TCR, without the records of SM-TCR, has
+the distribution of the run of the adversary under the oracles of the game. -/
+theorem tcrRed_choose_evalDistEq [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+    Prod.fst <$> (simulateQ (stageOracles (tcrChallenge S.F p) S.coll p)
+        (S.tcrRed adv).choose).run ([], []) =ᵈ
+      (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (tcrChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.tcrChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.tcrIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_tcrChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.tcrIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.map Prod.fst).trans (EvalDistEq.trans ?_ h'.symm)
+  rw [Functor.map_map]
   exact .rfl
 
 end Tcr
@@ -489,18 +516,21 @@ private theorem run_preChains (hS : S.Lawful) (p : P) (i : I) (m : D)
   simp [WotsTw.preIncr, WotsTw.entry, WotsTw.planted, startAt_digit S hS]
 
 /-- Whether the outcome of the instrumented game wins SM-PRE. -/
-private def WotsTw.preWin [Inhabited X] [DecidableEq A] [DecidableEq T] [DecidableEq X]
+private def WotsTw.preWin [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X]
     (y : P × ((List (A × X × X) × List T) × S.RedState) × (ℕ × D × Vector X S.len)) : Bool :=
   let targets := y.2.1.1.1.map fun t => (t.1, t.2.2)
-  let jx := (S.preFind y.1 targets y.2.1.2.1 y.2.2).getD (targets.length, default)
+  let jx := if S.GameValid y.2.1.2.1 y.2.1.2.2 then
+      (S.preFind y.1 targets y.2.1.2.1 y.2.2).getD (targets.length, default)
+    else (targets.length, default)
   match y.2.1.1.1[jx.1]? with
   | none => false
   | some (a, _, x) => decide (S.F.eval y.1 a jx.2 = x) &&
       Valid (y.2.1.1.1.map fun t => S.F.tweak t.1) y.2.1.1.2
 
 /-- SM-PRE against the reduction is the instrumented game. -/
-private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq A]
-    [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
+private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [DecidableEq I]
+    [DecidableEq A] [DecidableEq T] [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) :
     smPre S.coll S.F (S.preRed adv) =ᵈ
       S.preWin <$> S.expt (startAt (S.steps - 1)) (S.preIncr (startAt (S.steps - 1))) adv := by
   unfold smPre WotsTw.expt
@@ -520,6 +550,30 @@ private theorem smPre_evalDistEq_expt [SampleableType P] [Inhabited X] [Decidabl
     exact .rfl
   refine e _ _ ?_
   split <;> rename_i h <;> simp only [h]
+
+/-- **The first stage of `preRed` is the first stage of the game of the last hybrid.** The run
+of the first stage of `preRed` under the oracles of SM-PRE, without the records of SM-PRE, has
+the distribution of the run of the adversary under the oracles of the game. -/
+theorem preRed_choose_evalDistEq [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+    [DecidableEq X] (hS : S.Lawful) (adv : S.Adversary) (p : P) :
+    Prod.fst <$> (simulateQ (stageOracles (preChallenge S.F p) S.coll p)
+        (S.preRed adv).choose).run ([], []) =ᵈ
+      (simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (preChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.preChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_preChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.map Prod.fst).trans (EvalDistEq.trans ?_ h'.symm)
+  rw [Functor.map_map]
+  exact .rfl
 
 end Pre
 
@@ -845,7 +899,7 @@ private theorem tcrWin_of_find (hS : S.Lawful)
   obtain ⟨⟨j, x'⟩, hjx⟩ := Option.isSome_iff_exists.mp hf
   rw [← hinv.1] at hjx
   obtain ⟨a, x, hget, hne, heq⟩ := tcrFind_spec S hjx
-  simp [WotsTw.tcrWin, hjx, hget, hne, heq, tcr_valid S hS hinv hv]
+  simp [WotsTw.tcrWin, hv, hjx, hget, hne, heq, tcr_valid S hS hinv hv]
 
 /-- A valid outcome of the instrumented game of SM-PRE whose output shows a preimage wins
 SM-PRE. -/
@@ -862,7 +916,7 @@ private theorem preWin_of_find (hS : S.Lawful)
   obtain ⟨a', u, x''⟩ := t
   simp only [Prod.mk.injEq] at hta
   obtain ⟨rfl, rfl⟩ := hta
-  simp [WotsTw.preWin, hjx, ht, heq, pre_valid S hS hinv hv]
+  simp [WotsTw.preWin, hv, hjx, ht, heq, pre_valid S hS hinv hv]
 
 end Extraction
 
@@ -932,5 +986,56 @@ theorem game_last_le (hS : S.Lawful) (adv : S.Adversary) :
             preWin_of_find S hS (invP y hy) h.1.2 h.2
 
 end Bound
+
+/-! ## The first stage of `preRed` with any second stage -/
+
+section PreFin
+
+variable [SampleableType X] [Inhabited X] [DecidableEq I] [DecidableEq A] [DecidableEq T]
+  [DecidableEq X]
+
+/-- **The first stage of `preRed` with any second stage**, whose bit is taken after a valid first
+stage of the game: under the oracles of SM-PRE, with the condition of SM-PRE, it is the first
+stage of the game of the last hybrid with that second stage. -/
+theorem preRed_fin_evalDistEq (hS : S.Lawful) (adv : S.Adversary) (p : P)
+    (fin : adv.State × S.RedState → ProbComp Bool) :
+    ((simulateQ (stageOracles (preChallenge S.F p) S.coll p) (S.preRed adv).choose).run ([], [])
+        >>= fun z => fin z.1 >>= fun b =>
+          pure (b && S.GameValid z.1.2.1 z.1.2.2 && Valid (z.2.1.map fun t => S.F.tweak t.1) z.2.2))
+      =ᵈ ((simulateQ (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+        adv.choose).run ([], []) >>= fun w => fin w >>= fun b =>
+          pure (b && S.GameValid w.2.1 w.2.2)) := by
+  have h := simulateQ_run_simulateQ_run_evalDistEq (stageOracles (preChallenge S.F p) S.coll p)
+    (S.redImpl fun i m => Vector.ofFnM fun c => S.preChain i c (S.digit m c))
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p))
+    (fun t s q => by
+      rw [red_run_eq_instr S (startAt (S.steps - 1)) p _ _ _ (run_preChains S hS p) t s q])
+    adv.choose ([], []) ([], [])
+  have h' := evalDistEq_simulateQ_run_map
+    (stageOracles (S.signOracle (startAt (S.steps - 1)) p) S.coll p)
+    (S.instr (startAt (S.steps - 1)) p (S.preIncr (startAt (S.steps - 1)) p)) Prod.snd
+    (fun t z => by rw [game_run_eq_instr S (startAt (S.steps - 1)) p _ t z]) adv.choose
+    (([], []), ([], []))
+  refine (h.bind_left _).trans ?_
+  refine EvalDistEq.trans ?_ (h'.bind_left _).symm
+  have key : ∀ {α β γ : Type} (x : ProbComp α) (f : α → β) (g : β → ProbComp γ),
+      ((f <$> x) >>= g) =ᵈ (x >>= fun a => g (f a)) := fun x f g => by rw [bind_map_left]
+  refine (key _ _ _).trans ?_
+  refine EvalDistEq.trans ?_ (key _ _ _).symm
+  refine EvalDistEq.bind_congr_of_support ((simulateQ (S.instr (startAt (S.steps - 1)) p
+    (S.preIncr (startAt (S.steps - 1)) p)) adv.choose).run (([], []), ([], []))) fun z hz => ?_
+  have hinv : S.PreInv z.2 :=
+    simulateQ_run_preservesInv _ _ (preInv_preserved S (startAt (S.steps - 1)) p) adv.choose _
+      ⟨rfl, fun t ht => by simp at ht⟩ z hz
+  have hv : ∀ w : Bool, (w && S.GameValid z.2.2.1 z.2.2.2 &&
+      Valid (z.2.1.1.map fun t => S.F.tweak t.1) z.2.1.2) = (w && S.GameValid z.2.2.1 z.2.2.2) := by
+    intro w
+    cases hg : S.GameValid z.2.2.1 z.2.2.2
+    · simp
+    · simp [pre_valid S hS hinv hg]
+  simp only [Prod.map, id, hv]
+  exact EvalDistEq.rfl
+
+end PreFin
 
 end BonsaiProof.Generic.Wots

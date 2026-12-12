@@ -41,7 +41,7 @@ The first stage makes no collection query of G and none of F at a chain step.
 does, with the randomizer candidates lazily sampled, and signs with `Cells.signMsg` over the cells
 `Wots.memoCells`: a chain value is the stored chain end at step `chainSteps` and the stored
 signature value at every other step. From the forgery it outputs, for the first layer whose
-candidate wins (`Wots.extract`), the index of the signing query of the position of that layer, the
+candidate wins (`Wots.extract`), if verification accepts the forgery, the index of the signing query of the position of that layer, the
 node that verification makes the layer sign, and the counter and the chain values of the layer.
 -/
 
@@ -230,11 +230,24 @@ noncomputable def candidate (H : Hashes Id) (S root : Node) (signed : List Entry
         (forsIndices (messageDigest H σ.R { S, root } M).run) σ ℓ,
       (sigLayer σ ℓ).counter, (sigLayer σ ℓ).chains)
 
-/-- **The output of the second stage**: the candidate of the first layer that wins. -/
-noncomputable def extract (H : Hashes Id) (S root : Node) (signed : List Entry) (M sig : Bytes) :
+/-- The output that names no signing query. -/
+def noOut (signed : List Entry) : ℕ × Node × UInt32 × Vector Node 53 :=
+  (signed.length, zeroNode, 0, Vector.replicate 53 zeroNode)
+
+/-- The candidate of the first layer that wins. -/
+noncomputable def firstWin (H : Hashes Id) (S root : Node) (signed : List Entry) (M sig : Bytes) :
     ℕ × Node × UInt32 × Vector Node 53 :=
   (((List.finRange 3).filterMap (candidate H S root signed M sig)).find? fun out =>
-    (wotsC H).Wins S signed out).getD (signed.length, zeroNode, 0, Vector.replicate 53 zeroNode)
+    (wotsC H).Wins S signed out).getD (noOut signed)
+
+/-- **The output of the second stage**: for a forgery that verification accepts, the candidate of
+the first layer that wins. The second stage reads no forgery that verification rejects, so it
+evaluates the hash functions only where the verification of the forgery does. -/
+noncomputable def extract (H : Hashes Id) (S root : Node) (signed : List Entry) (M sig : Bytes) :
+    ℕ × Node × UInt32 × Vector Node 53 :=
+  if (verifyMsg H (PublicKey.encode ⟨S, root⟩) M sig).run = true then
+    firstWin H S root signed M sig
+  else noOut signed
 
 /-- **The second stage**: the adversary of `game3` against the signer over the stored answers,
 and the output for its forgery. -/

@@ -371,7 +371,16 @@ theorem prEvent_run_le (S : Node) (sec : Address → Node) (sib : Address → Ve
         z.1.1.2)).find? fun out => (wotsC H).Wins S
           (eagerRun H S T (body H mode sec sib) (fun _ => none) ([], [])).2.1 out).isSome)
     have hw := List.find?_some hout
-    simp only [extract, hout, Option.getD_some, hw, Bool.true_and]
+    have hv : (verifyMsg H (PublicKey.encode
+        ⟨S, (xmssRoot (hk H S (mix sec T) sib) (seeds0 mode S) 2 0).run⟩) z.1.1.1
+        z.1.1.2).run = true := (Bool.and_eq_true_iff.mp hE.1.1).1
+    have hfw : firstWin H S (xmssRoot (hk H S (mix sec T) sib) (seeds0 mode S) 2 0).run
+        (eagerRun H S T (body H mode sec sib) (fun _ => none) ([], [])).2.1 z.1.1.1 z.1.1.2 =
+        out := by
+      unfold firstWin
+      rw [hout]
+      rfl
+    rw [extract, ite_eq_left hv, hfw, hw, Bool.true_and]
     exact gameValid_of H _ _ hnd hcoll
 
 end Compare

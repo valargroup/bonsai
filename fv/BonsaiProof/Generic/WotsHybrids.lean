@@ -450,6 +450,60 @@ section Hybrid
 variable [SampleableType P] [SampleableType X] [DecidableEq I] [DecidableEq T] [DecidableEq D]
   [DecidableEq X]
 
+omit [DecidableEq D] [DecidableEq X] in
+/-- The SM-UD experiment of the first stage of the adversary of hybrid `k`, with any second stage
+whose bit holds only after a valid first stage, is the first stage of the game of hybrid `k` in
+the real world and of hybrid `k + 1` in the ideal world, with that second stage. -/
+theorem prEvent_smUd_fin (hS : S.Lawful) (k : ℕ) (real : Bool) (adv : S.Adversary)
+    (fin : adv.State × S.RedState → P → ProbComp Bool) :
+    Pr{let b ← smUd S.coll S.F real
+        { State := adv.State × S.RedState
+          pick := S.redChoose (fun i m => Vector.ofFnM fun c => S.udChain k i c (S.digit m c)) adv
+          distinguish := fun _ st p =>
+            fin st p >>= fun b => pure (b && S.GameValid st.2.1 st.2.2) }}[b = true] =
+      Pr{let b ← (do
+        let p ← $ᵗ P
+        let w ← (simulateQ (stageOracles (S.signOracle (startAt (if real then k else k + 1)) p)
+          S.coll p) adv.choose).run ([], [])
+        fin w p >>= fun b => pure (b && S.GameValid w.2.1 w.2.2))}[b = true] := by
+  refine EvalDistEq.prEvent_eq ?_ (· = true)
+  unfold smUd
+  refine EvalDistEq.bind_right _ fun p => ?_
+  let finish : adv.State × S.RedState → ProbComp Bool := fun w =>
+    fin w p >>= fun b => pure (b && S.GameValid w.2.1 w.2.2)
+  refine (EvalDistEq.bind_congr_of_support _ (g := fun z => finish z.1) fun z hz => ?_).trans ?_
+  · have hinv : S.Inv k z.1.2 z.2 :=
+      simulateQ_run_simulateQ_run_preservesInv _ _ (S.Inv k)
+        (fun t s q h => inv_step S p real k hS t s q h) adv.choose ([], []) ([], [])
+        ⟨rfl, fun t ht => absurd ht List.not_mem_nil⟩ hz
+    obtain ⟨⟨st, red⟩, ud⟩ := z
+    have hv : ∀ w : Bool, (w && S.GameValid red.1 red.2 &&
+        Valid (ud.1.map fun t => S.F.tweak t.1) ud.2) = (w && S.GameValid red.1 red.2) := by
+      intro w
+      cases hg : S.GameValid red.1 red.2
+      · simp
+      · simp [valid_of_inv S k hS hinv hg]
+    simp only [finish, bind_assoc, pure_bind, hv]
+    exact EvalDistEq.rfl
+  · have h := (run_run_fst _ _ _ (fun t s q => run_redImpl_fst S p real k hS t s q) adv.choose
+      ([], []) ([], [])).bind_left finish
+    refine EvalDistEq.trans ?_ h
+    rw [bind_map_left]
+    exact EvalDistEq.rfl
+
+/-- `prEvent_smUd_fin` for the state and the first stage of the adversary of hybrid `k`, as its
+fields. -/
+theorem prEvent_smUd_udRed_fin (hS : S.Lawful) (k : ℕ) (real : Bool) (adv : S.Adversary)
+    (fin : (S.udRed k adv).State → P → ProbComp Bool) :
+    Pr{let b ← smUd S.coll S.F real ⟨(S.udRed k adv).State, (S.udRed k adv).pick,
+        fun _ st p => fin st p >>= fun b => pure (b && S.GameValid st.2.1 st.2.2)⟩}[b = true] =
+      Pr{let b ← (do
+        let p ← $ᵗ P
+        let w ← (simulateQ (stageOracles (S.signOracle (startAt (if real then k else k + 1)) p)
+          S.coll p) adv.choose).run ([], [])
+        fin w p >>= fun b => pure (b && S.GameValid w.2.1 w.2.2))}[b = true] :=
+  prEvent_smUd_fin S hS k real adv fin
+
 /-- The SM-UD experiment of the adversary of hybrid `k` is the game of hybrid `k` in the real
 world and of hybrid `k + 1` in the ideal world. -/
 theorem prEvent_smUd_udRed (hS : S.Lawful) (k : ℕ) (real : Bool) (adv : S.Adversary) :

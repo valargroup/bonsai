@@ -4,6 +4,7 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.SharedPrfAssembly
+import BonsaiProof.Compression.Release
 
 /-!
 # Theorems
@@ -168,5 +169,45 @@ theorem regular_release_shared_prf :
       2 / 2 ^ 1496310 + ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 512 +
         ((q + qs * 2 ^ 32) ^ 2 : ℕ) / 2 ^ 513 :=
   BonsaiProof.ROM.regularBoundPrf
+
+/-! ## Security in the compression model
+
+`custody_releaseC` and `regular_releaseC` are the security theorems of the two key modes in the
+model of `BonsaiSpec/Security/Compression.lean`, where the two BLAKE2 compression functions are
+ideal and the cost `q` counts compression queries. They are proven through the game sequence of
+T6-B at the hash family of a uniform compression table (`BonsaiProof/Compression/Release.lean`):
+each notion of T6-B is bounded against a lazily sampled compression function, and a compression
+query is charged only to the notions that its class can serve, at most four of them. The
+constant is `63/8` for both key modes, and there is no lower-order term: the 512-bit chaining
+values of BLAKE2b and the exhausted counter searches cost less than `q / 2^164` and are inside the
+constant. -/
+
+/-- **Security of custody keys in the compression model.** The statement `CustodyBoundC` with
+`c = 63/8`, `c₀ = 0` and the lower-order term 0: for a single custody key and every adversary that
+makes at most `q` compression queries, including those that verify its output, and at most
+`qs ≤ 2^28` signing queries with a context of at most 255 bytes, each on a message with its
+context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `63/8 · q / 2^160`.
+
+The constant `c` is 7.875, so the security level `160 − log₂ c` is about 157.02 bits.
+The proof is `custodyBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
+theorem custody_releaseC :
+    BonsaiSpec.Security.Compression.CustodyBoundC (63 / 8) 0 fun _ _ => 0 :=
+  BonsaiProof.Compression.custodyBoundIcm
+
+/-- **Security of regular keys in the compression model.** The statement `RegularBoundC` with
+`c = 63/8`, `c₀ = 0` and the lower-order term 0: for a single regular key and every adversary that
+makes at most `q` compression queries, including those that verify its output, and at most
+`qs ≤ 2^21` signing queries with a context of at most 255 bytes, each on a message with its
+context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `63/8 · q / 2^160`.
+
+The constant `c` is 7.875, so the security level `160 − log₂ c` is about 157.02 bits.
+The proof is `regularBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
+theorem regular_releaseC :
+    BonsaiSpec.Security.Compression.RegularBoundC (63 / 8) 0 fun _ _ => 0 :=
+  BonsaiProof.Compression.regularBoundIcm
 
 end BonsaiProof
