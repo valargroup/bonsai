@@ -4,14 +4,11 @@
 //! raising any digit forces another one down. Here the digits are a hash of the signed node
 //! and a counter, and a signature is valid only if they add up to a fixed sum. Raising one
 //! digit then also forces another down, with no checksum chains and a 4-byte counter.
+use crate::blake2_core::Blake2s;
 use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
 use crate::params::{
     N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
     WOTS_MAX_DIGIT, WOTS_PERSONALIZATION,
-};
-use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
-    Blake2sVarCore,
 };
 
 pub(crate) type Digits = [u32; WOTS_CHAINS];
@@ -50,7 +47,7 @@ const _: () = assert!(
 
 /// All counters with the same high two bytes share the first 64-byte BLAKE2s block.
 /// Each candidate then needs one final compression over the low two bytes.
-pub(crate) struct DigitSearch(Blake2sVarCore);
+pub(crate) struct DigitSearch(Blake2s);
 
 impl DigitSearch {
     pub(crate) fn new(seed: &Node, key: Position, message: &Node, high: &[u8]) -> Self {
@@ -59,16 +56,14 @@ impl DigitSearch {
         block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
         block[42..62].copy_from_slice(message);
         block[62..].copy_from_slice(high);
-        let mut core = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
-        core.update_blocks(&[block.into()]);
-        Self(core)
+        let mut state = Blake2s::personalized(WOTS_PERSONALIZATION);
+        state.compress(&block);
+        Self(state)
     }
 
     fn digest(&self, low: &[u8]) -> [u8; 32] {
-        let mut core = self.0.clone();
-        let mut buffer = Buffer::<Blake2sVarCore>::new(low);
         let mut out = [0; 32];
-        core.finalize_variable_core(&mut buffer, (&mut out).into());
+        self.0.finalize_into(low, &mut out);
         out
     }
 
