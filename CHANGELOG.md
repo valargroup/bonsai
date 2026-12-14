@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0 (2026-12-14)
+
+This release uses the same scheme, signing API and test vectors as 0.4.0-rc.3.
+The [security review status](README.md#bonsai) also applies to this release.
+
+### Breaking changes since 0.3.0
+
+- FORS and XMSS parents use BLAKE2s-256. The revised parameter block commits to the hash choices and personalizations, and key generation derives both signing seeds from one 40-byte secret. The message digest and randomizer use native BLAKE2b personalization. Derived siblings and WOTS digits also use their native personalization fields.
+- `SigningKey::from_seed` and `SigningKey::from_seed_traced` replace the two-seed constructors. Pass the 40-byte secret by mutable reference. The constructor wipes that buffer on return or unwind.
+- Signing and verification now take a context of up to 255 bytes. Pass an empty context when the application has none. The signing methods return a `Result`, and the `verify` binary accepts an optional context file.
+- The Ledger test signer moved to the Zcash Ledger app. The [measurements](docs/measurements.md) retain the historical timings and the revision used to collect them.
+
+### Other changes
+
+- `is_canonical` lets a wallet check that a signature verifies and each one-time signature uses the smallest qualifying counter. The consensus `verify` function accepts any qualifying counter.
+- `SigningKey::mode` reports whether a key uses regular or custody mode. The [HSM guide](docs/hsm.md) describes both modes, and the vectors cover context boundaries and Zcash transaction digests in both modes.
+
+### Compatibility
+
+0.4.0 restores keys and verifies signatures from 0.4.0-rc.2 and 0.4.0-rc.3. To recover a key or verify a signature from 0.3.0 or 0.4.0-rc.1, use the original version. The public key and signature lengths and the v1 labels are shared across these revisions, so keep the scheme revision with the key's recovery information.
+
 ## 0.4.0-rc.3 (2026-12-12)
 
 ### Breaking changes
