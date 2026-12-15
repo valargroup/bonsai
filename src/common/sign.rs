@@ -14,9 +14,9 @@ use super::params::{
 };
 use super::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
 use super::{fors, wots};
+use crate::blake2_core::Blake2b;
 use crate::{Error, KeyMode};
 use alloc::{boxed::Box, vec, vec::Vec};
-use blake2::{Blake2b512, Digest};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Every level of a Merkle tree, leaves first, root last.
@@ -33,7 +33,10 @@ pub(crate) fn derive_secrets(
     key: &[u8; 2 * N],
     mode: KeyMode,
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
-    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
+    let mut parameters = [0; 64];
+    let mut hash = Blake2b::new(0, &[]);
+    hash.update(&PARAMETER_BLOCK);
+    hash.finalize_into(&mut parameters);
     let derive = |role: u8| {
         let mut mac = KeyedBlake2b::new(&key[..], &[mode as u8, role]);
         mac.update(&parameters);
