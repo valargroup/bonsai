@@ -77,6 +77,9 @@ pub(crate) struct Hashes {
     pub pk_seed: Node,
     short: Blake2sCore<U32>,
     long: Blake2bCore<U64>,
+    /// The BLAKE2s state of `short` for the multi-lane kernel.
+    #[cfg(feature = "simd")]
+    lanes: crate::lanes::Prefix,
 }
 
 impl Hashes {
@@ -89,11 +92,28 @@ impl Hashes {
         let mut long = Blake2bCore::<U64>::default();
         short.update_blocks(core::slice::from_ref((&padded[..64]).into()));
         long.update_blocks(&[padded.into()]);
+        #[cfg(feature = "simd")]
+        let lanes = {
+            let mut lanes = crate::lanes::Prefix::new(&[0; 8]);
+            lanes.absorb(padded[..64].try_into().unwrap());
+            lanes
+        };
         Self {
             pk_seed: *pk_seed,
             short,
             long,
+            #[cfg(feature = "simd")]
+            lanes,
         }
+    }
+
+    /// F of every input in `inputs`, each written by [`write_input`] with one node, in SIMD
+    /// lanes. `out[i]` receives the digest of `inputs[i]`, of which F keeps the first `N` bytes.
+    #[cfg(feature = "simd")]
+    pub(crate) fn f_many(&self, inputs: &[[u8; 64]], out: &mut [[u8; 32]]) {
+        #[cfg(feature = "trace")]
+        inputs.iter().for_each(|_| crate::trace::count_f());
+        self.lanes.finalize_many(inputs, 22 + N, out);
     }
 
     /// F: one node to one node, with BLAKE2s-256. Used for chain steps, FORS leaves and secrets.
@@ -134,7 +154,17 @@ impl Hashes {
     }
 }
 
-fn truncate(digest: &[u8]) -> Node {
+/// Writes the input of an F or H call into a lane block: the address, then the nodes. F takes
+/// one node and H two.
+#[cfg(feature = "simd")]
+pub(crate) fn write_input(block: &mut [u8; 64], address: &Address, nodes: &[&[u8]]) {
+    block[..address.len()].copy_from_slice(address);
+    for (slot, node) in block[address.len()..].chunks_mut(N).zip(nodes) {
+        slot.copy_from_slice(&node[..N]);
+    }
+}
+
+pub(crate) fn truncate(digest: &[u8]) -> Node {
     let mut node = [0; N];
     node.copy_from_slice(&digest[..N]);
     node
