@@ -116,6 +116,15 @@ impl Hashes {
         self.lanes.finalize_many(inputs, 22 + N, out);
     }
 
+    /// H of every input in `inputs`, each written by [`write_input`] with two nodes, in SIMD
+    /// lanes. `out[i]` receives the digest of `inputs[i]`, of which H keeps the first `N` bytes.
+    #[cfg(feature = "simd")]
+    pub(crate) fn h_many(&self, inputs: &[[u8; 64]], out: &mut [[u8; 32]]) {
+        #[cfg(feature = "trace")]
+        inputs.iter().for_each(|_| crate::trace::count_h());
+        self.lanes.finalize_many(inputs, 22 + 2 * N, out);
+    }
+
     /// F: one node to one node, with BLAKE2s-256. Used for chain steps, FORS leaves and secrets.
     pub(crate) fn f(&self, address: Address, value: &Node) -> Node {
         #[cfg(feature = "trace")]
