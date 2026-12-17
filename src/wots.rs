@@ -6,7 +6,7 @@
 //! digit then also forces another down, with no checksum chains and a 4-byte counter.
 use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
 use crate::params::{
-    N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+    WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
     WOTS_MAX_DIGIT, WOTS_PERSONALIZATION,
 };
 use blake2::{
@@ -210,18 +210,56 @@ pub(crate) fn public_key_from_digits(
     digits: &Digits,
     signature: &mut Reader,
 ) -> Node {
-    let mut endpoints = [[0; N]; WOTS_CHAINS];
-    for (index, endpoint) in endpoints.iter_mut().enumerate() {
-        *endpoint = chain(
-            hashes,
-            key,
-            index,
-            signature.node(),
-            digits[index],
-            WOTS_MAX_DIGIT,
-        );
+    let mut values: [Node; WOTS_CHAINS] = core::array::from_fn(|_| signature.node());
+    #[cfg(feature = "simd")]
+    if crate::lanes::available() {
+        chain_ends_in_lanes(hashes, key, digits, &mut values);
+        return compress_endpoints(hashes, key, &values);
     }
-    compress_endpoints(hashes, key, &endpoints)
+    chain_ends(hashes, key, digits, &mut values);
+    compress_endpoints(hashes, key, &values)
+}
+
+/// Walks each chain value from step `digits[chain]` to the chain end, one chain at a time.
+pub(crate) fn chain_ends(
+    hashes: &Hashes,
+    key: Position,
+    digits: &Digits,
+    values: &mut [Node; WOTS_CHAINS],
+) {
+    for (index, value) in values.iter_mut().enumerate() {
+        *value = chain(hashes, key, index, *value, digits[index], WOTS_MAX_DIGIT);
+    }
+}
+
+/// [`chain_ends`] in SIMD lanes: at each step, every chain that has reached it takes that step,
+/// with the same hash at the same address as [`chain`]. Allocates nothing.
+#[cfg(feature = "simd")]
+pub(crate) fn chain_ends_in_lanes(
+    hashes: &Hashes,
+    key: Position,
+    digits: &Digits,
+    values: &mut [Node; WOTS_CHAINS],
+) {
+    use crate::hash::{truncate, write_input};
+    let mut inputs = [[0; 64]; WOTS_CHAINS];
+    let mut digests = [[0; 32]; WOTS_CHAINS];
+    let mut chains = [0; WOTS_CHAINS];
+    for step in 0..WOTS_MAX_DIGIT {
+        let mut count = 0;
+        for (chain, value) in values.iter().enumerate() {
+            if digits[chain] <= step {
+                let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
+                write_input(&mut inputs[count], &address, &[&value[..]]);
+                chains[count] = chain;
+                count += 1;
+            }
+        }
+        hashes.f_many(&inputs[..count], &mut digests[..count]);
+        for (&chain, digest) in chains[..count].iter().zip(&digests) {
+            values[chain] = truncate(digest);
+        }
+    }
 }
 
 /// Recovers the one-time public key from a signature over `message`, or `None` when the
