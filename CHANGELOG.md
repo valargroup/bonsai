@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- The optional `simd` feature adds a multi-lane BLAKE2s kernel on `commonware-simd`. It runs on CPUs with AVX-512, AVX2, NEON or SVE2, and other CPUs keep the scalar path. It needs Rust 1.95 and changes no key or signature. The default build and its minimum Rust version stay the same.
+
 ## 0.4.0 (2026-12-14)
 
 This release uses the same scheme, signing API and test vectors as 0.4.0-rc.3.

@@ -55,6 +55,10 @@ jobs:
             flags: --no-default-features --features sign,trace
           - name: verifier with trace
             flags: --no-default-features --features trace
+          - name: signer with simd
+            flags: --features simd
+          - name: signer with simd and trace
+            flags: --features simd,trace
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Rust
