@@ -556,6 +556,12 @@ impl SigningKey {
         let (counter, words) = (0..=u16::MAX)
             .find_map(|high| {
                 let high = high.to_be_bytes();
+                #[cfg(feature = "simd")]
+                if crate::lanes::available() {
+                    let seed = &self.hashes.pk_seed;
+                    return wots::search_in_lanes(seed, key, message, &high, &sum_ok)
+                        .map(|(low, words)| ([high[0], high[1], low[0], low[1]], words));
+                }
                 let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message, &high);
                 (0..=u16::MAX).find_map(|low| {
                     let low = low.to_be_bytes();

@@ -1412,6 +1412,46 @@ fn signing_continues_when_the_low_counter_bytes_roll_over() {
     assert!(!is_canonical(&public_key, message, &[], &signature));
 }
 
+/// The lane search returns the counter and digits the scalar search returns, under the honest
+/// rule and under rules that accept the first counter, a counter in the middle of a lane group,
+/// the last low half, or none.
+#[cfg(feature = "simd")]
+#[test]
+fn lane_digit_search_returns_the_first_counter_the_scalar_search_takes() {
+    let hashes = Hashes::new(&[9; N]);
+    for (layer, index, fill) in [(0, 3, 0x11), (1, 200, 0x7e), (2, 65_535, 0xc4)] {
+        let key = Position::new(layer, index);
+        let message: [u8; N] = core::array::from_fn(|i| fill ^ (i as u8).wrapping_mul(13));
+        for high in [[0, 0], [0x12, 0x34], [0xff, 0xff]] {
+            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message, &high);
+            let scalar = |accept: &dyn Fn(u16, bool, u32) -> bool| {
+                (0..=u16::MAX).find_map(|low| {
+                    let (clear, sum, words) = search.try_counter(&low.to_be_bytes());
+                    accept(low, clear, sum).then_some((low.to_be_bytes(), words))
+                })
+            };
+            let rules: [&dyn Fn(u16, bool, u32) -> bool; 5] = [
+                &|_, clear, sum| clear && sum == WOTS_DIGIT_SUM,
+                &|_, _, _| true,
+                &|low, _, _| low >= 21,
+                &|low, _, _| low == u16::MAX,
+                &|_, _, _| false,
+            ];
+            for rule in rules {
+                // The lane search sees only the digit check, so count the calls to recover the
+                // low half each rule needs.
+                let calls = Cell::new(0u32);
+                let lanes = wots::search_in_lanes(&hashes.pk_seed, key, &message, &high, |c, s| {
+                    let low = calls.get() as u16;
+                    calls.set(calls.get() + 1);
+                    rule(low, c, s)
+                });
+                assert_eq!(lanes, scalar(rule), "layer {layer}, high {high:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
     use crate::backend::KeyedBlake2b;

@@ -52,13 +52,20 @@ const _: () = assert!(
 /// Each candidate then needs one final compression over the low two bytes.
 pub(crate) struct DigitSearch(Blake2sVarCore);
 
+/// The first block of every digit hash for `message` at `key` whose counter starts with the
+/// two bytes `high`.
+fn first_block(seed: &Node, key: Position, message: &Node, high: &[u8]) -> [u8; 64] {
+    let mut block = [0; 64];
+    block[..20].copy_from_slice(seed);
+    block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
+    block[42..62].copy_from_slice(message);
+    block[62..].copy_from_slice(high);
+    block
+}
+
 impl DigitSearch {
     pub(crate) fn new(seed: &Node, key: Position, message: &Node, high: &[u8]) -> Self {
-        let mut block = [0; 64];
-        block[..20].copy_from_slice(seed);
-        block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
-        block[42..62].copy_from_slice(message);
-        block[62..].copy_from_slice(high);
+        let block = first_block(seed, key, message, high);
         let mut core = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
         core.update_blocks(&[block.into()]);
         Self(core)
@@ -76,14 +83,55 @@ impl DigitSearch {
     pub(crate) fn try_counter(&self, low: &[u8; 2]) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
         crate::trace::count_digits();
-        let digest = self.digest(low);
-        // The protocol reads digest bytes most significant bit first.
-        let words = core::array::from_fn(|i| {
-            u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap())
-        });
-        let clear = words[0] >> (32 - WOTS_LEADING_ZERO_BITS) == 0;
-        (clear, sum_of_digits(&words), words)
+        judge(&self.digest(low))
     }
+}
+
+/// Whether a digit hash leaves the leading bit clear, its digit sum, and the state words that
+/// hold its digits.
+#[cfg(feature = "sign")]
+fn judge(digest: &[u8; 32]) -> (bool, u32, [u32; 5]) {
+    // The protocol reads digest bytes most significant bit first.
+    let words =
+        core::array::from_fn(|i| u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap()));
+    let clear = words[0] >> (32 - WOTS_LEADING_ZERO_BITS) == 0;
+    (clear, sum_of_digits(&words), words)
+}
+
+/// Tries the low counter halves under `high` in counter order, [`LANES`](crate::lanes::LANES)
+/// at a time in SIMD lanes, and returns the first one `accept` takes, with the state words of
+/// its digits. Every low half gives the digest [`DigitSearch::try_counter`] gives. Only the
+/// first accepted one is returned, so the search keeps the smallest qualifying counter.
+#[cfg(feature = "simd")]
+pub(crate) fn search_in_lanes(
+    seed: &Node,
+    key: Position,
+    message: &Node,
+    high: &[u8; 2],
+    accept: impl Fn(bool, u32) -> bool,
+) -> Option<([u8; 2], [u32; 5])> {
+    use crate::lanes::{Prefix, LANES};
+    const _: () = assert!((1 << 16) % LANES == 0);
+    let mut prefix = Prefix::new(WOTS_PERSONALIZATION);
+    prefix.absorb(&first_block(seed, key, message, high));
+    let mut inputs = [[0; 64]; LANES];
+    let mut digests = [[0; 32]; LANES];
+    for first in (0..=u16::MAX).step_by(LANES) {
+        // `first + lane` stays at most `u16::MAX`: the groups tile the low halves exactly.
+        for (lane, input) in inputs.iter_mut().enumerate() {
+            input[..2].copy_from_slice(&(first + lane as u16).to_be_bytes());
+        }
+        #[cfg(feature = "trace")]
+        inputs.iter().for_each(|_| crate::trace::count_digits());
+        prefix.finalize_many(&inputs, 2, &mut digests);
+        for (lane, digest) in digests.iter().enumerate() {
+            let (clear, sum, words) = judge(digest);
+            if accept(clear, sum) {
+                return Some(((first + lane as u16).to_be_bytes(), words));
+            }
+        }
+    }
+    None
 }
 
 /// One mask per state word, marking bit `offset` (0 for the weight-4 bit, 2 for weight 1) of
