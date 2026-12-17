@@ -1452,6 +1452,56 @@ fn lane_digit_search_returns_the_first_counter_the_scalar_search_takes() {
     }
 }
 
+/// Lane verification hashes what scalar verification hashes for any signature bytes, valid or
+/// not: FORS public keys from arbitrary proofs and leaf choices, and chain ends from arbitrary
+/// values and digits, including digits at both ends of the chain.
+#[cfg(feature = "simd")]
+#[test]
+fn lane_verification_matches_the_scalar_walk_on_any_bytes() {
+    use crate::hash::MessageDigest;
+    use crate::params::{FORS_HEIGHT, WOTS_MAX_DIGIT};
+    let stream = |seed: u64, len: usize| -> Vec<u8> {
+        (0u64..)
+            .flat_map(|block| {
+                Blake2b512::digest([seed.to_le_bytes(), block.to_le_bytes()].concat())
+            })
+            .take(len)
+            .collect()
+    };
+    for seed in 0..64u64 {
+        let bytes = stream(seed, SIGNATURE_BYTES);
+        let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        let hashes = Hashes::new(bytes[..N].try_into().unwrap());
+
+        let digest = MessageDigest {
+            fors_leaves: core::array::from_fn(|tree| word(4 * tree) % (1 << FORS_HEIGHT)),
+            grind: 0,
+            index: word(100),
+        };
+        let proofs = &bytes[..FORS_TREES * FORS_PROOF_BYTES];
+        let (mut lanes, mut scalar) = (Reader(proofs), Reader(proofs));
+        assert_eq!(
+            fors::public_key_in_lanes(&hashes, &digest, &mut lanes),
+            fors::public_key_tree_by_tree(&hashes, &digest, &mut scalar),
+            "seed {seed}"
+        );
+        assert!(lanes.0.is_empty() && scalar.0.is_empty());
+
+        let key = Position::new(seed as usize % HEIGHTS.len(), word(104));
+        let digits = core::array::from_fn(|chain| match seed {
+            0 => 0,
+            1 => WOTS_MAX_DIGIT,
+            _ => u32::from(bytes[200 + chain]) % (WOTS_MAX_DIGIT + 1),
+        });
+        let values =
+            core::array::from_fn(|chain| bytes[300 + N * chain..][..N].try_into().unwrap());
+        let (mut lanes, mut scalar) = (values, values);
+        wots::chain_ends_in_lanes(&hashes, key, &digits, &mut lanes);
+        wots::chain_ends(&hashes, key, &digits, &mut scalar);
+        assert_eq!(lanes, scalar, "seed {seed}");
+    }
+}
+
 #[test]
 fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
     use crate::backend::KeyedBlake2b;

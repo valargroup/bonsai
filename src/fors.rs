@@ -8,6 +8,19 @@ pub(crate) fn public_key_from_signature(
     digest: &MessageDigest,
     signature: &mut Reader,
 ) -> Node {
+    #[cfg(feature = "simd")]
+    if crate::lanes::available() {
+        return public_key_in_lanes(hashes, digest, signature);
+    }
+    public_key_tree_by_tree(hashes, digest, signature)
+}
+
+/// [`public_key_from_signature`], one tree after another.
+pub(crate) fn public_key_tree_by_tree(
+    hashes: &Hashes,
+    digest: &MessageDigest,
+    signature: &mut Reader,
+) -> Node {
     let key = Position::new(0, digest.index);
     let mut roots = [[0; N]; FORS_TREES];
     for (tree, root) in roots.iter_mut().enumerate() {
@@ -18,6 +31,49 @@ pub(crate) fn public_key_from_signature(
             key.fors_node(height, index)
         });
     }
+    compress_roots(hashes, key, &roots)
+}
+
+/// [`public_key_tree_by_tree`] with the eighteen trees in SIMD lanes: all leaves at once, then
+/// each height of all paths at once, with the same hashes at the same addresses as
+/// [`fold_path`]. Reads the signature in the same order and allocates nothing.
+#[cfg(feature = "simd")]
+pub(crate) fn public_key_in_lanes(
+    hashes: &Hashes,
+    digest: &MessageDigest,
+    signature: &mut Reader,
+) -> Node {
+    use crate::hash::{truncate, write_input};
+    let key = Position::new(0, digest.index);
+    let mut inputs = [[0; 64]; FORS_TREES];
+    let mut digests = [[0; 32]; FORS_TREES];
+    let mut indices = [0; FORS_TREES];
+    let mut paths = [&[][..]; FORS_TREES];
+    for (tree, input) in inputs.iter_mut().enumerate() {
+        indices[tree] = first_leaf(tree) + digest.fors_leaves[tree];
+        write_input(
+            input,
+            &key.fors_node(0, indices[tree]),
+            &[signature.take(N)],
+        );
+        paths[tree] = signature.take(FORS_HEIGHT * N);
+    }
+    hashes.f_many(&inputs, &mut digests);
+    for (height, offset) in (1..).zip((0..FORS_HEIGHT * N).step_by(N)) {
+        for (tree, input) in inputs.iter_mut().enumerate() {
+            let node = &digests[tree][..N];
+            let sibling = &paths[tree][offset..offset + N];
+            let pair = if indices[tree] & 1 == 0 {
+                [node, sibling]
+            } else {
+                [sibling, node]
+            };
+            indices[tree] >>= 1;
+            write_input(input, &key.fors_node(height, indices[tree]), &pair);
+        }
+        hashes.h_many(&inputs, &mut digests);
+    }
+    let roots = core::array::from_fn(|tree| truncate(&digests[tree]));
     compress_roots(hashes, key, &roots)
 }
 
