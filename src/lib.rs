@@ -3,6 +3,8 @@
 //!
 //! [`verify`] and [`is_canonical`] need no allocation and no standard library. The `sign`
 //! feature adds the reference signer, `SigningKey`. The default `std` feature enables `sign`.
+//! The `simd` feature, which needs Rust 1.95, hashes independent inputs in SIMD lanes on CPUs
+//! that support it and changes no output.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -16,6 +18,8 @@ mod backend;
 mod canonical;
 mod fors;
 mod hash;
+#[cfg(feature = "simd")]
+mod lanes;
 pub mod params;
 #[cfg(feature = "sign")]
 mod sign;
