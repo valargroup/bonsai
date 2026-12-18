@@ -1,7 +1,7 @@
 -- Hand-written: the functions that fv/scripts/extract.sh leaves without a body. They are the
--- methods of `src/blake2_core.rs`, which call the `blake2` crate, and functions of `core` that
--- the Aeneas library does not model. The template FunsExternal_Template.lean, which extract.sh
--- writes to target/aeneas/, has the declarations they replace.
+-- methods of `src/blake2_core.rs`, which call the `blake2` crate, and functions of `core` and
+-- `alloc` that the Aeneas library does not model. The template FunsExternal_Template.lean, which
+-- extract.sh writes to target/aeneas/, has the declarations they replace.
 import Aeneas
 import Extracted.Types
 import BonsaiSpec.Concrete.Blake2
@@ -11,35 +11,42 @@ import Refinement.Bytes
 # External functions
 
 `Extracted/Funs.lean` imports this file. It defines every function that the generated model
-calls and that Aeneas does not translate. Each definition is a statement about Rust code that
-no proof checks: together with `Extracted/TypesExternal.lean` and `Refinement/Bytes.lean` this
-file is the trusted part of the model.
+calls and that Aeneas does not translate. The template of `fv/scripts/extract.sh` also declares
+four methods of iterator impls of `core` that no generated definition calls, since
+`-filter-trait-methods` drops them from the impls: the `fold` of `array::IntoIter`,
+`RangeInclusive` and `slice::Iter`, and the `find_map` of `slice::Iter`. Each definition is a
+statement about Rust code that no proof checks: together with `Extracted/TypesExternal.lean` and
+`Refinement/Bytes.lean` this file is the trusted part of the model.
 
 Each definition states the following about its Rust function, for all arguments:
 
 - if the definition returns `ok v`, the Rust function returns `v`;
 - if the Rust function panics, the definition fails.
 
-A definition may fail where the Rust function returns: there it says nothing. Four kinds of
+A definition may fail where the Rust function returns: there it says nothing. Five kinds of
 definitions do. `Blake2s::finalize_into` fails on an empty last block. `Blake2b::compress` fails
 after `update`, `Blake2b::finalize_into` without bytes written and on a keyed state whose first
 block is not its key, and both they and `Blake2b::update` on a state that is used up.
 `RangeFrom::next` and the sum of `u32` values fail on an integer overflow, where Rust panics only
-if overflow checks are on. `as_flattened` fails for a slice whose elements together are more than
-the largest `usize`, which no Rust slice holds. The refinement theorem shows that the model of the
-verifier returns `ok`, so every call it makes returns `ok`, and the Rust verifier makes the same
-calls with the same results.
+if overflow checks are on. `split_off_mut` fails for a range that is not `..end`. `as_flattened`
+fails for a slice whose elements together are more than the largest `usize`, which no Rust slice
+holds. A refinement theorem shows that the model of a Rust function returns `ok`, so every call it
+makes returns `ok`, and the Rust function makes the same calls with the same results.
+
+The last section defines the functions of `core` and `alloc` that the signer adds.
 
 ## The BLAKE2 boundary
 
 `src/blake2_core.rs` holds the only code that calls the `blake2` crate: the BLAKE2s state
 `Blake2s` with `personalized`, `compress` and `finalize_into`, and the BLAKE2b state `Blake2b`
-with `new`, `compress`, `update`, `finalize_into` and its derived `clone`. The extraction
-leaves the module out, and each method is defined here as RFC 7693 BLAKE2 of
+with `new`, `compress`, `update`, `finalize_into` and its derived `clone`. The extraction leaves
+the module out, and each method is defined here as RFC 7693 BLAKE2 of
 `BonsaiSpec/Concrete/Blake2.lean` on the bytes that the state has taken. Everything that builds
 these bytes is Rust code that the model translates: the seed block of `Hashes::new`, the last block
 of `Hashes::f_into` and `Hashes::h`, the input of `Hashes::t` and of `PersonalizedBlake2b512`, the
-truncation to 20 bytes and the first block of the digit hash in `DigitSearch::new`.
+truncation to 20 bytes, the first block of the digit hash in `DigitSearch::new`, and for the
+signer the key block, the checks on the key and the prefix, and the input of `KeyedBlake2b` in
+`src/backend.rs`.
 
 A BLAKE2 state of the model is its parameters and the bytes it has taken
 (`Extracted/TypesExternal.lean`). A method that finalizes a state is defined as the one-shot hash,
@@ -295,5 +302,117 @@ zpq_blake2_160::blake2_core::Blake2b}::clone], the derived `Clone`: a copy of th
 def blake2_core.Blake2b.Insts.CoreCloneClone.clone (self : blake2_core.Blake2b) :
     Result blake2_core.Blake2b :=
   ok self
+
+/-! ## Functions of `core` and `alloc` that the signer adds -/
+
+/-- [core::iter::traits::iterator::Iterator::find_map], the default method:
+
+```rust
+self.try_fold((), check(f)).break_value()
+```
+
+where `check(f)` breaks with `x` when `f` returns `Some(x)` and continues on `None`, and the
+default `try_fold` is
+
+```rust
+let mut accum = init;
+while let Some(x) = self.next() {
+    accum = f(accum, x)?;
+}
+try { accum }
+```
+
+It returns the first `Some` that `f` returns on the elements in order, or `None` after the last
+element, and leaves the iterator after the last element it took. The signer calls it on
+`RangeInclusive<u16>`, whose `try_fold` is specialized: it takes the same elements in the same
+order and leaves the same iterator. -/
+def core.iter.traits.iterator.Iterator.find_map.default {Self : Type _} {B : Type _}
+    {F : Type _} {Clause0_Item : Type _}
+    (IteratorInst : core.iter.traits.iterator.Iterator Self Clause0_Item)
+    (opsfunctionFnMutFTupleClause0_ItemOptionInst :
+      core.ops.function.FnMut F Clause0_Item (Option B))
+    (self : Self) (f : F) : Result ((Option B) × Self) :=
+  loop
+    (fun ((iter, f) : Self × F) => do
+      let (o, iter1) ← IteratorInst.next iter
+      match o with
+      | none => ok (done (none, iter1))
+      | some x =>
+        let (r, f1) ← opsfunctionFnMutFTupleClause0_ItemOptionInst.call_mut f x
+        match r with
+        | some b => ok (done (some b, iter1))
+        | none => ok (cont (iter1, f1)))
+    (self, f)
+
+/-- [core::num::{u32}::count_ones]: the number of one bits of `self`, the sum of its 32 bits. -/
+def core.num.U32.count_ones (self : Std.U32) : Result Std.U32 :=
+  ok ⟨BitVec.ofNat 32 ((List.range 32).map fun j => self.val / 2 ^ j % 2).sum⟩
+
+/-- [core::slice::{[T]}::split_off_mut], for a range whose bound is `End`, that is `..end`:
+
+```rust
+let (direction, split_index) = split_point_of(range)?;
+if split_index > self.len() {
+    return None;
+}
+let (front, back) = mem::take(self).split_at_mut(split_index);
+match direction {
+    Direction::Front => {
+        *self = back;
+        Some(front)
+    }
+    ..
+}
+```
+
+`split_point_of` gives `(Direction::Front, end)` for the bound `(End, end)`, which is the bound
+of a range `..end` (`RangeTo::bound`, translated in `Extracted/Funs.lean`). `self` is a mutable
+reference to a mutable slice. The model takes the slice and returns three values: the result,
+the slice that `self` holds afterwards, and the function that gives the whole slice back from
+the final values of these two.
+
+- For `end` at most the length, the result is the first `end` elements and `self` holds the
+  rest. The whole slice is then the final front followed by the final rest. The two keep their
+  lengths; for other lengths the function returns the slice unchanged.
+- For a larger `end`, the result is `None` and `self` keeps the slice.
+
+The model fails for the bounds `StartInclusive` and `EndInclusive`, which it does not
+describe. -/
+def core.slice.Slice.split_off_mut {T : Type _} {R : Type _}
+    (opsrangeOneSidedRangeRUsizeInst : core.ops.range.OneSidedRange R Std.Usize)
+    (self : Slice T) (range : R) :
+    Result ((Option (Slice T)) × (Slice T) × (Slice T → Option (Slice T) → Slice T)) := do
+  let (bound, split_index) ← opsrangeOneSidedRangeRUsizeInst.bound range
+  match bound with
+  | .End =>
+    if hle : split_index.val ≤ self.length then
+      ok (some (Slice.from (self.val.take split_index.val) (by scalar_tac)),
+        Slice.from (self.val.drop split_index.val) (by scalar_tac),
+        fun rest front =>
+          match front with
+          | some front =>
+            if h : front.length = split_index.val ∧
+                rest.length = self.length - split_index.val then
+              Slice.from (front.val ++ rest.val) (by
+                have := self.property
+                simp only [Slice.length] at h hle
+                simp only [List.length_append]
+                omega)
+            else self
+          | none => self)
+    else ok (none, self, fun self' _ => self')
+  | _ => fail .panic
+
+/-- [alloc::vec::{alloc::vec::Vec<T>}::as_slice]: the elements of the vector as a slice. -/
+def alloc.vec.Vec.as_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
+    Result (Slice T) :=
+  ok (alloc.vec.Vec.deref self)
+
+/-- [alloc::vec::{alloc::vec::Vec<T>}::as_mut_slice]: the elements of the vector as a mutable
+slice, `&mut self[..]`, as the library's `Vec::deref_mut`: the slice, and the vector of the slice
+written back. -/
+def alloc.vec.Vec.as_mut_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
+    Result ((Slice T) × (Slice T → alloc.vec.Vec T)) :=
+  ok (alloc.vec.Vec.deref_mut self)
 
 end zpq_blake2_160

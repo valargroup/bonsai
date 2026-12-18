@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates the Aeneas output in fv/Extracted/ from the crate in src/: the Lean model of the
-# verifier, `verify` of src/verify.rs and every function it calls.
+# verifier (`verify` of src/verify.rs) and of the signer (`SigningKey::sign` of src/sign.rs),
+# with every function they call.
 #
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh           # rewrite the generated files
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh --check   # fail if they are out of date
@@ -26,37 +27,79 @@ CHARON_VERSION="0.1.338"
 RUST_TOOLCHAIN="nightly-2026-11-25"
 GENERATED=(Types.lean Funs.lean)
 TEMPLATES=(TypesExternal_Template.lean FunsExternal_Template.lean)
-# The root of the translation. Charon translates it and the functions it calls.
+# The roots of the translation. Charon translates them and the functions they call.
+#   verify::verify  the verifier.
+#   sign::_::sign   SigningKey::sign, the signer. `_` stands for the impl block of SigningKey,
+#                   which a Charon pattern cannot name. It passes sign_choosing a closure that
+#                   calls honest_counter rather than the function itself: Aeneas does not
+#                   translate a function passed as a value ("Arrow types are not supported yet").
 START_FROM=(
   'zpq_blake2_160::verify::verify'
+  'zpq_blake2_160::sign::_::sign'
 )
 # The modules left without bodies, which fv/Extracted/TypesExternal.lean and
 # fv/Extracted/FunsExternal.lean define by hand: the code that calls the blake2 crate.
 #   blake2_core            src/blake2_core.rs: the types Blake2s and Blake2b, the derived `clone`
 #                          of Blake2b, and their methods (`personalized`, `compress`,
 #                          `finalize_into`; `new`, `compress`, `update`, `finalize_into`), which
-#                          call the core API of the blake2 crate. Hashes, PersonalizedBlake2b512
-#                          and DigitSearch build their blocks in Rust and hash them with these
-#                          methods.
+#                          call the core API of the blake2 crate. Hashes, PersonalizedBlake2b512,
+#                          DigitSearch and the KeyedBlake2b of the signer (src/backend.rs) build
+#                          their blocks in Rust and hash them with these methods.
 OPAQUE=(
   'zpq_blake2_160::blake2_core'
 )
-# The functions of other crates that are translated with their bodies. Charon leaves the items of
-# other crates without bodies unless a pattern includes them. Each item below has a body that
-# Aeneas translates, so the model has the Rust code itself and fv/Extracted/FunsExternal.lean
-# does not define it by hand:
+# The functions and the type of other crates that are translated with their bodies. Charon leaves
+# the items of other crates without bodies unless a pattern includes them. Each item below has
+# a body that Aeneas translates, so the model has the Rust code itself and
+# fv/Extracted/FunsExternal.lean does not define it by hand:
+#   zeroize::Zeroizing                the wrapper type, a struct with one field
+#   zeroize::_::{new,deref,deref_mut} Zeroizing::new and its Deref and DerefMut impls
+#   core::bool::_::then_some          bool::then_some
+#   core::option::_::as_ref           Option::as_ref
 #   core::option::_::branch           `?` on an Option: `Try::branch`
-# The other items of `core` that the model names stay without bodies. With a pattern for it,
-# Aeneas fails on each of `as_flattened`, `Result::ok` and `u8: TryFrom<usize>`, and it
-# translates `Option: FromResidual` to a call of the intrinsic `assume`, which has no body.
+#   core::ops::range::_::{bound,start_bound,end_bound}
+#                                     the bounds of RangeTo, which split_off_mut takes
+#   core::ops::bit::_::bitand         `&u32 & u32`
+# The other items of `core` and `alloc` that the model names stay without bodies. With a pattern
+# for it, Aeneas fails on each of `Iterator::find_map`, `split_off_mut`, `as_flattened`,
+# `Vec::as_slice`, `Vec::as_mut_slice`, `Result::ok` and `u8: TryFrom<usize>`, it translates
+# `u32::count_ones` to a call of the intrinsic `ctpop` and `Option: FromResidual` to a call of the
+# intrinsic `assume`, which have no body.
 INCLUDE=(
+  'zeroize::Zeroizing'
+  'zeroize::_::new'
+  'zeroize::_::deref'
+  'zeroize::_::deref_mut'
+  'core::bool::_::then_some'
+  'core::option::_::as_ref'
   'core::option::_::branch'
+  'core::ops::range::_::bound'
+  'core::ops::range::_::start_bound'
+  'core::ops::range::_::end_bound'
+  'core::ops::bit::_::bitand'
 )
-# The crate as a verifier: no `sign` feature and no standard library.
-CARGO_ARGS=(--no-default-features --lib)
+# The items left out of the translation:
+#   {impl zeroize::Zeroize for _}  the impls of the trait `Zeroize`: for `Z: DefaultIsZeroes`, for
+#                                  `[Z; N]` and for `Vec<Z>`. No translated function calls
+#                                  `zeroize`: the model has no drops, so the wipes of `Zeroizing`
+#                                  and of the `Drop` impls are not in it. `Zeroizing::new`, `deref`
+#                                  and `deref_mut` take the impls only through the bound
+#                                  `Z: Zeroize`, which --remove-unused-clauses drops (see
+#                                  CHARON_FLAGS).
+EXCLUDE=(
+  'zeroize::{impl zeroize::Zeroize for _}'
+)
+# --remove-unused-clauses drops the trait bounds that no translated body uses. Here these are the
+# bounds `Z: Zeroize` of `Zeroizing`'s methods, and without them no translated item names the
+# impls of EXCLUDE.
+CHARON_FLAGS=(--remove-unused-clauses)
+# The crate with the signer, without the standard library and without the `trace` feature: the
+# signer fills the leaves of a tree on one thread, and its stopwatch is `trace::NoClock`, a unit
+# struct whose laps are the unit struct `trace::Nanos`, so the model measures no time.
+CARGO_ARGS=(--no-default-features --features sign --lib)
 # -filter-trait-methods drops the methods of a trait impl that the trait's model in the Aeneas
-# Lean library has no field for (`zip`, `fold` and `sum` of `Iterator`). The model calls these
-# methods directly, not through the impl.
+# Lean library has no field for (`zip`, `fold`, `sum` and `find_map` of `Iterator`). The model
+# calls these methods directly, not through the impl.
 AENEAS_ARGS=(-backend lean -split-files -use-lean-modules false -subdir Extracted
   -filter-trait-methods -no-progress-bar -abort-on-error)
 
@@ -104,7 +147,7 @@ trap 'rm -rf "$work"' EXIT
 # --sysroot default: the standard library as rustup distributes it. Without the flag Charon
 # builds a sysroot with `cargo miri setup` when Miri is installed, so the output would depend
 # on the machine.
-charon_args=(cargo --preset=aeneas --sysroot default)
+charon_args=(cargo --preset=aeneas --sysroot default "${CHARON_FLAGS[@]}")
 for root in "${START_FROM[@]}"; do
   charon_args+=(--start-from "$root")
 done
@@ -113,6 +156,9 @@ for item in "${OPAQUE[@]}"; do
 done
 for item in "${INCLUDE[@]}"; do
   charon_args+=(--include "$item")
+done
+for item in "${EXCLUDE[@]}"; do
+  charon_args+=(--exclude "$item")
 done
 charon_args+=(--dest-file "$work/bonsai.llbc" -- "${CARGO_ARGS[@]}")
 
@@ -135,10 +181,11 @@ if sed 's/\x1b\[[0-9;]*m//g' "$work/aeneas.log" | grep -q '^\[Error'; then
 fi
 
 header="-- Generated by fv/scripts/extract.sh from src/ with Aeneas $AENEAS_RELEASE (Charon $CHARON_VERSION):
---   charon cargo --preset=aeneas --sysroot default \\
+--   charon cargo --preset=aeneas --sysroot default ${CHARON_FLAGS[*]} \\
 $(printf -- "--     --start-from '%s' \\\\\n" "${START_FROM[@]}")
 $(printf -- "--     --opaque '%s' \\\\\n" "${OPAQUE[@]}")
 $(printf -- "--     --include '%s' \\\\\n" "${INCLUDE[@]}")
+$(printf -- "--     --exclude '%s' \\\\\n" "${EXCLUDE[@]}")
 --     --dest-file bonsai.llbc \\
 --     -- ${CARGO_ARGS[*]}
 --   aeneas ${AENEAS_ARGS[*]} -dest . bonsai.llbc
