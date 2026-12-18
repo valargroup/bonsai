@@ -4,6 +4,7 @@
 //! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
 //! seeds on drop but is not hardened against side channels or fault injection.
 use crate::backend::KeyedBlake2b;
+use crate::blake2_core::Blake2b;
 use crate::hash::{
     message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
 };
@@ -15,7 +16,6 @@ use crate::params::{
 use crate::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
 use crate::{fors, wots};
 use alloc::{boxed::Box, vec, vec::Vec};
-use blake2::{Blake2b512, Digest};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Every level of a Merkle tree, leaves first, root last.
@@ -58,7 +58,10 @@ pub(crate) fn derive_secrets(
     key: &[u8; 2 * N],
     mode: KeyMode,
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
-    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
+    let mut parameters = [0; 64];
+    let mut hash = Blake2b::new(0, &[]);
+    hash.update(&PARAMETER_BLOCK);
+    hash.finalize_into(&mut parameters);
     let derive = |role: u8| {
         let mut mac = KeyedBlake2b::new(&key[..], &[mode as u8, role]);
         mac.update(&parameters);

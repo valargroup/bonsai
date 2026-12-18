@@ -84,7 +84,7 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiSpec/Security/`](BonsaiSpec/Security) | The random-oracle declaration, the EU-CMA experiment, the hash-function notions, the compression model, the assumptions and the security statements |
 | [`BonsaiProof/`](BonsaiProof) | The proofs, one folder per layer: `Generic/` and `Numerics/` (no scheme), `Scheme/` (lemmas about the specification), `StandardModel/` (T6), `ROM/` (T8, T9) and `Compression/` (T10) |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | The release theorems, each at its full type with a one-line proof |
-| [`Extracted/`](Extracted) | The Lean model of the Rust verifier and signer: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
+| [`Extracted/`](Extracted) | The Lean model of the Rust verifier, signer and key generation: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
 | [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean` and `Readers.lean`, which read Rust bytes and signing keys as values of the specification |
 | [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
 | [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
@@ -129,20 +129,23 @@ The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q /
 | --- | --- | --- |
 | `verify_refines` | `verify` | For all four byte slices, `verify` returns the verdict of the specification's `verify`, without a panic. |
 | `sign_refines` | `SigningKey::sign` | For every key that satisfies `KeyBuilt`, every message and every context, `sign` returns `Ok` with the encoding of the specification's signature under `secretKeyOf key`, `Err(ContextTooLong)` for a context of more than 255 bytes, and panics when a counter search exhausts its 2^32 counters, where the specification fails with `counterExhausted`. |
+| `key_gen_refines` | `SigningKey::build` | For every mode, 40-byte secret and public seed, `build` returns a key without a panic. The key satisfies `KeyBuilt`, `secretKeyOf key` is `keyGen` of the same inputs, its public key is the encoding of the public key of `keyGen`, and the secret holds 40 zero bytes afterwards. |
+| `key_gen_sign_refines` | `build`, then `sign` | The key that `build` returns signs as the key of `keyGen`, with no premise. |
+| `leaf_chunks_refine` | `fill` of `SigningKey::leaves` | With `std`, the call of `fill` on chunk `i` writes chunk `i` of the leaves of the model. |
 
-So the Rust verifier accepts exactly the signatures that the specification accepts.
+So the Rust verifier accepts exactly the signatures that the specification accepts. With `completeness`, the theorems also give one about the Rust code alone: the Rust verifier accepts every signature that the Rust signer makes with a key of `build`, for a context of at most 255 bytes.
 
 The code that builds the bytes each BLAKE2 call takes is in the model, so these bytes are proven, not trusted. The theorems speak about the Rust code if these trusted parts are correct:
 
 - Charon and Aeneas translate the Rust code faithfully, including the items of `core` and `zeroize` that `scripts/extract.sh` translates from their source, and the Aeneas Lean library models the functions of `core` and `alloc` that the model calls.
-- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` and `alloc` that the Aeneas library lacks. `Refinement/Bytes.lean` reads Rust byte slices and arrays as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
-- The `blake2` crate computes RFC 7693 BLAKE2. The Rust compiler and the Lean kernel are correct.
+- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` and `alloc` that the Aeneas library lacks. For key generation they also define `PARAMETER_BLOCK`, the 171 bytes of `PUBLISHED_PARAMETER_BLOCK` (a compile-time `assert!` checks that the two are equal), and `drop(input)` of `build`, which wipes the secret. `Refinement/Bytes.lean` reads Rust byte slices and arrays as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
+- The `blake2` crate computes RFC 7693 BLAKE2, `zeroize` writes zeros, and `std::thread::scope` runs each call of `fill` once and returns after all of them. The Rust compiler and the Lean kernel are correct.
 
 Not covered:
 
-- Key generation: `sign_refines` takes the key as given, and `KeyBuilt` states what it assumes.
 - The wipes that implicit drops run, such as those of `Zeroizing` and of the BLAKE2 states: the model has no implicit drops.
 - `is_canonical` and the feature `trace`.
+- The threads of a custody build with `std`, beyond `leaf_chunks_refine`.
 - The code of the `blake2` crate, time, memory use and side channels.
 
 ## Checks

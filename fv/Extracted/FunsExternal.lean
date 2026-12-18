@@ -1,7 +1,8 @@
 -- Hand-written: the functions that fv/scripts/extract.sh leaves without a body. They are the
--- methods of `src/blake2_core.rs`, which call the `blake2` crate, and functions of `core` and
--- `alloc` that the Aeneas library does not model. The template FunsExternal_Template.lean, which
--- extract.sh writes to target/aeneas/, has the declarations they replace.
+-- methods of `src/blake2_core.rs`, which call the `blake2` crate, functions of `core` and
+-- `alloc` that the Aeneas library does not model, and two items of key generation. The template
+-- FunsExternal_Template.lean, which extract.sh writes to target/aeneas/, has the declarations
+-- they replace.
 import Aeneas
 import Extracted.Types
 import BonsaiSpec.Concrete.Blake2
@@ -14,9 +15,13 @@ import Refinement.Bytes
 calls and that Aeneas does not translate. The template of `fv/scripts/extract.sh` also declares
 four methods of iterator impls of `core` that no generated definition calls, since
 `-filter-trait-methods` drops them from the impls: the `fold` of `array::IntoIter`,
-`RangeInclusive` and `slice::Iter`, and the `find_map` of `slice::Iter`. Each definition is a
-statement about Rust code that no proof checks: together with `Extracted/TypesExternal.lean` and
-`Refinement/Bytes.lean` this file is the trusted part of the model.
+`RangeInclusive` and `slice::Iter`, and the `find_map` of `slice::Iter`. It declares as well the
+`Drop` impls of `SigningKey` and `SecretInput`, which no generated definition calls either: the
+model has no implicit drops, and the one explicit drop is `core::mem::drop` below.
+
+Each definition is a statement about Rust code that no proof checks: together with
+`Extracted/TypesExternal.lean` and `Refinement/Bytes.lean` this file is the trusted part of the
+model.
 
 Each definition states the following about its Rust function, for all arguments:
 
@@ -33,7 +38,8 @@ fails for a slice whose elements together are more than the largest `usize`, whi
 holds. A refinement theorem shows that the model of a Rust function returns `ok`, so every call it
 makes returns `ok`, and the Rust function makes the same calls with the same results.
 
-The last section defines the functions of `core` and `alloc` that the signer adds.
+The last two sections define the functions of `core` and `alloc` that the signer adds, and the
+parameter block and the one drop of key generation.
 
 ## The BLAKE2 boundary
 
@@ -414,5 +420,60 @@ written back. -/
 def alloc.vec.Vec.as_mut_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
     Result ((Slice T) × (Slice T → alloc.vec.Vec T)) :=
   ok (alloc.vec.Vec.deref_mut self)
+
+/-! ## Key generation
+
+`SigningKey::build` adds two items: the constant `PARAMETER_BLOCK`, which Rust evaluates at
+compile time with loops that Aeneas does not translate, and the call `drop(input)`. -/
+
+/-- [zpq_blake2_160::params::PARAMETER_BLOCK]: the 171 bytes of `PUBLISHED_PARAMETER_BLOCK` in
+`src/params.rs`, one line here for each line there. The Rust constant is computed from the
+parameters and the labels, and the compile-time `assert!` at the end of its initializer checks
+that it equals `PUBLISHED_PARAMETER_BLOCK` byte by byte. -/
+def params.PARAMETER_BLOCK : Result (Array Std.U8 171#usize) :=
+  ok (Array.make 171#usize [
+    0x00#u8, 0x00#u8, 0x00#u8, 0x14#u8,  -- 20
+    0x00#u8, 0x00#u8, 0x00#u8, 0x12#u8,  -- 18
+    0x00#u8, 0x00#u8, 0x00#u8, 0x0a#u8,  -- 10
+    0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8,  -- 0
+    0x00#u8, 0x00#u8, 0x00#u8, 0x03#u8,  -- 3
+    0x00#u8, 0x00#u8, 0x00#u8, 0x08#u8,  -- 8
+    0x00#u8, 0x00#u8, 0x00#u8, 0x07#u8,  -- 7
+    0x00#u8, 0x00#u8, 0x00#u8, 0x08#u8,  -- 8
+    0x00#u8, 0x00#u8, 0x00#u8, 0x07#u8,  -- 7
+    0x00#u8, 0x00#u8, 0x00#u8, 0x10#u8,  -- 16
+    0x00#u8, 0x00#u8, 0x00#u8, 0x09#u8,  -- 9
+    0x00#u8, 0x00#u8, 0x00#u8, 0x03#u8,  -- 3
+    0x00#u8, 0x00#u8, 0x00#u8, 0x35#u8,  -- 53
+    0x00#u8, 0x00#u8, 0x00#u8, 0xe8#u8,  -- 232
+    0x00#u8, 0x00#u8, 0x00#u8, 0x01#u8,  -- 1
+    0x00#u8, 0x00#u8, 0x00#u8, 0x04#u8,  -- 4
+    0x00#u8, 0x00#u8, 0x00#u8, 0x10#u8,  -- label length 16
+    0x5a#u8, 0x50#u8, 0x51#u8, 0x4d#u8, 0x53#u8, 0x47#u8, 0x76#u8, 0x31#u8,  -- "ZPQMSGv1"
+    0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8,  -- zero padding
+    0x00#u8, 0x00#u8, 0x00#u8, 0x10#u8,  -- label length 16
+    0x5a#u8, 0x50#u8, 0x51#u8, 0x44#u8, 0x47#u8, 0x53#u8, 0x76#u8, 0x31#u8,  -- "ZPQDGSv1"
+    0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8,  -- zero padding
+    0x00#u8, 0x00#u8, 0x00#u8, 0x10#u8,  -- label length 16
+    0x5a#u8, 0x50#u8, 0x51#u8, 0x52#u8, 0x4e#u8, 0x44#u8, 0x76#u8, 0x31#u8,  -- "ZPQRNDv1"
+    0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8,  -- zero padding
+    0x00#u8, 0x00#u8, 0x00#u8, 0x08#u8,  -- label length 8
+    0x5a#u8, 0x50#u8, 0x51#u8, 0x57#u8, 0x4f#u8, 0x54#u8, 0x76#u8, 0x31#u8,  -- "ZPQWOTv1"
+    0x00#u8, 0x00#u8, 0x00#u8, 0x10#u8,  -- label length 16
+    0x5a#u8, 0x50#u8, 0x51#u8, 0x50#u8, 0x52#u8, 0x4e#u8, 0x76#u8, 0x31#u8,  -- "ZPQPRNv1"
+    0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8, 0x00#u8,  -- zero padding
+    0x00#u8, 0x00#u8, 0x00#u8, 0x0b#u8,  -- label length 11
+    0x42#u8, 0x4c#u8, 0x41#u8, 0x4b#u8, 0x45#u8, 0x32#u8, 0x73#u8, 0x2d#u8,  -- "BLAKE2s-"
+    0x32#u8, 0x35#u8, 0x36#u8  -- "256"
+    ] (by rfl))
+
+/-- [core::mem::drop], for a `SecretInput`, the one value that the model drops: the call
+`drop(input)` of `SigningKey::build`. Dropping a `SecretInput` runs its `Drop` impl,
+`self.0.zeroize()`, which writes zero over each of the 40 bytes that it borrows (`zeroize` of
+`[u8; 40]`). The generated call binds the result as the new value of those bytes, so the definition
+returns 40 zero bytes. The template declares `drop` for every type with the result `()`; the model
+calls it on this one type only. -/
+def core.mem.drop (_input : sign.SecretInput) : Result sign.SecretInput :=
+  ok (Array.repeat 40#usize 0#u8)
 
 end zpq_blake2_160
