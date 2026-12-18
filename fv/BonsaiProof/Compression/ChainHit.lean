@@ -28,20 +28,12 @@ answer whose answer has the target digest of the tweak of the link.
   number of these finals.
 - `hitB₀`: the final is in the table of `s₀`. The answer of the link is one of `cvs`.
 
-**Counting.** The number of links with one chaining value is at most one plus the number of
-*redundant* links with it: links whose answer is the answer of an older link (`length_lnk_le`).
-A redundant link is charged by the finals at its chaining value, at most `K` (`hK`), so the
-weights of `hitF` add up to at most `ε` times the number of finals plus `K` times the number of
-redundant links (`hitSum_wF_le`). The expected number of redundant links and of finals whose
-answer is a target digest are again bounded by `tsum_hitCount_le`.
-
-**Statement** (`prEvent_chainWin_le`). In a run that samples at most `q` points with a
-non-honest owner, with `ε` the probability of a digest and `δ` that of a chaining value:
-
-`Pr[ChainWin] ≤ ε · E[#finals] + ε · K · δ · q² + |cvs| · δ · q + δ · q · |digs| · ε · q`.
-
-The first term is a class count. No term is a birthday bound `δ · q²` alone: the pairs of links
-are multiplied by `ε · K`.
+**Counting.** Write F and L for the expected numbers of fresh finals and links. The forward
+weight admits two bounds. There is one ordinary trial per final plus K for every redundant link,
+and there are at most K trials per link in all. Interpolating these bounds reserves a fraction
+b = δ q |digs| of F for finals evaluated before their links. The links pay for everything else,
+including hits of the initial table, under the numerical hypotheses of `prEvent_chainWin_le`.
+The result is ε times the count of any class containing the links and finals.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -555,13 +547,16 @@ theorem sum_map_count_comm (X D : List C) :
     rw [List.map_cons, List.sum_cons, ih, h1, List.sum_map_add, sum_map_ite_eq_count, add_comm]
 
 omit [DecidableEq Y] in
-/-- The sum of the weights of the finals of the end `l` of the log. -/
-theorem hitSum_wF_le_aux (ε : ℝ≥0∞) (s : OwnedCache Ω spec) (l₁ l : List (Ω × ι))
+/-- Charge a final a base rate plus the multiplicity of its state in a list of links.
+Use the redundant links with base one, or all links with base zero. -/
+theorem hitSum_wF_le_aux (ε : ℝ≥0∞) (s : OwnedCache Ω spec) (base : ℕ) (states : List C)
+    (hlinks : ∀ c, (lnk honest s₀ lk out s s.log c).length ≤ base + states.count c)
+    (l₁ l : List (Ω × ι))
     (hl : s.log = l₁ ++ l) :
     hitSum (afterW honest s₀ (wF honest s₀ lk out fin ε)) s l ≤
-      ε * (((l.countP (isFinE honest s₀ fin) +
+      ε * (((base * l.countP (isFinE honest s₀ fin) +
         ((l.filterMap (finCv honest s₀ fin)).map fun c =>
-          (red honest s₀ lk out s s.log).count c).sum : ℕ) : ℝ≥0∞)) := by
+          states.count c).sum : ℕ) : ℝ≥0∞)) := by
   induction l generalizing l₁ with
   | nil => simp [hitSum]
   | cons e l ih =>
@@ -606,15 +601,15 @@ theorem hitSum_wF_le_aux (ε : ℝ≥0∞) (s : OwnedCache Ω spec) (l₁ l : Li
         rw [hn, hf]
         rfl
       have hterm : afterW honest s₀ (wF honest s₀ lk out fin ε) (s.cut l) e ≤
-          ε * ((1 + (red honest s₀ lk out s s.log).count c : ℕ) : ℝ≥0∞) := by
+          ε * ((base + states.count c : ℕ) : ℝ≥0∞) := by
         unfold afterW
         rw [ite_eq_left hnew]
         simp only [wF, hf, cut_log, lnk_cut]
         rw [mul_comm]
         refine mul_le_mul_right (Nat.cast_le.mpr ?_) ε
-        refine (length_lnk_le s c l).trans (Nat.add_le_add_left ?_ 1)
-        rw [hl']
-        exact count_red_le_append s c _ l
+        refine le_trans ?_ (hlinks c)
+        rw [hl', lnk, lnk, List.filter_append, List.length_append]
+        exact Nat.le_add_left _ _
       rw [List.countP_cons, List.filterMap_cons, hc, hE, List.map_cons, List.sum_cons]
       refine (add_le_add hterm ih').trans (le_of_eq ?_)
       rw [← mul_add]
@@ -663,25 +658,71 @@ theorem count_finCv_le {K : ℕ}
   exact of_decide_eq_true (List.mem_filter.mp he).2
 
 omit [DecidableEq Y] in
-/-- **The weights of the finals.** In a state whose logged points are distinct, with at most `K`
-finals at one chaining value, they add up to at most `ε` times the number of finals plus `K`
-times the number of redundant links. -/
 theorem hitSum_wF_le {K : ℕ} (ε : ℝ≥0∞)
     (hK : ∀ (d : C) (m : List ι), m.Nodup → (∀ t ∈ m, fin t = some d) → m.length ≤ K)
-    (s : OwnedCache Ω spec) (hnd : (s.log.map Prod.snd).Nodup) :
+    (s : OwnedCache Ω spec) (hnd : (s.log.map Prod.snd).Nodup)
+    (base : ℕ) (states : List C)
+    (hlinks : ∀ c, (lnk honest s₀ lk out s s.log c).length ≤ base + states.count c)
+    {n : ℕ} (hn : states.length ≤ n) :
     hitSum (afterW honest s₀ (wF honest s₀ lk out fin ε)) s s.log ≤
-      ε * ((freshClassCount honest (fun t => (fin t).isSome) s₀ s +
-        K * hitCount (after honest s₀ (hitR honest s₀ lk out)) s s.log : ℕ) : ℝ≥0∞) := by
-  refine (hitSum_wF_le_aux ε s [] s.log rfl).trans ?_
+      ε * ((base * freshClassCount honest (fun t => (fin t).isSome) s₀ s +
+        K * n : ℕ) : ℝ≥0∞) := by
+  refine (hitSum_wF_le_aux ε s base states hlinks [] s.log rfl).trans ?_
   refine mul_le_mul_right (Nat.cast_le.mpr (Nat.add_le_add_left ?_ _)) ε
   rw [sum_map_count_comm]
-  have h1 : ((red honest s₀ lk out s s.log).map fun d =>
-      (s.log.filterMap (finCv honest s₀ fin)).count d).sum ≤
-      ((red honest s₀ lk out s s.log).map fun _ => K).sum :=
+  have h1 : (states.map fun d => (s.log.filterMap (finCv honest s₀ fin)).count d).sum ≤
+      (states.map fun _ => K).sum :=
     List.sum_le_sum fun d _ => count_finCv_le hK s.log hnd d
   refine h1.trans ?_
   rw [List.map_const', List.sum_replicate, smul_eq_mul, mul_comm]
-  exact Nat.mul_le_mul_left K (length_red_le s s.log)
+  exact Nat.mul_le_mul_left K hn
+
+omit [DecidableEq ι] [DecidableEq Y] in
+theorem all_links (s : OwnedCache Ω spec) (l : List (Ω × ι)) :
+    ∃ states : List C, (∀ c, (lnk honest s₀ lk out s l c).length ≤ 0 + states.count c) ∧
+      states.length ≤ l.countP (isLinkE honest s₀ lk) := by
+  induction l with
+  | nil => exact ⟨[], fun _ => le_rfl, le_rfl⟩
+  | cons e l ih =>
+    obtain ⟨st, hc, hn⟩ := ih
+    by_cases he : isLinkE honest s₀ lk e = true
+    · cases hx : valAt out s e.2 with
+      | none =>
+        refine ⟨st, fun c => ?_, by simp [he]; omega⟩
+        simpa [lnk, List.filter_cons, he, hx] using hc c
+      | some d =>
+        refine ⟨d :: st, fun c => ?_, by simpa [List.countP_cons, he] using hn⟩
+        by_cases h : d = c
+        · subst d
+          simpa [lnk, List.filter_cons, he, hx] using hc c
+        · simpa [lnk, List.filter_cons, he, hx, List.count_cons, h] using hc c
+    · refine ⟨st, fun c => ?_, by simpa [List.countP_cons, he] using hn⟩
+      simpa [lnk, List.filter_cons, he] using hc c
+
+omit [DecidableEq ι] [DecidableEq C] [DecidableEq Y] in
+theorem count_classes_le (cls : ι → Bool)
+    (hdisj : ∀ t, (lk t).isSome = true → fin t = none)
+    (hcls : ∀ t, (lk t).isSome = true ∨ (fin t).isSome = true → cls t = true)
+    (s : OwnedCache Ω spec) :
+    freshClassCount honest (fun t => (fin t).isSome) s₀ s +
+      freshClassCount honest (fun t => (lk t).isSome) s₀ s ≤ freshClassCount honest cls s₀ s := by
+  simp only [freshClassCount]
+  induction s.log with
+  | nil => simp
+  | cons e l ih =>
+    have hd := hdisj e.2
+    have hc := hcls e.2
+    by_cases h : (lk e.2).isSome = true
+    · simp only [List.countP_cons, hd h, hc (.inl h), h, Option.isSome_none, Bool.and_false,
+        Bool.and_true, Bool.false_eq_true, ↓reduceIte]
+      omega
+    · by_cases hf : (fin e.2).isSome = true
+      · simp only [List.countP_cons, Bool.eq_false_iff.mpr h, hf, hc (.inr hf), Bool.and_false,
+          Bool.and_true, Bool.false_eq_true, ↓reduceIte]
+        omega
+      · simp only [List.countP_cons, Bool.eq_false_iff.mpr h, Bool.eq_false_iff.mpr hf,
+          Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        omega
 
 end Count
 
@@ -699,16 +740,31 @@ theorem afterW_ne_top {w₀ : OwnedCache Ω spec → ι → ℝ≥0∞} (h : ∀
   · exact h _ _
   · exact ENNReal.zero_ne_top
 
-/-- **A hash of two compressions whose final does not show its tweak.** Let the digest of a
-fresh answer of a final take each value with probability at most `ε`, and the chaining value of a
-fresh answer of a link each value with probability at most `δ`. Let at most `K` finals have one
-chaining value, and let no point be a link and a final. Run a computation from a state `s₀`
-whose logged points are cached and distinct and whose cached points are logged, such that in
-every run the links and finals that `s₀` does not hold are sampled with a non-honest owner, and
-at most `q` points are sampled with a non-honest owner. Then the probability of `ChainWin` is at
-most `ε` times the expected number of fresh finals with a non-honest owner, plus
-`ε K δ q² + |cvs| δ q + δ q |digs| ε q`. -/
-theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
+/-- The forward bound uses one trial per final plus the redundant links, or at most K
+trials per link. Reserve fraction b of the finals for the reverse order. -/
+theorem chain_budget {P F L ε σ b r k : ℝ≥0∞}
+    (h₁ : P ≤ ε * F + r * L) (h₂ : P ≤ k * L) (hb : b ≤ 1)
+    (hpay : r + σ + b * k ≤ ε) :
+    P + (σ * L + b * ε * F) ≤ ε * (F + L) := by
+  have e := tsub_add_cancel_of_le hb
+  calc
+    _ = ((1 - b) * P + b * P) + (σ * L + b * ε * F) := by rw [← add_mul, e, one_mul]
+    _ ≤ ((1 - b) * (ε * F + r * L) + b * (k * L)) + (σ * L + b * ε * F) := by gcongr
+    _ = (1 - b + b) * (ε * F) + ((1 - b) * r + σ + b * k) * L := by ring
+    _ ≤ ε * F + (r + σ + b * k) * L := by
+      rw [e, one_mul]
+      exact add_le_add le_rfl (mul_le_mul_left (add_le_add
+        (add_le_add (mul_le_of_le_one_left' (tsub_le_self : 1 - b ≤ 1)) le_rfl) le_rfl) _)
+    _ ≤ _ := by rw [mul_add]; exact add_le_add le_rfl (mul_le_mul_left hpay _)
+
+/-- A two-compression target hit costs ε per query of a class covering both links and finals.
+The setup supplies an upper bound on its target digests and on the states of its cached finals.
+The hypotheses on b and the link charge are the only numerical conditions. -/
+theorem prEvent_chainWin_le {K q : ℕ} (cls : ι → Bool)
+    (hcls : ∀ t, (lk t).isSome = true ∨ (fin t).isSome = true → cls t = true)
+    (hb : δ * q * digs.length ≤ 1)
+    (hpay : ε * K * (δ * q) + cvs.length * δ + δ * q * digs.length * (ε * K) ≤ ε)
+    (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
     (hε : ∀ x, (fin x).isSome = true → ∀ y : Y,
       Pr{let u ← ($ᵗ spec.Range x : ProbComp (spec.Range x))}[tag x u = y] ≤ ε)
     (hδ : ∀ x, (lk x).isSome = true → ∀ c : C,
@@ -727,18 +783,18 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
     Pr{let z ← (simulateQ (ownedRomImpl Ω spec) oa).run s₀}[
         ChainWin s₀ lk out fin tag dig z.2] ≤
       ε * (∑' z, Pr{let y ← (simulateQ (ownedRomImpl Ω spec) oa).run s₀}[y = z] *
-          (freshClassCount honest (fun t => (fin t).isSome) s₀ z.2 : ℝ≥0∞)) +
-        ε * K * (δ * q * q) + cvs.length * δ * q + δ * q * (digs.length * ε * q) := by
+          (freshClassCount honest cls s₀ z.2 : ℝ≥0∞)) := by
   set mx := (simulateQ (ownedRomImpl Ω spec) oa).run s₀ with hmx
+  let count (p : ι → Bool) := ∑' z, Pr{let y ← mx}[y = z] *
+    (freshClassCount honest p s₀ z.2 : ℝ≥0∞)
+  let F := count (fun t => (fin t).isSome)
+  let L := count (fun t => (lk t).isSome)
   have hB : ∀ z ∈ support mx,
       (freshClassCount honest (fun t => (lk t).isSome) s₀ z.2 : ℝ≥0∞) ≤ q := fun z hz =>
     Nat.cast_le.mpr ((freshClassCount_le_freshOtherCount honest _ s₀ z.2).trans (hq z hz))
-  have hFq : ∀ z ∈ support mx,
-      (freshClassCount honest (fun t => (fin t).isSome) s₀ z.2 : ℝ≥0∞) ≤ q := fun z hz =>
-    Nat.cast_le.mpr ((freshClassCount_le_freshOtherCount honest _ s₀ z.2).trans (hq z hz))
   -- The expected number of redundant links.
   have hR : ∑' z, Pr{let y ← mx}[y = z] *
-      (hitCount (after honest s₀ (hitR honest s₀ lk out)) z.2 z.2.log : ℝ≥0∞) ≤ δ * q * q := by
+      (hitCount (after honest s₀ (hitR honest s₀ lk out)) z.2 z.2.log : ℝ≥0∞) ≤ δ * q * L := by
     refine (tsum_hitCount_le_of_zero (w := afterW honest s₀ (wR honest s₀ lk δ))
       (fun s e h1 h2 h3 => prEvent_after_le (fun s x _ _ _ => prEvent_hitR_le hδ s x) s e h1 h2 h3)
       (afterW_ne_top fun s x => by
@@ -746,15 +802,16 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
         split_ifs
         · exact ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) hδt
         · exact ENNReal.zero_ne_top) oa hlog hcov (hitCount_after_self hlog)).trans ?_
-    refine tsum_prEvent_mul_le_of_forall_mem_support _ fun z hz => ?_
+    unfold L count
+    rw [← ENNReal.tsum_mul_left]
+    simp only [mul_left_comm (δ * q)]
+    refine tsum_mul_le_tsum_mul mx _ _ fun z hz => ?_
     refine (hitSum_wR_le δ z.2).trans ?_
-    calc (freshClassCount honest (fun t => (lk t).isSome) s₀ z.2 : ℝ≥0∞) * δ *
-          freshClassCount honest (fun t => (lk t).isSome) s₀ z.2
-        ≤ (q : ℝ≥0∞) * δ * q := mul_le_mul' (mul_le_mul' (hB z hz) le_rfl) (hB z hz)
-      _ = δ * q * q := by ring
+    rw [mul_comm δ (q : ℝ≥0∞)]
+    exact mul_le_mul_left (mul_le_mul_left (hB z hz) δ) _
   -- The expected number of finals whose answer has a target digest.
   have hP : ∑' z, Pr{let y ← mx}[y = z] *
-      ((preFin honest s₀ fin tag digs z.2 z.2.log).length : ℝ≥0∞) ≤ digs.length * ε * q := by
+      ((preFin honest s₀ fin tag digs z.2 z.2.log).length : ℝ≥0∞) ≤ digs.length * ε * F := by
     refine (tsum_mul_le_tsum_mul mx _ _ fun z _ =>
       Nat.cast_le.mpr (length_preFin_le z.2 z.2.log)).trans ?_
     refine (tsum_hitCount_le_of_zero
@@ -764,23 +821,30 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
         split_ifs
         · exact ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) hεt
         · exact ENNReal.zero_ne_top) oa hlog hcov (hitCount_after_self hlog)).trans ?_
-    refine tsum_prEvent_mul_le_of_forall_mem_support _ fun z hz => ?_
+    unfold F count
+    rw [← ENNReal.tsum_mul_left]
+    simp only [mul_left_comm ((digs.length : ℝ≥0∞) * ε)]
+    refine tsum_mul_le_tsum_mul mx _ _ fun z _ => ?_
     rw [hitSum_afterW_ind]
-    exact mul_le_mul_right (hFq z hz) _
   -- The three hits.
-  have hF : Pr{let z ← mx}[HistHit (after honest s₀ (hitF honest s₀ lk out fin tag dig)) z.2] ≤
-      ε * (∑' z, Pr{let y ← mx}[y = z] *
-          (freshClassCount honest (fun t => (fin t).isSome) s₀ z.2 : ℝ≥0∞)) +
-        ε * K * (δ * q * q) := by
+  have hfwd : Pr{let z ← mx}[HistHit (after honest s₀ (hitF honest s₀ lk out fin tag dig)) z.2] ≤
+      ∑' z, Pr{let y ← mx}[y = z] *
+        hitSum (afterW honest s₀ (wF honest s₀ lk out fin ε)) z.2 z.2.log := by
     refine (prEvent_histHit_le (w := afterW honest s₀ (wF honest s₀ lk out fin ε))
       (fun s e h1 h2 h3 => prEvent_after_le (fun s x _ _ _ => prEvent_hitF_le hε s x) s e h1 h2 h3)
       (afterW_ne_top fun s x => by
         unfold wF
         split
         · exact ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) hεt
-        · exact ENNReal.zero_ne_top) oa hlog hcov (hitCount_after_self hlog)).trans ?_
+        · exact ENNReal.zero_ne_top) oa hlog hcov (hitCount_after_self hlog))
+  have hF : Pr{let z ← mx}[HistHit (after honest s₀ (hitF honest s₀ lk out fin tag dig)) z.2] ≤
+      ε * F + ε * K * (δ * q) * L := by
+    refine hfwd.trans ?_
     refine (tsum_mul_le_tsum_mul mx _ _ fun z hz =>
-      hitSum_wF_le ε hK z.2 (nodup_log_of_mem_support_run oa hlog hnd hz)).trans ?_
+      hitSum_wF_le (honest := honest) (s₀ := s₀) (lk := lk) (out := out)
+        ε hK z.2 (nodup_log_of_mem_support_run oa hlog hnd hz) 1 _
+        (length_lnk_le z.2 · z.2.log) (length_red_le z.2 z.2.log)).trans ?_
+    simp only [one_mul]
     have e : ∀ z : α × OwnedCache Ω spec, Pr{let y ← mx}[y = z] *
         (ε * ((freshClassCount honest (fun t => (fin t).isSome) s₀ z.2 +
           K * hitCount (after honest s₀ (hitR honest s₀ lk out)) z.2 z.2.log : ℕ) : ℝ≥0∞)) =
@@ -792,9 +856,23 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
       ring
     simp only [e]
     rw [tsum_add, ENNReal.tsum_mul_left, ENNReal.tsum_mul_left]
+    rw [mul_assoc (ε * K)]
     exact add_le_add le_rfl (mul_le_mul_right hR _)
+  have hFL : Pr{let z ← mx}[HistHit (after honest s₀ (hitF honest s₀ lk out fin tag dig)) z.2] ≤
+      ε * K * L := by
+    refine hfwd.trans ?_
+    unfold L count
+    rw [← ENNReal.tsum_mul_left]
+    simp only [mul_left_comm (ε * K)]
+    refine tsum_mul_le_tsum_mul mx _ _ fun z hz => ?_
+    obtain ⟨states, hc, hn⟩ := all_links (honest := honest) (s₀ := s₀) (lk := lk)
+      (out := out) z.2 z.2.log
+    refine (hitSum_wF_le ε hK z.2 (nodup_log_of_mem_support_run oa hlog hnd hz)
+      0 states hc hn).trans ?_
+    rw [zero_mul, zero_add, Nat.cast_mul, mul_assoc]
+    exact le_rfl
   have hB₀ : Pr{let z ← mx}[HistHit (after honest s₀ (hitB₀ lk out cvs)) z.2] ≤
-      cvs.length * δ * q := by
+      cvs.length * δ * L := by
     refine (prEvent_histHit_le
       (w := afterW honest s₀ fun _ x => if (lk x).isSome = true then cvs.length * δ else 0)
       (fun s e h1 h2 h3 => prEvent_after_le (fun s x _ _ _ => prEvent_hitB₀_le hδ s x) s e h1 h2 h3)
@@ -802,12 +880,14 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
         split_ifs
         · exact ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) hδt
         · exact ENNReal.zero_ne_top) oa hlog hcov (hitCount_after_self hlog)).trans ?_
-    refine tsum_prEvent_mul_le_of_forall_mem_support _ fun z hz => ?_
+    unfold L count
+    rw [← ENNReal.tsum_mul_left]
+    simp only [mul_left_comm ((cvs.length : ℝ≥0∞) * δ)]
+    refine tsum_mul_le_tsum_mul mx _ _ fun z _ => ?_
     rw [hitSum_afterW_ind]
-    exact mul_le_mul_right (hB z hz) _
   have hB₁ : Pr{let z ← mx}[
       HistHit (after honest s₀ (hitB₁ honest s₀ lk out fin tag digs)) z.2] ≤
-      δ * q * (digs.length * ε * q) := by
+      δ * q * digs.length * ε * F := by
     refine (prEvent_histHit_le (w := afterW honest s₀ (wB₁ honest s₀ lk fin tag digs δ))
       (fun s e h1 h2 h3 => prEvent_after_le (fun s x _ _ _ => prEvent_hitB₁_le hδ s x) s e h1 h2 h3)
       (afterW_ne_top fun s x => by
@@ -833,7 +913,7 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
           ((preFin honest s₀ fin tag digs z.2 z.2.log).length : ℝ≥0∞)) := fun z => by ring
     simp only [e]
     rw [ENNReal.tsum_mul_left]
-    exact mul_le_mul_right hP _
+    exact (mul_le_mul_right hP (δ * q)).trans_eq (by ring)
   -- The event.
   have hsplit : Pr{let z ← mx}[ChainWin s₀ lk out fin tag dig z.2] ≤
       Pr{let z ← mx}[HistHit (after honest s₀ (hitF honest s₀ lk out fin tag dig)) z.2] +
@@ -843,8 +923,13 @@ theorem prEvent_chainWin_le {K q : ℕ} (hεt : ε ≠ ⊤) (hδt : δ ≠ ⊤)
       chainWin_histHit (covered_of_mem_support_run oa hcov hz) (hfrom z hz) hdisj hcvs hdigs
         hw).trans ?_
     exact (prEvent_or_le mx _ _).trans (add_le_add le_rfl (prEvent_or_le mx _ _))
-  refine hsplit.trans ((add_le_add hF (add_le_add hB₀ hB₁)).trans (le_of_eq ?_))
-  ring
+  refine hsplit.trans ((add_le_add le_rfl (add_le_add hB₀ hB₁)).trans
+    ((chain_budget hF hFL hb hpay).trans (mul_le_mul_right ?_ ε)))
+  unfold F L count
+  rw [← tsum_add]
+  refine tsum_le_tsum fun z => ?_
+  rw [← mul_add, ← Nat.cast_add]
+  exact mul_le_mul_right (Nat.cast_le.mpr (count_classes_le cls hdisj hcls z.2)) _
 
 end Bound
 
