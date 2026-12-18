@@ -84,8 +84,8 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiSpec/Security/`](BonsaiSpec/Security) | The random-oracle declaration, the EU-CMA experiment, the hash-function notions, the compression model, the assumptions and the security statements |
 | [`BonsaiProof/`](BonsaiProof) | The proofs, one folder per layer: `Generic/` and `Numerics/` (no scheme), `Scheme/` (lemmas about the specification), `StandardModel/` (T6), `ROM/` (T8, T9) and `Compression/` (T10) |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | The release theorems, each at its full type with a one-line proof |
-| [`Extracted/`](Extracted) | The Lean model of the Rust verifier: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
-| [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean`, which reads Rust byte slices as bytes |
+| [`Extracted/`](Extracted) | The Lean model of the Rust verifier and signer: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
+| [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean` and `Readers.lean`, which read Rust bytes and signing keys as values of the specification |
 | [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
 | [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
 | [`Vectors.lean`](Vectors.lean) | Writes `vectors/kat.json` from the specification, or checks the file against it |
@@ -100,7 +100,7 @@ A reader who wants to trust the development reads four things. If they are right
 
 1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must be the scheme of [`docs/spec.md`](../docs/spec.md). In `Security/`, `Statements.lean` gives the form of every claim, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, and `Assumptions.lean` collects what the statements assume.
 2. **[`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean)**: each release theorem at its full type. Its proof only names the theorem of `BonsaiProof/` that carries it.
-3. **[`Refinement/Theorems.lean`](Refinement/Theorems.lean)**: each refinement statement, with the Lean model of a Rust function on one side and the specification with BLAKE2 on the other.
+3. **[`Refinement/Theorems.lean`](Refinement/Theorems.lean)**: each refinement statement, with the Lean model of a Rust function on one side and the specification with BLAKE2 on the other, and [`Refinement/Readers.lean`](Refinement/Readers.lean), which gives the key of the specification that a Rust signing key holds.
 4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` declares an axiom.
 
 `REVIEWED` holds the hashes of the files of items 1 to 3 at their last review, and CI fails when one of them changes without a new sign-off.
@@ -123,23 +123,26 @@ The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q /
 
 ## Refinement of the Rust code
 
-[`Refinement/Theorems.lean`](Refinement/Theorems.lean) relates the Rust code to the specification with BLAKE2. Each statement is about the Lean model of the Rust code that Aeneas generates from the crate without default features, for 32-bit and 64-bit `usize`. The model of a function returns `ok v`, fails where the Rust code panics, or diverges, so a theorem that gives the result `ok v` rules out a panic and divergence.
+[`Refinement/Theorems.lean`](Refinement/Theorems.lean) relates the Rust code to the specification with BLAKE2. Each statement is about the Lean model of the Rust code that Aeneas generates from the crate with the feature `sign` alone, for 32-bit and 64-bit `usize`. The model of a function returns `ok v`, fails where the Rust code panics, or diverges, so a theorem that gives the result `ok v` rules out a panic and divergence.
 
 | Theorem | Rust | Statement |
 | --- | --- | --- |
 | `verify_refines` | `verify` | For all four byte slices, `verify` returns the verdict of the specification's `verify`, without a panic. |
+| `sign_refines` | `SigningKey::sign` | For every key that satisfies `KeyBuilt`, every message and every context, `sign` returns `Ok` with the encoding of the specification's signature under `secretKeyOf key`, `Err(ContextTooLong)` for a context of more than 255 bytes, and panics when a counter search exhausts its 2^32 counters, where the specification fails with `counterExhausted`. |
 
 So the Rust verifier accepts exactly the signatures that the specification accepts.
 
 The code that builds the bytes each BLAKE2 call takes is in the model, so these bytes are proven, not trusted. The theorems speak about the Rust code if these trusted parts are correct:
 
-- Charon and Aeneas translate the Rust code faithfully, including the items of `core` that `scripts/extract.sh` translates from their source, and the Aeneas Lean library models the functions of `core` that the model calls.
-- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` that the Aeneas library lacks. `Refinement/Bytes.lean` reads Rust byte slices as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
+- Charon and Aeneas translate the Rust code faithfully, including the items of `core` and `zeroize` that `scripts/extract.sh` translates from their source, and the Aeneas Lean library models the functions of `core` and `alloc` that the model calls.
+- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` and `alloc` that the Aeneas library lacks. `Refinement/Bytes.lean` reads Rust byte slices and arrays as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
 - The `blake2` crate computes RFC 7693 BLAKE2. The Rust compiler and the Lean kernel are correct.
 
 Not covered:
 
-- `is_canonical`, the signer and key generation, and the features `sign` and `trace`.
+- Key generation: `sign_refines` takes the key as given, and `KeyBuilt` states what it assumes.
+- The wipes that implicit drops run, such as those of `Zeroizing` and of the BLAKE2 states: the model has no implicit drops.
+- `is_canonical` and the feature `trace`.
 - The code of the `blake2` crate, time, memory use and side channels.
 
 ## Checks

@@ -70,24 +70,24 @@ pub(crate) const MESSAGE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
 pub(crate) const DIGEST_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] = b"ZPQDGSv1\0\0\0\0\0\0\0\0";
 /// BLAKE2b personalization of the keyed randomizer derivation.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
-pub(crate) const RANDOMIZER_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
-    b"ZPQRNDv1\0\0\0\0\0\0\0\0";
+pub(crate) const RANDOMIZER_PERSONALIZATION: [u8; PERSONALIZATION_BYTES] =
+    *b"ZPQRNDv1\0\0\0\0\0\0\0\0";
 /// Longest signing context, in bytes. Its length is encoded as one byte before it, as in FIPS 205.
 pub const MAX_CONTEXT_BYTES: usize = 255;
 /// BLAKE2s personalization for deriving one-time-signature digits.
 pub(crate) const WOTS_PERSONALIZATION: &[u8; 8] = b"ZPQWOTv1";
 /// Personalization for the derived right siblings that stand in for a regular key's omitted subtrees.
-pub(crate) const PRUNED_NODE_PERSONALIZATION: &[u8; PERSONALIZATION_BYTES] =
-    b"ZPQPRNv1\0\0\0\0\0\0\0\0";
+pub(crate) const PRUNED_NODE_PERSONALIZATION: [u8; PERSONALIZATION_BYTES] =
+    *b"ZPQPRNv1\0\0\0\0\0\0\0\0";
 
 /// The hash personalizations and the parent hash name in
 /// [`PARAMETER_BLOCK`], in order.
 const PARAMETER_LABELS: [&[u8]; 6] = [
     MESSAGE_PERSONALIZATION,
     DIGEST_PERSONALIZATION,
-    RANDOMIZER_PERSONALIZATION,
+    &RANDOMIZER_PERSONALIZATION,
     WOTS_PERSONALIZATION,
-    PRUNED_NODE_PERSONALIZATION,
+    &PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
 /// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
