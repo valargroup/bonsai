@@ -56,81 +56,106 @@ resources, `advantage ≤ c · (q + c₀) / 2^160 + η q qs`, and `η q qs ≤ 2
 **The release theorems** (`BonsaiProof/Theorems.lean`, each checked by `#release` in `Audit.lean`).
 All have `c₀ = 0`, because the cost `q` counts the hash queries that verify the forgery (the
 convention of `BonsaiSpec/Security/Games.lean`, which also says how the bounds apply to an adversary
-that does not verify). The form keeps `c₀` for the compositional finish: there the generic bounds
+that does not verify). The form keeps `c₀` for the compositional route: there the generic bounds
 have the form `(q + 1) / 2^n`, with `q` the adversary's queries only, and give `c₀ = 1`
-(`BonsaiProof/Numerics/CompositionalConstants.lean`). The six security theorems of the random-oracle
-model:
+(`BonsaiProof/Numerics/CompositionalConstants.lean`). The four security theorems of the
+random-oracle model:
 
 | Theorem | Statement | `c` | `160 − log₂ c` |
 | --- | --- | --- | --- |
-| `custody_release` | `CustodyBound` | `41/8 + 2/2^160` | about 157.64 |
-| `regular_release` | `RegularBound` | `109/16 + 2/2^160` | about 157.23 |
-| `custody_release_shared` | `CustodyBound` | `25/8 + 2/2^160` | about 158.36 |
-| `regular_release_shared` | `RegularBound` | `59/16 + 2/2^160` | about 158.12 |
-| `custody_release_shared_prf` | `CustodyBound` | `17/8 + 2/2^160` | about 158.91 |
-| `regular_release_shared_prf` | `RegularBound` | `45/16 + 2/2^160` | about 158.51 |
+| `custody_release` | `CustodyBound` | `33/8 + 1/2^160` | about 157.96 |
+| `regular_release` | `RegularBound` | `11/2 + 1/2^160` | about 157.54 |
+| `custody_release_shared` | `CustodyBound` | `17/8 + 1/2^160` | about 158.91 |
+| `regular_release_shared` | `RegularBound` | `9/4 + 1/2^160` | about 158.83 |
 
-**How the bounds are proven: three finishes.** Every proof runs one game sequence, the hops of T6
+**How the bounds are proven: two finishes.** Every proof runs one game sequence, the hops of T6
 (`fv/sphincs-roadmap.typ`) with Bonsai's hops inserted. A hop is lost only on a bad event: a
 collision of F, H or T at an honest node, a digit-hash match, a query keyed by K, SK.seed or SK.prf
 (a guess of the key), a preimage of a hidden chain value, of an unrevealed FORS secret or of a
 derived sibling, a digest covered by the revealed FORS secrets, or an exhausted counter search. The
-finishes differ in how they bound these events:
+two finishes in the random-oracle model, T8 and T9, sort these events into the same classes:
+
+- the *target hits*: a fresh answer equals a value fixed before the adversary runs. These are a
+  collision of F, H or T, the digit-hash match, the preimage of a derived sibling, and a
+  randomizer of the signer that the adversary guessed (custody) or prepared before the signer
+  accepted it (regular);
+- the *hidden inputs*: a query whose input is a hidden chain value, an unrevealed FORS secret or
+  SK.seed, or a query keyed by SK.prf. Each is a guess of a value that the adversary has not
+  seen, and one bound of about `q / 2^160` covers them together, with the hop for K paid once;
+- the *covered digests*: a forged digest covered by the revealed FORS secrets;
+- the exhausted counter searches, which go to the lower-order term.
+
+The finishes differ in how they bound the classes:
 
 ```
-direct         event classes → a ROM bound for each, against all q queries → sum
-shared budget  target hits   → one potential, each query charged once      → + other kinds
-compositional  events        → reductions to notions, no oracle            → generic bounds
+direct (T8)   each class → a ROM bound against all q queries      → sum
+shared (T9)   target hits → one potential, each query charged once → + the other classes
 ```
 
-- **Direct** (`custody_release`, `regular_release`). Each class of events is bounded in the ROM
-  on its own, against the full budget of `q` queries, and the bounds are added. In the ROM an
-  honest value that the adversary has not seen is a fresh uniform string, the answer to every
-  query is uniform, and the address in every input makes a query relevant to at most one honest
-  target. So a query hits with probability about `2^-160`, a class costs about `q / 2^160`, and
-  `c` is about the number of classes: `41/8` (custody), `109/16` (regular).
-- **Shared budget** (`*_release_shared`, `*_release_shared_prf`). The sum counts a query once in
-  each class, yet its one uniform answer hits a target in at most one way. This finish charges
-  each query once across the target hits (the collisions of F, H and T, the digit-hash match,
-  the preimage of a derived sibling) and the randomizers: one potential, which each query
-  raises by its probability of a hit, bounds them together by about `q / 2^160`. Events of
-  another kind stay added: the hidden inputs (a query whose input is a hidden value, which the
-  same query can make while its answer collides) and the covered digests. Custody keys have
-  `17/8 = 1 + 1 + 1/8`: the shared budget, the hidden inputs, the covered digests. Regular keys
-  have `45/16 = 25/16 + 1 + 1/4`: their signer searches its randomizers (about 512 candidates
-  per signature), and the bound `q / (2^160 − (q + 2^32))` of that search is at most
-  `25/16 · q / 2^160` wherever the whole bound is below 1. The `_shared` pair keeps the query
-  keyed by SK.prf on a budget of its own; the `_shared_prf` pair puts it on the shared budget. A
+- **Direct** (T8: `custody_release`, `regular_release`). Each class of events is bounded in the
+  ROM on its own, against the full budget of `q` queries, and the bounds are added; the target
+  hits are bounded kind by kind. In the ROM an honest value that the adversary has not seen is a
+  fresh uniform string, the answer to every query is uniform, and the address in every input
+  makes a query relevant to at most one honest target. So a query hits with probability about
+  `2^-160`, a kind of event costs about `q / 2^160`, and `c` is about the number of kinds.
+  Custody keys have `33/8 = 1 + 1 + 1 + 1 + 1/8`: the collisions of F, H and T, the digit-hash
+  match, the guessed randomizers, the hidden inputs, the covered digests. Regular keys have
+  `11/2 = 1 + 1 + 1 + 5/4 + 1 + 1/4`: the collisions, the digit-hash match, the preimage of a
+  derived sibling, the accepted randomizers, the hidden inputs, the covered digests. Their signer
+  searches its randomizers (about 512 candidates per signature), and the bound
+  `q / (2^160 − (q + 2^32))` of that search is at most `5/4 · q / 2^160` wherever the whole bound
+  is below 1.
+- **Shared budget** (T9: `custody_release_shared`, `regular_release_shared`). The sum counts a
+  query once for each kind of target hit, yet its one uniform answer hits a target in at most one
+  way. This finish charges each query once across the target hits: one potential, which each
+  query raises by its probability of a hit, bounds them together by `q / 2^160`. For a regular
+  key this needs `q + 2^32 ≤ 2^159`: an accepted randomizer that the adversary prepared costs one
+  of its first-stage queries and one of its digest queries, each charged at most `2^-160`. The
+  other classes stay added: the hidden inputs (a query whose input is a hidden value can be the
+  same query whose answer hits a target) and the covered digests. Custody keys have
+  `17/8 = 1 + 1 + 1/8` and regular keys `9/4 = 1 + 1 + 1/4`: the target hits, the hidden inputs,
+  the covered digests. For a regular key with `q + 2^32 > 2^159` the bound is at least 1. A
   provisional generic-attack estimate gives `c ≥ 1.93` for every bound of this form, so at most
   about 159.05 bits; `c ≤ 2` is a research target.
-- **Compression model** (`custody_releaseC`, `regular_releaseC`). The constants of `_shared_prf`,
-  with BLAKE2 built from two ideal compression functions, the cost counted in compressions and
-  the loss of that step added to `η` (`BonsaiSpec/Security/Compression.lean`).
-- **Compositional** (T6-B: `t6b_custody`, `t6b_regular`, not release statements). In place of the
+
+Two other statements bound the same events outside the random-oracle model:
+
+- **Compression model** (`custody_releaseC`, `regular_releaseC`). BLAKE2 is built from two ideal
+  compression functions and the cost is counted in compressions
+  (`BonsaiSpec/Security/Compression.lean`). The proof is an event-level bound from the split of
+  a win of T6: at the hash family of a uniform compression table, each event of the split is
+  bounded against a lazily sampled compression function, and each compression query counts in
+  at most two of the events. With the terms of second order and the covered digests,
+  `c = 5/2` (custody) and `41/16` (regular), about 158.68 and 158.64 bits, with `c₀ = 0` and
+  no lower-order term.
+- **Compositional** (T6: `t6_custody`, `t6_regular`, not release statements). In place of the
   ROM, each event but the exhausted search is bounded by the advantage of an explicit adversary,
   built from the forger, against a notion of a tweakable hash (`BonsaiSpec/Security/Notions.lean`):
   an inequality between advantages for every hash family, with no random oracle (`StandardModel`). A
-  number needs generic bounds for the notions (T7-B, deferred); classically they would give
+  number needs generic bounds for the notions (T7, deferred); classically they would give
   `c = 161/8` (custody) and `85/4` (regular) with `c₀ = 1`, about 155.67 and 155.59 bits. The
-  value of T6-B is its shape: the modular statement of the literature, for every hash family that
-  meets the notions, and the one that carries over to quantum statements. A QROM statement is
-  future work along this route: T6-B with quantum generic bounds for the notions.
+  compression model bounds the events directly: `c = 5/2` and `41/16` (`custody_releaseC`,
+  `regular_releaseC`). The value of T6 is its shape: the modular statement of the literature,
+  for every hash family that meets the notions, and the one that carries over to quantum
+  statements. A QROM statement is future work along this route: T6 with quantum generic
+  bounds for the notions.
 
 The numbers of the release theorems are upper bounds on the advantage of a forger against a
 single key in the classical ROM; the best proven levels are about 158.91 bits (custody) and
-158.51 bits (regular).
+158.83 bits (regular), and about 158.68 and 158.64 bits in the compression model.
 
-**The lower-order term** of the six theorems is
+**The lower-order term** of the four theorems is
 
 - custody: `η q qs = 2 / 2^1496310 + q · qs / 2^512 + (q + qs)² / 2^513`;
 - regular: `η q qs = 2 / 2^1496310 + (q + 2^32 qs)² / 2^512 + (q + 2^32 qs)² / 2^513`.
 
 The first summand bounds the exhausted counter searches; the others are the terms of the 512-bit
 first digest stage I, where a regular key tries up to `2^32` randomizers per signature. The summand
-`2/2^160` of `c` accounts for two key-guess terms `q / 2^320`, each at most `2^-160 · q / 2^160`.
-The release theorems `custody_releaseC` and `regular_releaseC` state the same bounds in the
-compression model (`BonsaiSpec/Security/Compression.lean`), and `completeness` states
-`Completeness`: nine release theorems in all.
+`1/2^160` of `c` accounts for the key-guess term `q / 2^320` of the hidden inputs, at most
+`2^-160 · q / 2^160`. The release theorems `custody_releaseC` and `regular_releaseC` state the bounds
+`5/2 · q / 2^160` and `41/16 · q / 2^160` in the compression model, with no lower-order term
+(`BonsaiSpec/Security/Compression.lean`), and `completeness` states `Completeness`: seven release
+theorems in all.
 
 **Completeness.** `Complete mode` says that every signature that `sign` produces under a key of
 `keyGen`, for a context of at most 255 bytes and a message, is accepted by `verify` under the
@@ -139,12 +164,12 @@ BLAKE2. Signing may end without a signature (an exhausted counter search); the s
 about the signatures it does produce. A longer context is outside the statement: `sign` refuses
 it, and `verify` rejects every signature under it. `Completeness` is both modes.
 
-**The standard model.** `StandardModel mode bound` is the form of T6-B: for every hash family `H`
+**The standard model.** `StandardModel mode bound` is the form of T6: for every hash family `H`
 and every adversary, the advantage in the experiment of `BonsaiSpec/Security/Games.lean` with every
 hash query answered by `H` (`advantageAt`) is at most `bound H A`. It is not a release statement: it
 holds with `bound = 1`, and its content is the bound, a sum of advantages against the notions of
 `BonsaiSpec/Security/Notions.lean` for explicit adversaries plus the probability of an exhausted
-search. `t6b_custody` and `t6b_regular` in `BonsaiProof/Theorems.lean` state it.
+search. `t6_custody` and `t6_regular` in `BonsaiProof/Theorems.lean` state it.
 
 The refinement statement for the Rust verifier, `VerifyRefines`, mentions extracted Rust code. It
 and its theorem `verify_refines` are in `fv/Refinement/Theorems.lean`.
@@ -215,7 +240,7 @@ def Complete (mode : Mode) : Prop :=
 /-- Completeness in both key modes. -/
 def Completeness : Prop := ∀ mode : Mode, Complete mode
 
-/-! ## The standard model (T6-B) -/
+/-! ## The standard model (T6) -/
 
 section StandardModel
 
@@ -233,10 +258,10 @@ function. -/
 noncomputable def advantageAt (H : Hashes Id) (mode : Mode) (A : Adversary) : ℝ≥0∞ :=
   Pr{let win ← simulateQ (unifFwdAnswerImpl (tableOf H)) (experiment mode A)}[win = true]
 
-/-- **T6-B, the form of the statement.** For every hash family `H` and every adversary `A`, the
+/-- **T6, the form of the statement.** For every hash family `H` and every adversary `A`, the
 EU-CMA advantage against `H` is at most `bound H A`.
 
-The content of a theorem of this form is its `bound`. In T6-B it is a sum of advantages against the
+The content of a theorem of this form is its `bound`. In T6 it is a sum of advantages against the
 notions of `BonsaiSpec/Security/Notions.lean`, each for an explicit adversary that is a function of
 `H` and `A`, plus the probability of an exhausted counter search. The statement holds for every
 scheme with `bound = 1`, and with adversaries that are only claimed to exist: a reader checks the

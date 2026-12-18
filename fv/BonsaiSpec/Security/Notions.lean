@@ -16,7 +16,7 @@ experiment is a `ProbComp`. This file does not import the oracle declaration.
 
 **Role.** These are the security properties of the hash functions in the standard-model proof of
 SPHINCS+, as the notes (`fv/sphincs-roadmap.typ`) present it, instantiated for Bonsai.
-The standard-model theorem T6-B (`Statements.StandardModel`; `t6b_custody` and `t6b_regular` in
+The standard-model theorem T6 (`Statements.StandardModel`; `t6_custody` and `t6_regular` in
 `BonsaiProof/Theorems.lean`) bounds the EU-CMA advantage against a hash family `H` by a sum of
 advantages against these notions, each for an explicit adversary built from the forger. The release
 theorems do not use this file: they are proven in the random-oracle model, where each of these
@@ -125,7 +125,7 @@ parameter the hash is a known function. Informally, the adversary wins:
 pairwise distinct (DIST), and none of them is the tweak of a collection query. An adversary that
 violates it loses. The second stage receives the list of challenge queries in the order they were
 made, with the answers where the notion draws them, and names a target by its index in that
-list. The games put no cap on the number of targets; how many targets an adversary of T6-B uses
+list. The games put no cap on the number of targets; how many targets an adversary of T6 uses
 is a theorem about that adversary (the target counts: `CollisionTargetCounts.lean`,
 `OpenPreTargetCounts.lean` and `WotsTargetCounts.lean` in `BonsaiProof/StandardModel/`).
 

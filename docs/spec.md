@@ -74,7 +74,7 @@ Each triangle shows its height. The right column gives the bytes that each part 
   D  = BLAKE2b-512[DGS](R || S || I)
 ```
 
-The public key `PK` has two parts: the public seed `S` and the root `PK.root` of the top tree. Each hash output is truncated to $n = 20$ bytes. `[MSG]`, `[DGS]` and `[RND]` name three BLAKE2b personalizations ([section 2](#2-parameters)). A personalization sets the initial state of BLAKE2b and adds no input bytes.
+The public key `PK` has two parts: the public seed `S` and the root `PK.root` of the top tree. Bonsai uses 20-byte tree nodes to keep signatures compact at its 160-bit security target. Of the three hashes above, only the randomizer `R` is truncated to its first 20 bytes. `I` and `D` retain the full 64-byte BLAKE2b output. Neither is included in the signature. `[MSG]`, `[DGS]` and `[RND]` name three BLAKE2b personalizations ([section 2](#2-parameters)). A personalization sets the initial state of BLAKE2b and adds no input bytes.
 
 The signer takes a context `ctx` of 0 to 255 bytes with the message, as in FIPS 205 pure SLH-DSA, and encodes both into `M'` the same way. The context separates uses of one key, such as different protocols or message types. It is often empty. Bonsai encodes it itself, so callers pass the context and the message separately and never build `M'`.
 
@@ -168,13 +168,15 @@ Every node is 20 bytes. Bonsai computes each node with BLAKE2s-256 or BLAKE2b-51
   o      o      o         FORS sk                SK.seed                 BLAKE2s-256
 ```
 
-The number of input nodes decides the function:
+For the hashes that compute these nodes, F, H and T in [section 3](#3-hashes-and-addresses), the number of input nodes decides the function:
 
-**Rule: a hash uses BLAKE2s-256 only if its address and all its input nodes fit in one 64-byte block after the `S` block. That allows at most two nodes. A hash of more nodes uses BLAKE2b-512.**
+**Rule: a tree hash uses BLAKE2s-256 only if its address and all its input nodes fit in one 64-byte block after the `S` block. That allows at most two nodes. A hash of more nodes uses BLAKE2b-512.**
 
-As in FIPS 205, each input starts with one block that holds only the public seed `S` and zeros. The address takes 22 bytes, and two nodes take 40 bytes. These 62 bytes fit in the next 64-byte block, which is the last. Thus no intermediate hash state depends on a node.
+As in FIPS 205, each tree-hash input starts with one block that holds only the public seed `S` and zeros. The address takes 22 bytes, and two nodes take 40 bytes. These 62 bytes fit in the next 64-byte block, which is the last. Thus no intermediate hash state depends on a node.
 
 With three or more nodes, the input spans several blocks, and the intermediate states depend on the nodes. Two inputs that collide in an intermediate state and have the same remaining bytes give the same output. A 256-bit state allows this collision in about $2^{128}$ work, below the 160-bit target. The 512-bit state of BLAKE2b-512 prevents it ([security notes](security.md#key-separation-and-message-hashing)). Only the two public-key hashes, of 18 and 53 nodes, are in this group.
+
+The digit hash `G` computes no node and is the exception. Its 66-byte input has no block of `S` alone: the first 64-byte block holds `S`, the address, the signed node `V` and the high two counter bytes, so its intermediate state depends on `V`. This lets the signer compress that block once per 65,536 counters ([section 3](#3-hashes-and-addresses)). The collision above gives no forgery here. A one-time key signs only an honest node, the FORS public key or the root of the tree below, which the key fixes at each address. An attacker therefore cannot choose both inputs of a state collision, and the $2^{128}$ birthday bound does not apply. To carry a one-time signature over to another node through this state, an attacker must reach the state of an honest node at the same address and with the same high counter bytes. That is a second preimage on a 256-bit state, about $2^{256}$ work per target, above the 160-bit target.
 
 FIPS 205 uses SHA-512 for parents at categories 3 and 5. Under the rule, Bonsai uses BLAKE2s-256 for parents.
 
@@ -323,9 +325,9 @@ P is 171 bytes. Encode each integer as be32. Encode each personalization as its 
 
 BLAKE2b-512(P) is `edf0bd5e5b93b2839f6da2094599800ae7c964a6c3e366dc357a8a1d2bce8907b64afd357038e3baad5daeba66cb9a457399ce166d23bcb9a26c48f7df1a3e8a`.
 
-P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or label in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. Future incompatible revisions MUST use a distinct encoding of P. This includes changes to message or context binding, FORS secret selection, addresses, and the nodes or digits signed by one-time keys. If the existing fields would otherwise stay identical, extend P with a field identifying the changed rule.
+P lists everything that decides which node a one-time key signs and which digits it reveals. Any change to a parameter or personalization in P therefore gives unrelated secrets from the same inputs. Several of these values, such as the digit sum and the live heights, change no signature byte, so without this binding a retuned parameter set could make the same one-time keys sign different nodes or digit sets. A parameter set can be retuned only by also changing the keys. The parent hash name in P separates signing secrets from the earlier BLAKE2b parent scheme. Future incompatible revisions MUST use a distinct encoding of P. This includes changes to message or context binding, FORS secret selection, addresses, and the nodes or digits signed by one-time keys. If the existing fields would otherwise stay identical, extend P with a field identifying the changed rule.
 
-In 0.4.0-rc.2, all five personalizations use v1. The revisions in 0.3.0 and 0.4.0-rc.1 also used v1 in their labels, so key recovery requires the exact scheme revision. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the five personalizations, which exist only in this construction. Key derivation commits to these fields through BLAKE2b-512(P).
+0.4.0 uses the same five v1 personalizations as 0.4.0-rc.2 and 0.4.0-rc.3. The revisions in 0.3.0 and 0.4.0-rc.1 also used v1 in their labels, so key recovery requires the exact scheme revision. The personalized message hash, with its context encoding and without the old label and padding bytes, is described by P: P lists the five personalizations, which exist only in this construction. Key derivation commits to these fields through BLAKE2b-512(P).
 
 1. A one-time signature secret is F(A, SK.seed) with A of type 5 for that layer, tree, leaf and chain.
 2. A one-time public key is computed from its 53 secrets. Advance each secret through seven chain steps, where step s (0 to 6) applies F with type 0 and words (leaf, chain, s). Hash the 53 chain ends in order with T at type 1. The result is a leaf of the hypertree.
@@ -338,7 +340,7 @@ Both SK.seed and SK.prf depend on all 40 bytes of K. Every one-time secret comes
 
 To sign a message M of any length under a context ctx of at most 255 bytes (a longer context is an error):
 
-1. Form M' from ctx and M (section 3). For c from 0 to 2^32−1, compute R = the first 20 bytes of BLAKE2b-512 keyed by SK.prf and personalized with `[RND]` over (S || M' || be32(c)). Compute D and J. Custody accepts the first candidate. Regular accepts the first J for which `(J & 0xFE008080) == 0`, about one in 512. Counting from the least significant bit as zero, bits 25–31, 15 and 7 select omitted subtrees. Exhausting a counter ends the operation without a signature.
+1. Form M' from ctx and M (section 3). For c from 0 to 2^32−1, compute R = the first 20 bytes of BLAKE2b-512 keyed by SK.prf and personalized with `[RND]` over (S || M' || be32(c)). Compute D and J. Custody accepts the first candidate. Regular accepts the first J for which `(J & 0xFE008080) == 0`, about one in 512. Counting from the least significant bit as zero, bits 25–31, 15 and 7 select omitted subtrees. If no counter qualifies, here or in step 3, signing fails without producing a signature, and the reference signer panics.
 2. **FORS.** At layer 0, tree J >> 8, leaf J mod 256, for each tree t from 0 through 17, generate the secret at absolute index x as F(A, SK.seed) with type 6 and words (hypertree leaf, 0, x). Hash that secret with F at type 3 and the same words for the leaf. Output the secret at x = 1024·t + i_t and its ten siblings from leaf to root. Use H at type 3 for parents. Hash the eighteen roots in order with T at type 4 to obtain the first signed node V.
 3. **XMSS.** For layers 0, 1 and 2 take the tree and leaf from J using that layer's height. Search four-byte counters upward from zero and use the smallest for which G has a zero leading bit and its 53 digits sum to 232. This choice is a requirement, not an example (see "One counter per one-time key" below). The mean is about 4,141 trials per layer. Output the counter, each chain secret advanced by its digit, and the authentication path from leaf to root. For a regular key in either lower layer, build leaves 0 through 127 and append the omitted right sibling at height 7, index 1, using the derivation in section 4 with the current layer and tree. For custody, build all 256 lower leaves. Set V to that root and J to the tree number for the next layer.
 
@@ -374,7 +376,7 @@ The budget covers all copies of the same key. Concurrent signers MUST reserve ca
 
 ## 6. Verification
 
-Given a public key, a message M and a signature:
+Given a public key, a message M, a context ctx and a signature:
 
 1. Require exactly 40 public-key bytes, 7,812 signature bytes and a context of at most 255 bytes.
 2. Compute D using the first 20 bytes as R, the supplied public key and M' built from the exact context and message. Extract all eighteen indices and the full unsigned position J.

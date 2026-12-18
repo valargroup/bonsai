@@ -43,7 +43,7 @@ hash with a 256-bit chaining value behaves like a random function only up to abo
 below the 160-bit target, and the hash rule of spec section 1.3 (BLAKE2s only where a call is one
 compression after the seed block) is the design's answer. The model that keeps the block structure,
 with two ideal compression functions, is `BonsaiSpec/Security/Compression.lean`; its release
-statements hold at the constants of the shared-budget release theorems with a loss added
+statements hold at `c = 5/2` (custody) and `41/16` (regular) with no lower-order term
 (`custody_releaseC`, `regular_releaseC` in `BonsaiProof/Theorems.lean`).
 
 The assumption is a modelling choice, expressed by definitions. Nothing is postulated in Lean:
@@ -70,8 +70,8 @@ in `BonsaiSpec/Scheme/Hash.lean`), and each answer type has a uniform sampler.
 `fv/scripts/ci_checks.py`). They are the specification (`BonsaiSpec/Scheme/`,
 `BonsaiSpec/Concrete/`), the notions (`BonsaiSpec/Security/Notions.lean`), the generic lemmas
 and the arithmetic (`BonsaiProof/Generic/`, `BonsaiProof/Numerics/`), the lemmas about the
-specification (`BonsaiProof/Scheme/`), and the proof of the standard-model theorem T6-B
-(`BonsaiProof/StandardModel/`), up to the files that state T6-B against the experiment of
+specification (`BonsaiProof/Scheme/`), and the proof of the standard-model theorem T6
+(`BonsaiProof/StandardModel/`), up to the files that state T6 against the experiment of
 `BonsaiSpec/Security/Games.lean`. The notions of `BonsaiSpec/Security/Notions.lean` treat the hash
 as a function, and the statement `StandardModel` of `BonsaiSpec/Security/Statements.lean` answers
 the queries of this interface with a fixed hash family, so no random oracle appears in either.

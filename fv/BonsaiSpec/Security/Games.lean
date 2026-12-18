@@ -150,7 +150,7 @@ from VCVio's `RomQueryBound` in that it also counts the verification of the outp
 
 **Other uses of the experiment.** `Statements.advantageAt` runs the same `experiment` with every
 hash query answered by a fixed hash family instead of a random oracle (the standard-model statement
-T6-B). `BonsaiSpec/Security/Compression.lean` repeats the experiment with the hash oracles replaced
+T6). `BonsaiSpec/Security/Compression.lean` repeats the experiment with the hash oracles replaced
 by two ideal compression functions, and reuses the signing-oracle interface `signSpec`.
 -/
 

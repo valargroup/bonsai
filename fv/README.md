@@ -77,45 +77,78 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 
 ## Layout
 
-| Path | Lean library | Contents |
+| Path | Contents |
+| --- | --- |
+| [`BonsaiSpec/Scheme/`](BonsaiSpec/Scheme) | The hash-generic specification: parameters, addresses, WOTS+C, FORS, the hypertree, key generation, signing, verification and the signature codec |
+| [`BonsaiSpec/Concrete/`](BonsaiSpec/Concrete) | RFC 7693 BLAKE2s and BLAKE2b, and the scheme run with them |
+| [`BonsaiSpec/Security/`](BonsaiSpec/Security) | The random-oracle declaration, the EU-CMA experiment, the hash-function notions, the compression model, the assumptions and the security statements |
+| [`BonsaiProof/`](BonsaiProof) | The proofs, one folder per layer: `Generic/` and `Numerics/` (no scheme), `Scheme/` (lemmas about the specification), `StandardModel/` (T6), `ROM/` (T8, T9) and `Compression/` (T10) |
+| [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | The release theorems, each at its full type with a one-line proof |
+| [`Extracted/`](Extracted) | The Lean model of the Rust verifier: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
+| [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean`, which reads Rust byte slices as bytes |
+| [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
+| [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
+| [`Vectors.lean`](Vectors.lean) | Writes `vectors/kat.json` from the specification, or checks the file against it |
+| [`scripts/extract.sh`](scripts/extract.sh) | Generates `Extracted/Types.lean` and `Extracted/Funs.lean` from `src/` with Charon and Aeneas, or checks them |
+| [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | The source checks, and the hashes of the reviewed files |
+
+Each file opens with a docstring that lists its statements. The labels in the docstrings, such as L2, T6 or D14, name items of the roadmap.
+
+## What to review
+
+A reader who wants to trust the development reads four things. If they are right and the build passes, the Lean kernel has checked everything else, up to the trusted parts of the refinement ([below](#refinement-of-the-rust-code)).
+
+1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must be the scheme of [`docs/spec.md`](../docs/spec.md). In `Security/`, `Statements.lean` gives the form of every claim, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, and `Assumptions.lean` collects what the statements assume.
+2. **[`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean)**: each release theorem at its full type. Its proof only names the theorem of `BonsaiProof/` that carries it.
+3. **[`Refinement/Theorems.lean`](Refinement/Theorems.lean)**: each refinement statement, with the Lean model of a Rust function on one side and the specification with BLAKE2 on the other.
+4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` declares an axiom.
+
+`REVIEWED` holds the hashes of the files of items 1 to 3 at their last review, and CI fails when one of them changes without a new sign-off.
+
+## Release theorems
+
+The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q / 2^160 + η`, where `q` counts the adversary's hash queries (compressions in the compression model), the verification of its output included. The signing budget is `2^28` signatures for a custody key and `2^21` for a regular key. In the random-oracle model `η ≤ 2^-160` for `q ≤ 2^160`; in the compression model `η = 0`.
+
+| Theorem | Model | `c` | `160 − log₂ c` |
+| --- | --- | --- | --- |
+| `completeness` | every hash family | | |
+| `custody_release` | ROM, direct finish (T8) | `33/8 + 2^-160` | 157.96 |
+| `regular_release` | ROM, direct finish (T8) | `11/2 + 2^-160` | 157.54 |
+| `custody_release_shared` | ROM, shared budget (T9) | `17/8 + 2^-160` | 158.91 |
+| `regular_release_shared` | ROM, shared budget (T9) | `9/4 + 2^-160` | 158.83 |
+| `custody_releaseC` | ideal compression (T10) | `5/2` | 158.68 |
+| `regular_releaseC` | ideal compression (T10) | `41/16` | 158.64 |
+
+`Theorems.lean` also states the standard-model theorem T6 for both key modes (`t6_custody`, `t6_regular`). It bounds the advantage by advantages against hash-function notions, for any hash family. It is not a release theorem, since it gives no security level by itself.
+
+## Refinement of the Rust code
+
+[`Refinement/Theorems.lean`](Refinement/Theorems.lean) relates the Rust code to the specification with BLAKE2. Each statement is about the Lean model of the Rust code that Aeneas generates from the crate without default features, for 32-bit and 64-bit `usize`. The model of a function returns `ok v`, fails where the Rust code panics, or diverges, so a theorem that gives the result `ok v` rules out a panic and divergence.
+
+| Theorem | Rust | Statement |
 | --- | --- | --- |
-| [`BonsaiSpec/Scheme/`](BonsaiSpec/Scheme) | `BonsaiSpec` | Hash-generic specification: parameters, addresses, WOTS+C, FORS, the hypertree, key generation, signing, verification and the signature codec |
-| [`BonsaiSpec/Concrete/`](BonsaiSpec/Concrete) | `BonsaiSpec` | RFC 7693 BLAKE2s and BLAKE2b, and the scheme run with them |
-| [`BonsaiSpec/Security/`](BonsaiSpec/Security) | `BonsaiProof` | Random-oracle declaration, EU-CMA experiment, hash-function notions, compression model, assumptions and security statements |
-| [`BonsaiProof/Generic/`](BonsaiProof/Generic) | `BonsaiProof` | Lemmas for any hash and any tree: chain composition, Merkle path extraction, and extraction on a pruned tree |
-| [`BonsaiProof/Scheme/`](BonsaiProof/Scheme) | `BonsaiProof` | Lemmas about the specification: bits and digits, positions, sizes and layout, the codec, the parts of the signer and of the verifier, one-time use of the one-time keys, and completeness |
-| [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | `BonsaiProof` | The released theorems, each at its full type with a one-line proof |
-| [`Audit.lean`](Audit.lean) | `BonsaiProof` | Internal audit: the release gate `#release` and one `#release` line for each release theorem |
-| [`Vectors.lean`](Vectors.lean) | executable `vectors` | Writes `vectors/kat.json` from the specification, or checks the file against it |
-| [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | | Source checks and the hashes of the reviewed files |
+| `verify_refines` | `verify` | For all four byte slices, `verify` returns the verdict of the specification's `verify`, without a panic. |
 
-## Specification
+So the Rust verifier accepts exactly the signatures that the specification accepts.
 
-The specification in `BonsaiSpec/Scheme` takes the hash family as a parameter, `H : Hashes m` for a monad `m`, and uses Bonsai's fixed scheme dimensions. Every hash of the scheme is one of ten calls of four primitives, each with a personalization: unkeyed BLAKE2s-256 truncated to 20 bytes, unkeyed BLAKE2b-512, and BLAKE2b-512 keyed by 40 or by 20 bytes. A personalization is part of the point that a call evaluates, so calls with different personalizations are different functions. Signing and verification take a context of at most 255 bytes with the message. The same definition runs with BLAKE2 for the reference outputs and with hash oracles in the security games.
+The code that builds the bytes each BLAKE2 call takes is in the model, so these bytes are proven, not trusted. The theorems speak about the Rust code if these trusted parts are correct:
 
-`BonsaiSpec/Concrete` defines BLAKE2 by RFC 7693, with the personalization field of the BLAKE2 specification, and checks it against the examples of the RFC and against digests computed with Python's `hashlib`. The [executable reference](BonsaiSpec/Concrete/Scheme.lean) is the BLAKE2 instance `Hashes.blake2` of the hash family and key generation, signing and verification with it; `BonsaiSpec/Scheme` imports no hash function. The `BonsaiSpec` library imports nothing beyond Lean's standard library.
+- Charon and Aeneas translate the Rust code faithfully, including the items of `core` that `scripts/extract.sh` translates from their source, and the Aeneas Lean library models the functions of `core` that the model calls.
+- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` that the Aeneas library lacks. `Refinement/Bytes.lean` reads Rust byte slices as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
+- The `blake2` crate computes RFC 7693 BLAKE2. The Rust compiler and the Lean kernel are correct.
 
-## Vectors and completeness
+Not covered:
 
-Two checks say that the specification is the scheme and that it is consistent.
-
-- **Vectors.** `lake exe vectors --check ../vectors/kat.json` computes [`vectors/kat.json`](../vectors/kat.json) from the specification with BLAKE2 ([`Vectors.lean`](Vectors.lean)) and compares it with the file byte for byte. The Rust tests write the same file from the Rust signer and fail when the file on disk differs. So the two agree on the 36 cases of the file: the public key, the derived seeds, the intermediate values and the 7,812 signature bytes of ten honest signatures, by regular and custody keys, with and without a context, and the verdict of `verify` on all 36, which include a signature with a wrong digit sum or a set leading bit in each layer, single-bit changes across the signature, the message and the public key, wrong lengths, and a context that is added, dropped, moved into the message or too long.
-- **Completeness.** `completeness` in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) is a release theorem: for every hash family, both key modes, every context of at most 255 bytes and every message, the bytes of a signature that `sign` produces under a key of `keyGen` are accepted by `verify` under the public key, the same context and the same message. Its proof is `verify_sign` in [`BonsaiProof/Scheme/Functional.lean`](BonsaiProof/Scheme/Functional.lean), over the lemmas of `BonsaiProof/Scheme/` and `BonsaiProof/Generic/`. It uses no property of the hash, so it holds for BLAKE2 and for the oracles of the security games alike.
-
-The agreement of the vector files is strong evidence that the Lean specification and the Rust code compute the same scheme, but it is not unconditional: it covers these fixtures only, and says nothing about other keys, messages or contexts. The Lean specification is much shorter and cleaner than the Rust code, which is why it is the one to read.
-
-## Security statements
-
-`BonsaiSpec/Security` states what the development claims, as definitions of type `Prop`.
-
-- `Statements.lean`: EU-CMA bounds for a single custody or regular key in the classical random-oracle model, completeness of the specification for every hash family, and the form of the standard-model statement, a bound by advantages against hash-function notions.
-- `Games.lean` and `Oracle.lean`: the EU-CMA experiment over pairs of a context and a message, the adversary's cost, and the random oracles that replace the BLAKE2 primitives, one for each primitive, key and personalization.
-- `Notions.lean`: the security notions of tweakable hash functions and keyed hashes that the standard-model statement uses.
-- `Compression.lean`: the same bounds with BLAKE2 built from two ideal compression functions and the cost counted in compressions.
-- `Assumptions.lean`: everything that the security statements assume, with the place where each assumption is stated.
-
-The release theorems are declared in [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean), each at its full type, with a proof of one line that names the theorem that carries the proof; the first is `completeness`. `Audit.lean` defines `#release thm`. It reads the declared type `Statement` of the theorem `thm` and accepts `thm` only if `Statement` is a release statement applied to closed arguments, `thm` has no hypotheses of its own, and `thm` depends on no axiom other than `propext`, `Classical.choice` and `Quot.sound`. `Audit.lean` has one `#release` line for each release theorem.
+- `is_canonical`, the signer and key generation, and the features `sign` and `trace`.
+- The code of the `blake2` crate, time, memory use and side channels.
 
 ## Checks
 
-In `fv/`, `lake build --wfail` builds both libraries and the executable `vectors`, and checks every `#release` line. `lake exe vectors --check ../vectors/kat.json` checks the test vectors. `python3 -I scripts/ci_checks.py` runs the source checks: the files of `BonsaiSpec/` and `BonsaiProof/Theorems.lean` match their hashes in `REVIEWED`, no file contains `sorry`, an `axiom` declaration, `native_decide` or `bv_decide`, and the standard-model modules, which include `BonsaiProof/Generic/` and `BonsaiProof/Scheme/`, do not import the random-oracle declaration. The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all three.
+In `fv/`:
+
+- `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line.
+- `lake exe vectors --check ../vectors/kat.json` recomputes [`vectors/kat.json`](../vectors/kat.json) from the specification with BLAKE2 and compares it byte for byte. The Rust tests write the same file from the Rust signer, so the two agree on its 36 cases: the keys, the intermediate values, ten honest signatures, and the verdict of `verify` on all 36, most of them altered signatures, messages or contexts. This is evidence for these fixtures only, not a proof that the Rust code is the specification.
+- `python3 -I scripts/ci_checks.py` checks the hashes in `REVIEWED` and rejects `sorry`, `axiom` declarations, `native_decide` and `bv_decide`. It also checks the *ROM line*: `Generic/`, `Numerics/`, `Scheme/`, `StandardModel/`, `Extracted/` and `Refinement/` never import the random-oracle declaration, so T6 holds for any hash function. The three files of `StandardModel/` that state T6 about the oracle experiment are listed as the only exception.
+- `scripts/extract.sh --check` generates the model from `src/` with the Aeneas release that it pins and fails if it differs from `Extracted/`. A change to the Rust code that changes the model fails this check until the model and the proofs follow it.
+
+The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.
