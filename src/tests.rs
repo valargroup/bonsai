@@ -1268,6 +1268,50 @@ fn changing_either_secret_half_changes_every_one_time_key() {
     }
 }
 
+/// A key restored from its stored top leaves signs exactly as the original. A changed leaf, a
+/// missing leaf or another key's root is refused.
+#[test]
+fn restoring_from_top_leaves_gives_the_same_key() {
+    let inputs = counting_inputs();
+    let original = key(inputs);
+    let public_key = original.public_key();
+    let leaves = original.top_leaves().to_vec();
+    let restore = |public_key: &[u8; PUBLIC_KEY_BYTES], leaves: &[[u8; N]]| {
+        let mut secret = inputs.secret;
+        let restored =
+            SigningKey::from_seed_and_top_leaves(KeyMode::Regular, &mut secret, public_key, leaves);
+        assert_eq!(secret, [0; 2 * N]);
+        restored
+    };
+
+    let restored = restore(&public_key, &leaves).unwrap();
+    assert_eq!(restored.public_key(), public_key);
+    assert_eq!(restored.top_levels(), original.top_levels());
+    let message = fixture_message(0);
+    assert_eq!(
+        restored.sign(&message, ZCASH_CONTEXT),
+        original.sign(&message, ZCASH_CONTEXT)
+    );
+
+    let mut changed = leaves.clone();
+    changed[0][0] ^= 1;
+    assert!(matches!(
+        restore(&public_key, &changed),
+        Err(Error::TopLeavesMismatch)
+    ));
+    assert!(matches!(
+        restore(&public_key, &leaves[1..]),
+        Err(Error::TopLeavesMismatch)
+    ));
+    let other = key(zcash_regular_inputs()).public_key();
+    let mut other_root = public_key;
+    other_root[N..].copy_from_slice(&other[N..]);
+    assert!(matches!(
+        restore(&other_root, &leaves),
+        Err(Error::TopLeavesMismatch)
+    ));
+}
+
 /// Every honest signature takes the first randomizer counter whose position the key can sign:
 /// counter zero for custody, and for a regular key the first position in its live subtrees.
 #[test]

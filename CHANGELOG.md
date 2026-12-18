@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `SigningKey::top_leaves` and `SigningKey::from_seed_and_top_leaves` let a signer store the public top-tree leaves and restore a key without rebuilding them. The restore checks the root against the stored public key and returns the new `Error::TopLeavesMismatch` if it differs. Keys and signatures are unchanged.
 - Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps. Keys, signatures and the public API are unchanged.
 
 ## 0.4.0 (2026-12-14)
