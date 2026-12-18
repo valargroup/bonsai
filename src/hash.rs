@@ -305,3 +305,8 @@ impl<'a> Reader<'a> {
         truncate(self.take(N))
     }
 }
+
+/// Kani stubs for these hashes, compiled only under `cargo kani`.
+#[cfg(kani)]
+#[path = "kani/hash_stubs.rs"]
+pub(crate) mod kani_stubs;
