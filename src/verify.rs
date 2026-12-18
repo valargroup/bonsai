@@ -30,7 +30,7 @@ fn verify_sized(
     message_with_context: MessageWithContext,
     signature: &[u8; SIGNATURE_BYTES],
 ) -> bool {
-    let (pk_seed, root) = public_key.split_at(N);
+    let (pk_seed, root) = (&public_key[..N], &public_key[N..]);
     let hashes = Hashes::new(pk_seed.try_into().expect("public key holds two nodes"));
     let mut signature = Reader(signature);
 
