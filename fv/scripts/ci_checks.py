@@ -26,14 +26,16 @@ SKIP_DIRS = {".lake"}
 # security statements.
 REVIEWED_DIRS = ("BonsaiSpec",)
 # The files outside these directories that a reviewer signs off in REVIEWED: the released theorems,
-# each stated at its full type, and the refinement statements of the Rust code with their released
-# theorems.
-REVIEWED_FILES = ("BonsaiProof/Theorems.lean", "Refinement/Theorems.lean")
+# each stated at its full type, the refinement statements of the Rust code with their released
+# theorems, and the readers of the signing key that the statement of the signer uses.
+REVIEWED_FILES = (
+    "BonsaiProof/Theorems.lean", "Refinement/Readers.lean", "Refinement/Theorems.lean",
+)
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
 # as a function and must not reach the oracle declaration. They are the specification, the
 # notions, and the proof folders below the ROM line: the generic lemmas, the arithmetic, the
 # lemmas about the specification and the standard-model theorem. The refinement of the Rust
-# verifier is among them.
+# verifier and of the Rust signer is among them.
 STANDARD_MODEL = (
     "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
     "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
