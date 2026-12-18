@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates the Aeneas output in fv/Extracted/ from the crate in src/: the Lean model of the
-# verifier (`verify` of src/verify.rs) and of the signer (`SigningKey::sign` of src/sign.rs),
-# with every function they call.
+# verifier (`verify` of src/verify.rs), of the signer (`SigningKey::sign` of src/sign.rs) and of
+# key generation (`SigningKey::build` of src/sign.rs), with every function they call.
 #
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh           # rewrite the generated files
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh --check   # fail if they are out of date
@@ -33,20 +33,39 @@ TEMPLATES=(TypesExternal_Template.lean FunsExternal_Template.lean)
 #                   which a Charon pattern cannot name. It passes sign_choosing a closure that
 #                   calls honest_counter rather than the function itself: Aeneas does not
 #                   translate a function passed as a value ("Arrow types are not supported yet").
+#   sign::_::build  SigningKey::build, key generation. SigningKey::from_seed is not a root for
+#                   the same reason: it passes `default_workers` and `Stopwatch::off` as values.
+#                   Its body is one call, `Self::build(mode, secret, pk_seed, default_workers,
+#                   Stopwatch::off).0`.
 START_FROM=(
   'zpq_blake2_160::verify::verify'
   'zpq_blake2_160::sign::_::sign'
+  'zpq_blake2_160::sign::_::build'
 )
-# The modules left without bodies, which fv/Extracted/TypesExternal.lean and
-# fv/Extracted/FunsExternal.lean define by hand: the code that calls the blake2 crate.
+# The items left without bodies, which fv/Extracted/TypesExternal.lean and
+# fv/Extracted/FunsExternal.lean define by hand: the code that calls the blake2 crate, and three
+# items of key generation.
 #   blake2_core            src/blake2_core.rs: the types Blake2s and Blake2b, the derived `clone`
 #                          of Blake2b, and their methods (`personalized`, `compress`,
 #                          `finalize_into`; `new`, `compress`, `update`, `finalize_into`), which
 #                          call the core API of the blake2 crate. Hashes, PersonalizedBlake2b512,
 #                          DigitSearch and the KeyedBlake2b of the signer (src/backend.rs) build
 #                          their blocks in Rust and hash them with these methods.
+#   core::mem::drop        the call `drop(input)` of SigningKey::build, which runs the Drop impl
+#                          of SecretInput. Translated, its body is a drop of a generic value,
+#                          which Aeneas fails on ("Internal error" in PrePasses.ml).
+#   sign::{impl Drop for _}
+#                          the Drop impls of SecretInput and SigningKey, which call `zeroize`
+#                          (see EXCLUDE). No translated function calls them.
+#   params::PARAMETER_BLOCK
+#                          a constant that Rust computes at compile time with loops over the
+#                          labels, which Aeneas does not translate ("Unimplemented" in
+#                          InterpStatements.ml on `PARAMETER_LABELS[label].len()`).
 OPAQUE=(
   'zpq_blake2_160::blake2_core'
+  'core::mem::drop'
+  'zpq_blake2_160::sign::{impl core::ops::drop::Drop for _}'
+  'zpq_blake2_160::params::PARAMETER_BLOCK'
 )
 # The functions and the type of other crates that are translated with their bodies. Charon leaves
 # the items of other crates without bodies unless a pattern includes them. Each item below has
@@ -81,9 +100,11 @@ INCLUDE=(
 # The items left out of the translation:
 #   {impl zeroize::Zeroize for _}  the impls of the trait `Zeroize`: for `Z: DefaultIsZeroes`, for
 #                                  `[Z; N]` and for `Vec<Z>`. No translated function calls
-#                                  `zeroize`: the model has no drops, so the wipes of `Zeroizing`
-#                                  and of the `Drop` impls are not in it. `Zeroizing::new`, `deref`
-#                                  and `deref_mut` take the impls only through the bound
+#                                  `zeroize`: the model has no implicit drops, so the wipes of
+#                                  `Zeroizing` and of the `Drop` impls are not in it. The one
+#                                  explicit drop, `drop(input)` of SigningKey::build, is defined
+#                                  by hand (see OPAQUE). `Zeroizing::new`, `deref` and
+#                                  `deref_mut` take the impls only through the bound
 #                                  `Z: Zeroize`, which --remove-unused-clauses drops (see
 #                                  CHARON_FLAGS).
 EXCLUDE=(
