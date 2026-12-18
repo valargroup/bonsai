@@ -408,10 +408,14 @@ bound. It is not part of the security theorems. -/
 
 The main results of `BonsaiProof/Compression/`: an adversary of cost zero; the weights of the
 classes of compression queries; the split of a win into the events of `game3`, with every event
-bounded, among them the hidden chain values; and the bounds that `custody_releaseC` and
+bounded, including the two-block target bound and the hidden chain values; and the bounds that `custody_releaseC` and
 `regular_releaseC` state. -/
 
 #print axioms BonsaiProof.Compression.advantage_eq_zero
+#print axioms BonsaiProof.ROM.chain_budget
+#print axioms BonsaiProof.ROM.prEvent_chainWin_le
+#print axioms BonsaiProof.Compression.digit_budget
+#print axioms BonsaiProof.Compression.avg_digitColl_le
 #print axioms BonsaiProof.Compression.weightsEv_le
 #print axioms BonsaiProof.Compression.advantage_le_of_events
 #print axioms BonsaiProof.Compression.events_of
