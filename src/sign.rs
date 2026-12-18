@@ -23,18 +23,22 @@ type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
-/// Why signing failed.
+/// Why signing or restoring a key failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
     ContextTooLong,
+    /// The stored top tree leaves are the wrong number for the mode, or don't hash to the
+    /// public key's root.
+    TopLeavesMismatch,
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ContextTooLong => f.write_str("signing context longer than 255 bytes"),
+            Self::TopLeavesMismatch => f.write_str("top tree leaves don't match the public key"),
         }
     }
 }
@@ -163,6 +167,82 @@ impl SigningKey {
         key.top = levels;
         key.public_key[N..].copy_from_slice(root(&key.top));
         (key, KeygenTrace { secrets_ns, top })
+    }
+
+    /// Rebuilds the key that [`Self::from_seed`] gives for `mode`, `secret` and the public seed
+    /// in `public_key`, from the leaves [`Self::top_leaves`] returned for that key. It skips
+    /// computing the leaves, which is most of the work of key generation. It still derives the
+    /// omitted right siblings and hashes the tree, and returns [`Error::TopLeavesMismatch`]
+    /// unless the root equals the one in `public_key`.
+    ///
+    /// Stored leaves need no integrity protection. They only fill the top layer's
+    /// authentication path, so wrong ones could only make signatures fail to verify, and the
+    /// root check rejects them first.
+    ///
+    /// The constructor wipes `secret` in place on return or unwind, as [`Self::from_seed`]
+    /// does.
+    pub fn from_seed_and_top_leaves(
+        mode: KeyMode,
+        secret: &mut [u8; 2 * N],
+        public_key: &[u8; PUBLIC_KEY_BYTES],
+        leaves: &[Node],
+    ) -> Result<Self, Error> {
+        let input = SecretInput(secret);
+        let mut key = {
+            let (seed, prf) = derive_secrets(input.0, mode);
+            drop(input);
+            let pk_seed: Node = public_key[..N].try_into().unwrap();
+            Self {
+                mode,
+                hashes: Hashes::new(&pk_seed),
+                sk_seed: boxed(&seed),
+                sk_prf: boxed(&prf),
+                public_key: *public_key,
+                top: Vec::new(),
+            }
+        };
+        let top = Position::new(TOP_LAYER, 0);
+        let full = HEIGHTS[TOP_LAYER];
+        let live = match mode {
+            KeyMode::Regular => LIVE_HEIGHTS[TOP_LAYER],
+            KeyMode::Custody => full,
+        };
+        if leaves.len() != 1 << live {
+            return Err(Error::TopLeavesMismatch);
+        }
+        let mut levels = merkle_levels(&key.hashes, leaves.to_vec(), |h, i| top.tree_node(h, i));
+        // The same fold as in `tree`, which stays unchanged for the FV extraction. The root check
+        // below catches any difference.
+        for h in live..full {
+            let mut mac = KeyedBlake2b::personalized(
+                &key.sk_prf[..],
+                PRUNED_NODE_PERSONALIZATION,
+                &public_key[..N],
+            );
+            mac.update(&top.tree_node(h as u32, 1));
+            let mut tag = [0; 64];
+            mac.finalize_into(&mut tag);
+            let pair = levels.last_mut().unwrap();
+            pair.push(tag[..N].try_into().unwrap());
+            let parent = key
+                .hashes
+                .h(top.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
+            levels.push(vec![parent]);
+        }
+        if root(&levels)[..] != public_key[N..] {
+            return Err(Error::TopLeavesMismatch);
+        }
+        key.top = levels;
+        Ok(key)
+    }
+
+    /// The leaves of the prepared top tree, which are the top layer's one-time public keys: 512
+    /// for a regular key and 65,536 for a custody key. They aren't secret, since anyone can
+    /// recompute a leaf from a one-time signature it made, so a signer can store them anywhere
+    /// and pass them to [`Self::from_seed_and_top_leaves`] to restore the key quickly.
+    #[must_use]
+    pub fn top_leaves(&self) -> &[Node] {
+        &self.top[0]
     }
 
     /// The public seed followed by the hypertree root.
