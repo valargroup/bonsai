@@ -14,10 +14,12 @@ use crate::params::{
 };
 use crate::sign::derive_secrets;
 use crate::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
-use blake2::{digest::Mac, Blake2bMac512};
-use blake2::{Blake2b512, Blake2s256, Digest};
+use blake2::{
+    digest::{KeyInit, Mac},
+    Blake2b512, Blake2bMac512, Blake2s256, Digest,
+};
 use core::cell::Cell;
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeSet,
     env, format, fs,
@@ -527,7 +529,7 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
+        Blake2bMac512::new_with_salt_and_personal(Some(sk_prf), &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
             .unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -1428,7 +1430,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
                     let mut attempt = prefix.clone();
                     attempt.update(&counter.to_be_bytes());
                     let mut reference =
-                        Blake2bMac512::new_with_salt_and_personal(key, &[], personalization)
+                        Blake2bMac512::new_with_salt_and_personal(Some(key), &[], personalization)
                             .unwrap();
                     reference.update(&message);
                     reference.update(&counter.to_be_bytes());
@@ -1489,6 +1491,9 @@ fn cached_seed_matches_full_blake2_inputs() {
         .chain_update(value)
         .finalize();
     assert_eq!(hashes.f(address, &value), f[..N]);
+    let mut digest = zeroize::Zeroizing::new([0; 32]);
+    hashes.f_into(address, &value, &mut digest);
+    assert_eq!(digest[..], f[..]);
     let right = [0xb9; N];
     for address in [address, Position::new(0, 42).fors_node(1, 3)] {
         let h = Blake2s256::new()

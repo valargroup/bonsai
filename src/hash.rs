@@ -4,11 +4,8 @@ use crate::params::{
     N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use blake2::{
-    digest::{
-        consts::{U32, U64},
-        core_api::{Buffer, UpdateCore, VariableOutputCore},
-    },
-    Blake2b512, Blake2bCore, Blake2bVarCore, Blake2s256, Blake2sCore, Digest,
+    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
+    Blake2bVarCore, Blake2sVarCore,
 };
 
 pub(crate) type Node = [u8; N];
@@ -75,8 +72,8 @@ impl Position {
 /// The two tree hashes, each started from the public seed padded to one hash block.
 pub(crate) struct Hashes {
     pub pk_seed: Node,
-    short: Blake2sCore<U32>,
-    long: Blake2bCore<U64>,
+    short: Blake2sVarCore,
+    long: Blake2bVarCore,
 }
 
 impl Hashes {
@@ -85,9 +82,11 @@ impl Hashes {
         // lets us compress the full seed block now with BLAKE2's final flag clear.
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
-        let mut short = Blake2sCore::<U32>::default();
-        let mut long = Blake2bCore::<U64>::default();
-        short.update_blocks(core::slice::from_ref((&padded[..64]).into()));
+        let mut short = Blake2sVarCore::new_with_params(&[], &[], 0, 32);
+        let mut long = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
+        short.update_blocks(core::slice::from_ref(
+            padded.first_chunk::<64>().unwrap().into(),
+        ));
         long.update_blocks(&[padded.into()]);
         Self {
             pk_seed: *pk_seed,
@@ -96,41 +95,50 @@ impl Hashes {
         }
     }
 
-    /// F: one node to one node, with BLAKE2s-256. Used for chain steps, FORS leaves and secrets.
+    /// F with a public result, such as a FORS leaf or a verifier's chain step.
     pub(crate) fn f(&self, address: Address, value: &Node) -> Node {
+        #[cfg(feature = "sign")]
+        let mut digest = zeroize::Zeroizing::new([0; 32]);
+        #[cfg(not(feature = "sign"))]
+        let mut digest = [0; 32];
+        self.f_into(address, value, &mut digest);
+        truncate(&digest[..])
+    }
+
+    /// Write all of BLAKE2s-256 directly into the caller's buffer so the signer
+    /// can wipe the digest, including the bytes beyond the node.
+    pub(crate) fn f_into(&self, address: Address, value: &Node, digest: &mut [u8; 32]) {
         #[cfg(feature = "trace")]
         crate::trace::count_f();
-        truncate(
-            &Blake2s256::from_core(self.short.clone())
-                .chain_update(address)
-                .chain_update(value)
-                .finalize(),
-        )
+        let mut core = self.short.clone();
+        let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
+        buffer.digest_blocks(value, |blocks| core.update_blocks(blocks));
+        core.finalize_variable_core(&mut buffer, digest.into());
     }
 
     /// H hashes the address and both children in one final BLAKE2s block.
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_h();
-        truncate(
-            &Blake2s256::from_core(self.short.clone())
-                .chain_update(address)
-                .chain_update(left)
-                .chain_update(right)
-                .finalize(),
-        )
+        let mut core = self.short.clone();
+        let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
+        buffer.digest_blocks(left, |blocks| core.update_blocks(blocks));
+        buffer.digest_blocks(right, |blocks| core.update_blocks(blocks));
+        let mut digest = [0; 32];
+        core.finalize_variable_core(&mut buffer, (&mut digest).into());
+        truncate(&digest)
     }
 
     /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
-        truncate(
-            &Blake2b512::from_core(self.long.clone())
-                .chain_update(address)
-                .chain_update(nodes.as_flattened())
-                .finalize(),
-        )
+        let mut core = self.long.clone();
+        let mut buffer = Buffer::<Blake2bVarCore>::new(&address);
+        buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
+        let mut digest = [0; 64];
+        core.finalize_variable_core(&mut buffer, (&mut digest).into());
+        truncate(&digest)
     }
 }
 

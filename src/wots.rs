@@ -10,7 +10,7 @@ use crate::params::{
     WOTS_MAX_DIGIT, WOTS_PERSONALIZATION,
 };
 use blake2::{
-    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
+    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
     Blake2sVarCore,
 };
 

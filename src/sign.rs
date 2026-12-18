@@ -359,10 +359,19 @@ impl SigningKey {
         fors::compress_roots(&self.hashes, key, &roots)
     }
 
+    /// Keep both the full digest and its secret prefix in buffers that wipe on drop.
+    fn secret_node(&self, address: Address) -> Zeroizing<Node> {
+        let mut digest = Zeroizing::new([0; 32]);
+        self.hashes.f_into(address, &self.sk_seed, &mut digest);
+        let mut node = Zeroizing::new([0; N]);
+        node.copy_from_slice(&digest[..N]);
+        node
+    }
+
     /// Wipe the selected leaf secret after its last use.
     fn fors_secret(&self, key: Position, first: u32, leaf: u32) -> Zeroizing<Node> {
         let address = key.address(Kind::ForsSecret, [key.leaf, 0, first + leaf]);
-        Zeroizing::new(self.hashes.f(address, &self.sk_seed))
+        self.secret_node(address)
     }
 
     /// Builds the FORS tree whose first leaf is `first` one leaf at a time, holding one waiting
@@ -403,7 +412,7 @@ impl SigningKey {
 
     fn wots_secret(&self, key: Position, chain: usize) -> Zeroizing<Node> {
         let address = key.address(Kind::WotsSecret, [key.leaf, chain as u32, 0]);
-        Zeroizing::new(self.hashes.f(address, &self.sk_seed))
+        self.secret_node(address)
     }
 
     /// Chain `chain` of the one-time key at `key` from its secret start to step `to`, by the
@@ -411,9 +420,11 @@ impl SigningKey {
     /// value stays in one place that is wiped when it goes out of scope.
     fn secret_chain(&self, key: Position, chain: usize, to: u32) -> Zeroizing<Node> {
         let mut value = self.wots_secret(key, chain);
+        let mut digest = Zeroizing::new([0; 32]);
         for step in 0..to {
             let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
-            *value = self.hashes.f(address, &value);
+            self.hashes.f_into(address, &value, &mut digest);
+            value.copy_from_slice(&digest[..N]);
         }
         value
     }

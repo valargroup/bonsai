@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps. Keys, signatures and the public API are unchanged.
+
 ## 0.4.0 (2026-12-14)
 
 This release uses the same scheme, signing API and test vectors as 0.4.0-rc.3.

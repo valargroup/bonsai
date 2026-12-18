@@ -1,6 +1,6 @@
 //! Native keyed BLAKE2b-512 for the nonempty Bonsai transcripts.
 use blake2::{
-    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
+    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
     Blake2bVarCore,
 };
 use zeroize::Zeroizing;
@@ -51,62 +51,21 @@ impl KeyedBlake2b {
         self.core
             .finalize_variable_core(&mut self.buffer, tag.into());
     }
-
-    /// Replaces the keyed chaining state with an unkeyed one. `Blake2bVarCore` has no wipe of its
-    /// own, so the assignment overwrites it in place, and `black_box` keeps the compiler from
-    /// dropping the write. The buffer holds only message bytes, never key bytes.
-    fn wipe(&mut self) {
-        self.core = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
-        core::hint::black_box(&self.core);
-    }
-}
-
-impl Drop for KeyedBlake2b {
-    fn drop(&mut self) {
-        self.wipe();
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Blake2bVarCore, Buffer, KeyedBlake2b};
-    use blake2::{Blake2b512, Digest};
-    use std::format;
-
-    /// After the wipe that `drop` runs, the state no longer depends on the key: the tag is the
-    /// unkeyed BLAKE2b-512 hash of the buffered message bytes.
-    #[test]
-    fn a_wiped_state_forgets_the_key() {
-        for (len, message) in [(20, &[0x42; 20][..]), (40, &[0x42; 127][..])] {
-            let mut mac = KeyedBlake2b::new(&[0xa7; 40][..len], message);
-            let mut keyed = [0; 64];
-            mac.clone().finalize_into(&mut keyed);
-            mac.wipe();
-            let mut wiped = [0; 64];
-            mac.finalize_into(&mut wiped);
-            assert_ne!(wiped, keyed);
-            assert_eq!(wiped[..], Blake2b512::digest(message)[..]);
-        }
-    }
+    use blake2::Blake2sVarCore;
+    use zeroize::ZeroizeOnDrop;
 
     #[test]
-    fn short_prefix_does_not_retain_key_bytes_past_the_cursor() {
-        // get_data() hides unused bytes, but Clone copies the entire block.
-        // The pinned buffer's Debug exposes that block. Use synthetic keys only
-        // and check that the comparison actually detects a stale key tail.
-        let mut padded = [0u8; 128];
-        padded[..40].fill(0xa7);
-        let prefix = [0x42; 19];
-        let clean = Buffer::<Blake2bVarCore>::new(&prefix);
-        let mut stale = Buffer::<Blake2bVarCore>::new(&padded);
-        stale.digest_blocks(&prefix, |_| {});
-        assert_eq!(stale.get_data(), clean.get_data());
-        assert_ne!(format!("{stale:?}"), format!("{clean:?}"));
-
-        for len in [20, 40] {
-            let mac = KeyedBlake2b::new(&padded[..len], &prefix);
-            assert_eq!(format!("{:?}", mac.clone().buffer), format!("{clean:?}"));
-        }
+    fn signing_wipes_both_hash_states_and_their_input_buffers_on_drop() {
+        fn wipes_on_drop<T: ZeroizeOnDrop>() {}
+        wipes_on_drop::<Blake2bVarCore>();
+        wipes_on_drop::<Buffer<Blake2bVarCore>>();
+        wipes_on_drop::<Blake2sVarCore>();
+        wipes_on_drop::<Buffer<Blake2sVarCore>>();
     }
 
     #[test]
