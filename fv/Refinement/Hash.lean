@@ -7,6 +7,11 @@ One lemma per function of the model of `src/hash.rs`: the reader, `truncate`, `b
 and addresses, the message with its context, the hash roles F, H and T, `fold_path` and the
 message digest. The section on the BLAKE2 states gives the definitions of `src/blake2_core.rs`
 in `Extracted/FunsExternal.lean` as lemmas that the hash roles and `DigitSearch` use.
+
+The model is of the crate with the `sign` feature, where `Hashes::f` and `Hashes::f_into` hold
+their buffers in `Zeroizing`, which wipes them on drop. The model translates `Zeroizing` from
+the `zeroize` crate and has no drops: the first section shows that it returns its value
+unchanged.
 -/
 
 namespace Refinement
@@ -15,6 +20,19 @@ open Aeneas Aeneas.Std Result ControlFlow
 open Refinement.Bytes
 open BonsaiSpec.Scheme
 open zpq_blake2_160
+
+/-! ## `Zeroizing` -/
+
+/-- `Zeroizing::new` returns the value. -/
+@[simp] theorem zeroizing_new {Z : Type} (z : Z) : zeroize.Zeroizing.new z = ok z := rfl
+
+/-- `Zeroizing::deref` returns the value. -/
+@[simp] theorem zeroizing_deref {Z : Type} (z : zeroize.Zeroizing Z) :
+    zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref z = ok z := rfl
+
+/-- `Zeroizing::deref_mut` returns the value, and writes a value back as it is. -/
+@[simp] theorem zeroizing_deref_mut {Z : Type} (z : zeroize.Zeroizing Z) :
+    zeroize.Zeroizing.Insts.CoreOpsDerefDerefMut.deref_mut z = ok (z, fun v => v) := rfl
 
 /-! ## Reader and truncation -/
 
@@ -345,6 +363,7 @@ theorem Hashes.f_into_spec (hashes : hash.Hashes) (address : Std.Array U8 22#usi
       ofArray r = (BonsaiSpec.Concrete.Blake2.blake2s 32 #[] hashes.short.person
         (hashes.short.input ++ ofArray address ++ ofArray value)).toArray ⦄ := by
   unfold hash.Hashes.f_into
+  simp only [zeroizing_new, zeroizing_deref_mut, zeroizing_deref, bind_ok]
   step*
   have hval : (index_mut_back1 s5).val = address.val ++ value.val := by
     have ha : address.val.length = 22 := by simp
@@ -355,6 +374,18 @@ theorem Hashes.f_into_spec (hashes : hash.Hashes) (address : Std.Array U8 22#usi
     simp [s6_post, ofSlice, ofArray, hval]
   simp [r_post, hlast, Array.append_assoc]
 
+/-- The first 20 bytes of the digest that `Hashes::f_into` writes are F. -/
+theorem Hashes.node_f_into (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S)
+    (address : Std.Array U8 22#usize) (A : Address) (hA : ofArray address = A.encode)
+    (value : Std.Array U8 20#usize) (digest : Std.Array U8 32#usize)
+    (hd : ofArray digest = (BonsaiSpec.Concrete.Blake2.blake2s 32 #[] hashes.short.person
+      (hashes.short.input ++ ofArray address ++ ofArray value)).toArray)
+    (a : Std.Array U8 20#usize) (ha : a.val = digest.val.take 20) :
+    node a = Id.run (Hashes.blake2.F S A (node value)) := by
+  rw [node_take _ digest hd (by decide) a ha]
+  simp [Hashes.F, Call.point, Hashes.blake2, hS.short_person, hS.short_input, hA,
+    blake2s_empty_person, Array.append_assoc]
+
 /-- `Hashes::f` equals F. -/
 @[step]
 theorem Hashes.f_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S)
@@ -363,10 +394,9 @@ theorem Hashes.f_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S
     hash.Hashes.f hashes address value
       ⦃ r => node r = Id.run (Hashes.blake2.F S A (node value)) ⦄ := by
   unfold hash.Hashes.f
+  simp only [zeroizing_new, zeroizing_deref_mut, zeroizing_deref, bind_ok]
   step*
-  rw [node_take _ digest1 digest1_post (by decide) _ (by simp [r_post, s_post])]
-  simp [Hashes.F, Call.point, Hashes.blake2, hS.short_person, hS.short_input, hA,
-    blake2s_empty_person, Array.append_assoc]
+  exact Hashes.node_f_into hashes S hS address A hA value a2 a2_post r (by simp [r_post, s_post])
 
 /-- `Hashes::h` equals H. -/
 @[step]
