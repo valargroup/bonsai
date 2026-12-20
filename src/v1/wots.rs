@@ -4,8 +4,8 @@
 //! raising any digit forces another one down. Here the digits are a hash of the signed node
 //! and a counter, and a signature is valid only if they add up to a fixed sum. Raising one
 //! digit then also forces another down, with no checksum chains and a 4-byte counter.
-use crate::hash::{bits, Hashes, Kind, Node, Position, Reader};
-use crate::params::{
+use super::hash::{bits, Hashes, Kind, Node, Position, Reader};
+use super::params::{
     N, WOTS_CHAINS, WOTS_COUNTER_BYTES, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
     WOTS_MAX_DIGIT, WOTS_PERSONALIZATION,
 };
@@ -25,7 +25,7 @@ pub(crate) fn digits(
     counter: &[u8],
 ) -> (bool, Digits) {
     #[cfg(feature = "trace")]
-    crate::trace::count_digits();
+    super::trace::count_digits();
     let group = DigitSearch::new(&hashes.pk_seed, key, message, &counter[..2]);
     let digest = group.digest(&counter[2..]);
     let digits = core::array::from_fn(|chain| {
@@ -75,7 +75,7 @@ impl DigitSearch {
     #[cfg(feature = "sign")]
     pub(crate) fn try_counter(&self, low: &[u8; 2]) -> (bool, u32, [u32; 5]) {
         #[cfg(feature = "trace")]
-        crate::trace::count_digits();
+        super::trace::count_digits();
         let digest = self.digest(low);
         // The protocol reads digest bytes most significant bit first.
         let words = core::array::from_fn(|i| {

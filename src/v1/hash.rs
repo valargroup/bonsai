@@ -1,5 +1,5 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
-use crate::params::{
+use super::params::{
     DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
     N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
@@ -109,7 +109,7 @@ impl Hashes {
     /// can wipe the digest, including the bytes beyond the node.
     pub(crate) fn f_into(&self, address: Address, value: &Node, digest: &mut [u8; 32]) {
         #[cfg(feature = "trace")]
-        crate::trace::count_f();
+        super::trace::count_f();
         let mut core = self.short.clone();
         let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
         buffer.digest_blocks(value, |blocks| core.update_blocks(blocks));
@@ -119,7 +119,7 @@ impl Hashes {
     /// H hashes the address and both children in one final BLAKE2s block.
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
-        crate::trace::count_h();
+        super::trace::count_h();
         let mut core = self.short.clone();
         let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
         buffer.digest_blocks(left, |blocks| core.update_blocks(blocks));
@@ -132,7 +132,7 @@ impl Hashes {
     /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
-        crate::trace::count_t(address.len() + nodes.len() * N);
+        super::trace::count_t(address.len() + nodes.len() * N);
         let mut core = self.long.clone();
         let mut buffer = Buffer::<Blake2bVarCore>::new(&address);
         buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
@@ -206,7 +206,7 @@ pub(crate) struct MessageWithContext<'a> {
 }
 
 impl<'a> MessageWithContext<'a> {
-    /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](crate::params::MAX_CONTEXT_BYTES).
+    /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](super::params::MAX_CONTEXT_BYTES).
     pub(crate) fn new(context: &'a [u8], message: &'a [u8]) -> Option<Self> {
         Some(Self {
             header: [0, u8::try_from(context.len()).ok()?],
@@ -259,7 +259,7 @@ pub(crate) fn message_digest(
     message_with_context: MessageWithContext,
 ) -> MessageDigest {
     #[cfg(feature = "trace")]
-    crate::trace::count_message_digest();
+    super::trace::count_message_digest();
     let digest = message_hash(randomizer, public_key, message_with_context);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {

@@ -1,8 +1,8 @@
 //! Phase timing and hash-call counts for profiling the signer on constrained devices, behind
 //! the `trace` feature.
 //!
-//! [`SigningKey::sign_traced`](crate::SigningKey::sign_traced) and
-//! [`SigningKey::from_seed_traced`](crate::SigningKey::from_seed_traced) produce the same keys
+//! [`SigningKey::sign_traced`](super::SigningKey::sign_traced) and
+//! [`SigningKey::from_seed_traced`](super::SigningKey::from_seed_traced) produce the same keys
 //! and signatures as the untraced calls, and also report how long each phase took by a clock
 //! the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.
@@ -139,11 +139,11 @@ pub struct SignTrace {
 /// Returns the time taken and the last output, which the caller should use so the calls
 /// cannot be skipped.
 #[cfg(all(feature = "trace", feature = "sign"))]
-pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; crate::params::N]) {
-    use crate::hash::{Hashes, Kind, Position};
-    let hashes = Hashes::new(&[0x5a; crate::params::N]);
+pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; super::params::N]) {
+    use super::hash::{Hashes, Kind, Position};
+    let hashes = Hashes::new(&[0x5a; super::params::N]);
     let position = Position::new(0, 0);
-    let mut value = [0x3c; crate::params::N];
+    let mut value = [0x3c; super::params::N];
     let start = clock();
     for step in 0..calls {
         value = hashes.f(position.address(Kind::WotsChain, [0, 0, step]), &value);
@@ -159,11 +159,11 @@ pub fn time_t(
     calls: u32,
     nodes: usize,
     clock: &mut dyn FnMut() -> u64,
-) -> (u64, [u8; crate::params::N]) {
-    use crate::hash::{Hashes, Position};
-    let hashes = Hashes::new(&[0x5a; crate::params::N]);
+) -> (u64, [u8; super::params::N]) {
+    use super::hash::{Hashes, Position};
+    let hashes = Hashes::new(&[0x5a; super::params::N]);
     let position = Position::new(0, 0);
-    let mut input = alloc::vec![[0x3c; crate::params::N]; nodes];
+    let mut input = alloc::vec![[0x3c; super::params::N]; nodes];
     let start = clock();
     for index in 0..calls {
         let address = position.tree_node(1, index);

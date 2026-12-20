@@ -1,7 +1,7 @@
 //! Signature verification.
-use crate::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
-use crate::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
-use crate::{fors, wots};
+use super::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
+use super::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+use super::{fors, wots};
 
 /// Returns whether `signature` is a valid signature of the exact `message` bytes under
 /// `public_key` and the signing `context`.
