@@ -2,7 +2,8 @@
 
 Generate a fresh test signature on a Mac or Linux host and verify it with
 Python. The pruned and unpruned signers use the same record format and
-verifier. This standalone package leaves the standard Bonsai crate unchanged.
+verifier. This standalone prototype retains its original test derivation. For the library API
+and new key recovery rules, see [Bonsai v2](../../docs/v2.md).
 
 **Test only.** Each invocation generates a disposable key and signs the fixed
 2×2 fixture digest (32 copies of byte `0x5a` in context `ZcashT`). It does

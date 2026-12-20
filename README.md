@@ -6,6 +6,21 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 **Security status.** The BLAKE2s parent hash, personalized message digest, randomizer, derived siblings and WOTS digit hash, and revised parameter block require review.
 
+## Selecting a profile
+
+The default API and `v1` both select standard Bonsai. Enable the additive
+`v2` feature in this checkout to make both versions available in one build.
+Keep the version and signing mode with the wallet's recovery information.
+
+| Module | Public key | Signature | Signing modes |
+| --- | ---: | ---: | --- |
+| [v1](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
+| [v2](docs/v2.md) | 36 bytes | 9,134 bytes | Regular and custody |
+
+Version 2 is experimental. Its [specification and examples](docs/v2.md)
+cover key derivation, replaying the original Ledger records, and testing
+new signatures. The security notes and signing budgets for v1 apply only to v1.
+
 ## Use
 
 Verify a checked-in signature from the repository root with Rust 1.87 or later:
