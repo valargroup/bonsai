@@ -106,9 +106,9 @@ impl Hashes {
         #[cfg(feature = "trace")]
         super::trace::count_f();
         #[cfg(feature = "sign")]
-        let mut last = zeroize::Zeroizing::new([0; 42]);
+        let mut last = zeroize::Zeroizing::new([0; 22 + N]);
         #[cfg(not(feature = "sign"))]
-        let mut last = [0; 42];
+        let mut last = [0; 22 + N];
         last[..22].copy_from_slice(&address);
         last[22..].copy_from_slice(value);
         self.short.finalize_into(&last[..], digest);
@@ -118,10 +118,10 @@ impl Hashes {
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
         super::trace::count_h();
-        let mut last = [0; 62];
+        let mut last = [0; 22 + 2 * N];
         last[..22].copy_from_slice(&address);
-        last[22..42].copy_from_slice(left);
-        last[42..].copy_from_slice(right);
+        last[22..22 + N].copy_from_slice(left);
+        last[22 + N..].copy_from_slice(right);
         let mut digest = [0; 32];
         self.short.finalize_into(&last, &mut digest);
         truncate(&digest)
@@ -158,7 +158,7 @@ pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
     /// A signature is valid only if these bits are zero.
     pub grind: u32,
-    /// Index of the FORS key among the `2^32` bottom leaves.
+    /// Index of the FORS key among the bottom leaves.
     pub index: u32,
 }
 
@@ -229,7 +229,7 @@ pub(crate) fn inner_hash(
 }
 
 /// The message digest D: BLAKE2b-512, personalized for the second stage, over the randomizer, the
-/// public seed and the first stage. Its input is always 104 bytes, one block.
+/// public seed and the first stage. Its input is always one block.
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],

@@ -1381,10 +1381,11 @@ fn direct_digit_search_matches_the_reference_digits() {
         for counter in (0..3_000u32).chain([65_535, 65_536, 65_537, u32::MAX]) {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
-            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
+            let search =
+                super::digits::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
             let (direct_clear, sum, words) = search.try_counter(counter[2..].try_into().unwrap());
             assert_eq!(
-                (direct_clear, sum, wots::digits_from_words(&words)),
+                (direct_clear, sum, super::digits::digits_from_words(&words)),
                 (clear, wots::digit_sum(&digits), digits)
             );
         }

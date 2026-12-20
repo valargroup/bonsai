@@ -27,6 +27,10 @@ jobs:
       - run: cargo fmt --check
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
+      - run: cargo +1.87 check --locked --all-targets --all-features
+      - name: Independent v2 signature and derivation checks
+        working-directory: experiments/w375
+        run: python3 -m unittest test_v2
       - name: Python verifier agrees on every vector
         working-directory: host
         run: python3 -m unittest test_vectors test_fors_keys
@@ -41,6 +45,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: both versions
+            flags: --features v2
+          - name: both versions without std
+            flags: --no-default-features --features v2,sign
+          - name: both verifiers
+            flags: --no-default-features --features v2
+          - name: both versions with trace
+            flags: --all-features
+          - name: both signers with trace without std
+            flags: --no-default-features --features v2,sign,trace
+          - name: both verifiers with trace
+            flags: --no-default-features --features v2,trace
           - name: default
             flags: ""
           # zakura-core/common ships this set, with `std` as an option of its own.
@@ -80,8 +96,11 @@ jobs:
       # Keystone builds its Rust code for thumbv7em-none-eabihf.
       - name: Cortex-M4 signer, signer with trace and verifier
         run: |
-          for features in "--features sign" "--features sign,trace" ""; do
-            flags="--locked --lib --target thumbv7em-none-eabihf --no-default-features $features"
-            cargo clippy $flags -- -D warnings
-            cargo build $flags
+          for features in sign sign,trace "" v2,sign v2,sign,trace v2; do
+            flags=(--locked --lib --target thumbv7em-none-eabihf --no-default-features)
+            if [[ -n "$features" ]]; then
+              flags+=(--features "$features")
+            fi
+            cargo clippy "${flags[@]}" -- -D warnings
+            cargo build "${flags[@]}"
           done

@@ -1,8 +1,8 @@
 //! Phase timing and hash-call counts for profiling the signer on constrained devices, behind
 //! the `trace` feature.
 //!
-//! [`SigningKey::sign_traced`](super::SigningKey::sign_traced) and
-//! [`SigningKey::from_seed_traced`](super::SigningKey::from_seed_traced) produce the same keys
+//! `SigningKey::sign_traced` and
+//! `SigningKey::from_seed_traced` produce the same keys
 //! and signatures as the untraced calls, and also report how long each phase took by a clock
 //! the caller supplies. The counters below count every hash call made since [`reset`], in
 //! signing and verification alike. Builds without the feature have none of this.
@@ -21,12 +21,9 @@ pub struct Counts {
     pub h: u32,
     /// Calls to T for one-time and FORS public keys.
     pub t: u32,
-    /// BLAKE2b-512 compressions those T calls ran. A FORS public key takes three and a compressed
-    /// one-time public key nine.
+    /// BLAKE2b-512 compressions those T calls ran.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
-    /// Each is two BLAKE2s-256 compressions, but the signer compresses the first block once per
-    /// signed node, so each of its tries is one.
     pub digits: u32,
     /// Message digests, two BLAKE2b-512 compressions each for a 32-byte message. The signer runs
     /// one per randomizer it tries.
@@ -112,7 +109,7 @@ impl core::ops::AddAssign for Nanos {
 /// Time spent building one tree, split by what the time went to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TreeTrace {
-    /// Computing the live leaves: one one-time public key each, 424 F calls and one T call.
+    /// Computing the live leaves: one one-time public key each.
     pub leaves_ns: Nanos,
     /// Hashing the live leaves up to the root of the live subtree.
     pub merkle_ns: Nanos,
@@ -123,7 +120,7 @@ pub struct TreeTrace {
 /// Where the time of one key setup went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeygenTrace {
-    /// Deriving SK.seed and SK.prf from the 40-byte secret.
+    /// Deriving SK.seed and SK.prf from the input secret.
     pub secrets_ns: Nanos,
     /// Building the top tree, whose root is the public key.
     pub top: TreeTrace,
@@ -139,13 +136,13 @@ pub struct SignTrace {
     /// Building the eighteen FORS trees and their proofs.
     pub fors_ns: Nanos,
     /// Searching for each layer's one-time counter, bottom layer first.
-    pub wots_search_ns: [Nanos; 3],
+    pub wots_search_ns: [Nanos; super::params::HEIGHTS.len()],
     /// Counters tried in each layer, the last one accepted.
-    pub wots_tries: [u32; 3],
+    pub wots_tries: [u32; super::params::HEIGHTS.len()],
     /// Walking each layer's chains to the signed digits.
-    pub wots_chains_ns: [Nanos; 3],
-    /// Rebuilding each of the two lower layers' trees. The top tree is prepared at key setup.
-    pub lower_trees: [TreeTrace; 2],
+    pub wots_chains_ns: [Nanos; super::params::HEIGHTS.len()],
+    /// Rebuilding the lower trees. The top tree is prepared at key setup.
+    pub lower_trees: [TreeTrace; super::params::HEIGHTS.len() - 1],
     /// Reading each layer's authentication path out of its tree.
     pub paths_ns: Nanos,
 }
@@ -167,8 +164,7 @@ pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; super::p
 }
 
 /// Times `calls` calls to H or T over `nodes` nodes on a fixed public seed, chaining each output
-/// into the next input. Two nodes is a tree parent (one compression); 53 is a compressed
-/// one-time public key (nine).
+/// into the next input. Two nodes is a tree parent (one compression).
 #[cfg(all(feature = "trace", feature = "sign"))]
 pub fn time_t(
     calls: u32,
