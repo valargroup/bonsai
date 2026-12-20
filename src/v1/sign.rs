@@ -3,17 +3,17 @@
 //! Signing is deterministic: the same key, message and context always give the same signature.
 //! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
 //! seeds on drop but is not hardened against side channels or fault injection.
-use crate::backend::KeyedBlake2b;
-use crate::hash::{
+use super::backend::KeyedBlake2b;
+use super::hash::{
     message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
 };
-use crate::params::{
+use super::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
     RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
-use crate::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
-use crate::{fors, wots};
+use super::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
+use super::{fors, wots};
 use alloc::{boxed::Box, vec, vec::Vec};
 use blake2::{Blake2b512, Digest};
 use zeroize::{Zeroize, Zeroizing};
@@ -27,7 +27,7 @@ const TOP_LAYER: usize = HEIGHTS.len() - 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
+    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](super::MAX_CONTEXT_BYTES).
     ContextTooLong,
 }
 
