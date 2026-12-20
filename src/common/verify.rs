@@ -7,8 +7,8 @@ use super::{fors, wots};
 /// `public_key` and the signing `context`.
 ///
 /// The context is the one the signer passed to `SigningKey::sign`, as in FIPS 205: up to 255
-/// bytes, often empty. A longer context is rejected. A public key is 40 bytes and a signature
-/// 7,812 bytes. Any other length is rejected. Verification never panics, allocates nothing, and
+/// bytes, often empty. A longer context is rejected. Keys and signatures must have the exact
+/// sizes for this version. Verification never panics, allocates nothing, and
 /// its cost does not depend on the message and context lengths beyond hashing them once in the
 /// message digest.
 #[must_use]

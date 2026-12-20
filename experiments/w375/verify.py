@@ -49,11 +49,22 @@ def permutation(digits, target):
 def verify_and_pack(record, *, expect_pruned=None):
     """Reconstruct the root, then return the same record with only chain order changed."""
     check(len(record) == HEADER + SIGNATURE_BYTES, "Incorrect W375 record size")
-    seed, root = record[:N], record[N : 2 * N]
     digest = record[2 * N : HEADER]
     check(digest == FIXTURE_DIGEST, "Wrong transaction digest")
-    signature = record[HEADER:]
-    packed = bytearray(signature)
+    packed = verify_signature(
+        record[:2 * N], digest, b"ZcashT", record[HEADER:],
+        expect_pruned=expect_pruned, pack=True,
+    )
+    return record[:HEADER] + packed
+
+
+def verify_signature(public_key, message, context, signature, *, expect_pruned=None, pack=False):
+    """Raise ValueError on invalid input. Only the Hinoki adapter needs chain packing."""
+    check(len(public_key) == 2 * N, "Incorrect public key size")
+    check(len(signature) == SIGNATURE_BYTES, "Incorrect signature size")
+    check(len(context) <= 255, "Context is too long")
+    seed, root = public_key[:N], public_key[N:]
+    packed = bytearray(signature) if pack else None
     cursor = 0
 
     def take(length=N):
@@ -76,8 +87,8 @@ def verify_and_pack(record, *, expect_pruned=None):
         return value
 
     randomizer = take()
-    message = randomizer + seed + root + b"\0\6ZcashT" + digest
-    inner = blake2b(message, person=b"ZPQMSGv1").digest()
+    framed = bytes([0, len(context)]) + context + message
+    inner = blake2b(randomizer + public_key + framed, person=b"ZPQMSGv1").digest()
     outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
     # 180 bits of FORS selection, 20 position bits, then six forced zeros.
     prefix = int.from_bytes(outer[:26], "big") >> 2
@@ -105,9 +116,10 @@ def verify_and_pack(record, *, expect_pruned=None):
         check(sum(digits) == DIGIT_SUM, "Bad WOTS digit sum")
         first = cursor
         chains = [take() for _ in digits]
-        for slot, chain in enumerate(permutation(digits, DIGIT_SUM)):
-            pos = first + slot * N
-            packed[pos : pos + N] = chains[chain]
+        if packed is not None:
+            for slot, chain in enumerate(permutation(digits, DIGIT_SUM)):
+                pos = first + slot * N
+                packed[pos : pos + N] = chains[chain]
         ends = bytearray()
         for i, start in enumerate(chains):
             ends.extend(
@@ -119,7 +131,7 @@ def verify_and_pack(record, *, expect_pruned=None):
     check(
         cursor == len(signature) and value == root, "Signature does not match the root"
     )
-    return record[:HEADER] + packed
+    return packed
 
 
 if __name__ == "__main__":

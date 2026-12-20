@@ -160,7 +160,7 @@ pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
     /// A signature is valid only if these bits are zero.
     pub grind: u32,
-    /// Index of the FORS key among the `2^32` bottom leaves.
+    /// Index of the FORS key among the bottom leaves.
     pub index: u32,
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn inner_hash(
 }
 
 /// The message digest D: BLAKE2b-512, personalized for the second stage, over the randomizer, the
-/// public seed and the first stage. Its input is always 104 bytes, one block.
+/// public seed and the first stage. Its input is always one block.
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],

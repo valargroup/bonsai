@@ -53,8 +53,11 @@ unsafe impl GlobalAlloc for Watch {
             // contain pointers and are excluded by the alignment check.
             let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
             let signature_buffer = block.len() == SIGNATURE_BYTES;
+            #[cfg(feature = "v2")]
+            let signature_buffer =
+                signature_buffer || block.len() == zpq_blake2_160::v2::SIGNATURE_BYTES;
             let counts = [
-                block.len() == 20 && block.iter().all(|&byte| byte == 0),
+                matches!(block.len(), 18 | 20) && block.iter().all(|&byte| byte == 0),
                 block
                     .windows(20)
                     .any(|window| SECRETS.iter().any(|s| s == window)),
@@ -190,4 +193,20 @@ fn from_seed_traced_wipes_the_secret_on_return_and_unwind() {
         secret, [0; 40],
         "from_seed_traced must wipe the caller's secret on unwind"
     );
+}
+
+#[cfg(feature = "v2")]
+#[test]
+fn v2_wipes_both_seed_boxes_and_the_signature_buffer() {
+    use zpq_blake2_160::v2;
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        let mut secret = counting(0x01);
+        let counts = watch(|| {
+            let key = v2::SigningKey::from_seed(mode, &mut secret, counting(0x47 + mode as u8));
+            black_box(key.sign(b"wipe", b"test").unwrap());
+            drop(key);
+        });
+        assert_eq!(secret, [0; 36]);
+        assert_eq!(counts, [2, 0, 1, 0]);
+    }
 }
