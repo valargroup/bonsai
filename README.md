@@ -47,3 +47,7 @@ cargo test --locked
 - [Measurements](docs/measurements.md) for the recorded Ledger timings and raw data.
 - [Sources and licenses](docs/credits.md) for upstream attribution.
 - [Parameter study](https://bonsai.valargroup.dev/) for the design tradeoffs.
+
+## Experiments
+
+- [W375](experiments/w375/README.md) generates and verifies synthetic pruned and unpruned signatures for the 2×2 Hinoki benchmark.
