@@ -3,7 +3,7 @@ use super::hash::{Hashes, Kind, Node, Position};
 use super::params::{N, WOTS_COUNTER_BYTES, WOTS_PERSONALIZATION};
 use super::wots::Digits;
 use blake2::{
-    digest::block_api::{Buffer, VariableOutputCore},
+    digest::core_api::{Buffer, VariableOutputCore},
     Blake2sVarCore,
 };
 

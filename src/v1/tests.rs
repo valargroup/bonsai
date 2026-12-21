@@ -529,7 +529,7 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(Some(sk_prf), &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
             .unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -1431,7 +1431,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
                     let mut attempt = prefix.clone();
                     attempt.update(&counter.to_be_bytes());
                     let mut reference =
-                        Blake2bMac512::new_with_salt_and_personal(Some(key), &[], personalization)
+                        Blake2bMac512::new_with_salt_and_personal(key, &[], personalization)
                             .unwrap();
                     reference.update(&message);
                     reference.update(&counter.to_be_bytes());

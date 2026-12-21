@@ -16,12 +16,14 @@ default = ["std"]
 v2 = []
 std = ["sign"]
 # Key generation and signing. Verification alone needs no allocator.
-sign = ["dep:zeroize", "zeroize/alloc", "blake2/zeroize"]
+sign = ["dep:zeroize", "zeroize/alloc"]
 # Phase timing and hash-call counts for profiling on devices. See `src/trace.rs`.
 trace = []
 
 [dependencies]
-blake2 = { version = "0.11.0", default-features = false }
+# The prerelease on digest 0.11.0-pre.9, which Keystone's firmware pins. Its
+# zeroize feature doesn't build there, so BLAKE2 states aren't wiped on drop.
+blake2 = { version = "=0.11.0-pre.4", default-features = false }
 zeroize = { version = "1.8", default-features = false, optional = true }
 
 [dev-dependencies]

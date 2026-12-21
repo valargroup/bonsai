@@ -4,7 +4,7 @@ use super::hash::{bits, Hashes, Kind, Node, Position};
 use super::params::WOTS_CHAINS;
 use super::params::{WOTS_DIGIT_BITS, WOTS_LEADING_ZERO_BITS, WOTS_PERSONALIZATION};
 use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
+    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
     Blake2sVarCore,
 };
 

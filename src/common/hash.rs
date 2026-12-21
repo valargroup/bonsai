@@ -4,7 +4,7 @@ use super::params::{
     N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
+    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
     Blake2bVarCore, Blake2sVarCore,
 };
 
