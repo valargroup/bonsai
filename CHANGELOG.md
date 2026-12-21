@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `SigningKey::top_leaves` and `SigningKey::from_seed_and_top_leaves` let a signer store the public top-tree leaves and restore a key without rebuilding them. The restore checks the root against the given public key and returns the new `Error::TopLeavesMismatch` if it differs. Keys and signatures are unchanged.
+
 - Expose standard Bonsai under `v1` and the existing crate root. The optional [v2 profile](docs/v2.md) adds two-layer signing and verification in the same build.
 
 - Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps. Keys, signatures and the public API are unchanged.
