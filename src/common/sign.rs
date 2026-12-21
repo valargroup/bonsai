@@ -140,6 +140,62 @@ impl SigningKey {
         (key, KeygenTrace { secrets_ns, top })
     }
 
+    /// Rebuilds the key that [`Self::from_seed`] gives for `mode`, `secret` and the public seed
+    /// in `public_key`, from the leaves [`Self::top_leaves`] returned for that key. It skips
+    /// computing the leaves, which is nearly all of key generation. It still derives the omitted
+    /// right siblings and hashes the tree, and returns [`Error::TopLeavesMismatch`] unless the
+    /// root equals the one in `public_key`.
+    ///
+    /// The root check shows only that the leaves and `public_key` agree with this secret's
+    /// pruned siblings. Each signature reveals the top one, so whoever has seen a signature can
+    /// build leaves of their own and a public key that pass. A signer that stores `public_key`
+    /// must authenticate it itself before it relies on it.
+    ///
+    /// The constructor wipes `secret` in place on return or unwind, as [`Self::from_seed`]
+    /// does.
+    pub fn from_seed_and_top_leaves(
+        mode: KeyMode,
+        secret: &mut [u8; 2 * N],
+        public_key: &[u8; PUBLIC_KEY_BYTES],
+        leaves: &[Node],
+    ) -> Result<Self, Error> {
+        let input = SecretInput(secret);
+        let mut key = {
+            let (seed, prf) = derive_secrets(input.0, mode);
+            drop(input);
+            let pk_seed: Node = public_key[..N].try_into().unwrap();
+            Self {
+                mode,
+                hashes: Hashes::new(&pk_seed),
+                sk_seed: boxed(&seed),
+                sk_prf: boxed(&prf),
+                public_key: *public_key,
+                top: Vec::new(),
+            }
+        };
+        let top = Position::new(TOP_LAYER, 0);
+        let (live, full) = key.live_and_full_heights(top);
+        if leaves.len() != 1 << live {
+            return Err(Error::TopLeavesMismatch);
+        }
+        let mut levels = merkle_levels(&key.hashes, leaves.to_vec(), |h, i| top.tree_node(h, i));
+        key.fold_pruned_siblings(top, &mut levels, live, full);
+        if root(&levels)[..] != public_key[N..] {
+            return Err(Error::TopLeavesMismatch);
+        }
+        key.top = levels;
+        Ok(key)
+    }
+
+    /// The leaves of the prepared top tree, which are the top layer's one-time public keys: the
+    /// live ones of a regular key, or all of a custody key's. They aren't secret, since anyone
+    /// can recompute a leaf from a one-time signature it made, so a signer can store them and
+    /// pass them to [`Self::from_seed_and_top_leaves`] to restore the key quickly.
+    #[must_use]
+    pub fn top_leaves(&self) -> &[Node] {
+        &self.top[0]
+    }
+
     /// The public seed followed by the hypertree root.
     #[must_use]
     pub fn public_key(&self) -> [u8; PUBLIC_KEY_BYTES] {
@@ -440,15 +496,34 @@ impl SigningKey {
         workers: usize,
         stopwatch: &mut Stopwatch,
     ) -> (Levels, TreeTrace) {
+        let (live, full) = self.live_and_full_heights(key);
+        let leaves = self.leaves(key, live, workers);
+        let leaves_ns = stopwatch.lap();
+        let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
+        let merkle_ns = stopwatch.lap();
+        self.fold_pruned_siblings(key, &mut levels, live, full);
+        let trace = TreeTrace {
+            leaves_ns,
+            merkle_ns,
+            pruned_ns: stopwatch.lap(),
+        };
+        (levels, trace)
+    }
+    /// The height of the part of the tree at `key` that this key builds, and the tree's full
+    /// height.
+    fn live_and_full_heights(&self, key: Position) -> (usize, usize) {
         let full = HEIGHTS[key.layer];
         let live = match self.mode {
             KeyMode::Regular => LIVE_HEIGHTS[key.layer],
             KeyMode::Custody => full,
         };
-        let leaves = self.leaves(key, live, workers);
-        let leaves_ns = stopwatch.lap();
-        let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
-        let merkle_ns = stopwatch.lap();
+        (live, full)
+    }
+
+    /// Grows `levels`, the built part of the tree at `key`, from height `live` to `full`: at
+    /// each height the omitted right sibling comes from `SK.prf`, and their parent is the next
+    /// level.
+    fn fold_pruned_siblings(&self, key: Position, levels: &mut Levels, live: usize, full: usize) {
         for h in live..full {
             let mut mac = KeyedBlake2b::personalized(
                 &self.sk_prf[..],
@@ -465,13 +540,8 @@ impl SigningKey {
                 .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
             levels.push(vec![parent]);
         }
-        let trace = TreeTrace {
-            leaves_ns,
-            merkle_ns,
-            pruned_ns: stopwatch.lap(),
-        };
-        (levels, trace)
     }
+
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];
         let fill = |start: usize, chunk: &mut [Node]| {
