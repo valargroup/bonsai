@@ -57,6 +57,20 @@ macro_rules! restores_from_top_leaves {
                 );
             }
 
+            // Another secret doesn't own these leaves.
+            let mut other_secret = secret;
+            other_secret[0] ^= 1;
+            assert_eq!(
+                $profile::SigningKey::from_seed_and_top_leaves(
+                    mode,
+                    &mut other_secret,
+                    &public_key,
+                    leaves
+                )
+                .err(),
+                Some(bonsai::Error::TopLeavesMismatch)
+            );
+
             let mut changed = leaves.to_vec();
             changed[0][0] ^= 1;
             let mut other_key = public_key;

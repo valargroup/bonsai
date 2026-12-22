@@ -142,14 +142,16 @@ impl SigningKey {
 
     /// Rebuilds the key that [`Self::from_seed`] gives for `mode`, `secret` and the public seed
     /// in `public_key`, from the leaves [`Self::top_leaves`] returned for that key. It skips
-    /// computing the leaves, which is nearly all of key generation. It still derives the omitted
-    /// right siblings and hashes the tree, and returns [`Error::TopLeavesMismatch`] unless the
-    /// root equals the one in `public_key`.
+    /// computing the leaves, which is nearly all of key generation. It still computes the first
+    /// leaf, derives the omitted right siblings and hashes the tree. It returns
+    /// [`Error::TopLeavesMismatch`] unless the first leaf is this secret's and the root equals
+    /// the one in `public_key`.
     ///
-    /// The root check shows only that the leaves and `public_key` agree with this secret's
-    /// pruned siblings. Each signature reveals the top one, so whoever has seen a signature can
-    /// build leaves of their own and a public key that pass. A signer that stores `public_key`
-    /// must authenticate it itself before it relies on it.
+    /// These checks catch a wrong secret, mode or stored value. They don't authenticate
+    /// `public_key` against someone who can change what the signer stored, since signatures
+    /// reveal both the leaves they use and the omitted siblings. A signer that stores
+    /// `public_key` must authenticate it itself before it signs, for example with a MAC under a
+    /// key derived from its seed.
     ///
     /// The constructor wipes `secret` in place on return or unwind, as [`Self::from_seed`]
     /// does.
@@ -175,7 +177,8 @@ impl SigningKey {
         };
         let top = Position::new(TOP_LAYER, 0);
         let (live, full) = key.live_and_full_heights(top);
-        if leaves.len() != 1 << live {
+        // The root check alone never reads the secret of a custody key.
+        if leaves.len() != 1 << live || leaves[0] != key.wots_public_key(top) {
             return Err(Error::TopLeavesMismatch);
         }
         let mut levels = merkle_levels(&key.hashes, leaves.to_vec(), |h, i| top.tree_node(h, i));
