@@ -52,8 +52,8 @@ macro_rules! restores_from_top_leaves {
             assert_eq!(restored.public_key(), public_key);
             for message in [b"first", b"other"] {
                 assert_eq!(
-                    restored.sign(message, b"wallet"),
-                    original.sign(message, b"wallet")
+                    restored.sign(message, b"wallet").unwrap(),
+                    original.sign(message, b"wallet").unwrap()
                 );
             }
 
