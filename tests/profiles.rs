@@ -71,13 +71,16 @@ macro_rules! restores_from_top_leaves {
                 Some(bonsai::Error::TopLeavesMismatch)
             );
 
+            // Only the root check covers the last leaf.
             let mut changed = leaves.to_vec();
-            changed[0][0] ^= 1;
+            changed.last_mut().unwrap()[0] ^= 1;
             let mut other_key = public_key;
             other_key[public_key.len() - 1] ^= 1;
             for (public_key, leaves) in [
                 (&public_key, &changed[..]),
                 (&public_key, &leaves[1..]),
+                (&public_key, &leaves[..leaves.len() / 2]),
+                (&public_key, &[]),
                 (&other_key, leaves),
             ] {
                 assert_eq!(
