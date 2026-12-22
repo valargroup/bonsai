@@ -29,8 +29,8 @@ fn existing_callers_recover_the_same_standard_key() {
 }
 
 /// Restores a key of `$profile` in each of `$modes` from its stored top leaves. It must sign as the
-/// original does. A changed leaf, a missing leaf and another key's public key are refused, and
-/// every attempt wipes the secret.
+/// original does. A wrong secret, a changed leaf, missing leaves and another key's public key are
+/// refused, and every attempt wipes the secret.
 #[cfg(feature = "sign")]
 macro_rules! restores_from_top_leaves {
     ($profile:ident, $modes:expr, $secret:expr, $seed:expr) => {
@@ -39,7 +39,7 @@ macro_rules! restores_from_top_leaves {
             let original = $profile::SigningKey::from_seed(mode, &mut secret.clone(), $seed);
             let public_key = original.public_key();
             let leaves = original.top_leaves();
-            let restore = |public_key, leaves| {
+            let restore = |secret, public_key, leaves| {
                 let mut input = secret;
                 let restored = $profile::SigningKey::from_seed_and_top_leaves(
                     mode, &mut input, public_key, leaves,
@@ -48,7 +48,7 @@ macro_rules! restores_from_top_leaves {
                 restored
             };
 
-            let restored = restore(&public_key, leaves).unwrap();
+            let restored = restore(secret, &public_key, leaves).unwrap();
             assert_eq!(restored.public_key(), public_key);
             for message in [b"first", b"other"] {
                 assert_eq!(
@@ -61,13 +61,7 @@ macro_rules! restores_from_top_leaves {
             let mut other_secret = secret;
             other_secret[0] ^= 1;
             assert_eq!(
-                $profile::SigningKey::from_seed_and_top_leaves(
-                    mode,
-                    &mut other_secret,
-                    &public_key,
-                    leaves
-                )
-                .err(),
+                restore(other_secret, &public_key, leaves).err(),
                 Some(bonsai::Error::TopLeavesMismatch)
             );
 
@@ -84,7 +78,7 @@ macro_rules! restores_from_top_leaves {
                 (&other_key, leaves),
             ] {
                 assert_eq!(
-                    restore(public_key, leaves).err(),
+                    restore(secret, public_key, leaves).err(),
                     Some(bonsai::Error::TopLeavesMismatch)
                 );
             }
