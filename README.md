@@ -15,7 +15,7 @@ Keep the version and signing mode with the wallet's recovery information.
 | Module | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
 | [v1](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
-| [v2](docs/v2.md) | 36 bytes | 9,134 bytes | Regular and custody |
+| [v2](docs/v2.md) | 36 bytes | 9,890 bytes | Regular and custody |
 
 Version 2 is experimental. Its [specification and examples](docs/v2.md)
 cover key derivation, replaying the original Ledger records, and testing
