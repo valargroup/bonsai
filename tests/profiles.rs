@@ -48,6 +48,7 @@ fn both_compact_address_modes_use_the_same_verifier() {
     for record in [
         include_bytes!("../vectors/v2/regular-hinoki.bin"),
         include_bytes!("../vectors/v2/custody-hinoki.bin"),
+        include_bytes!("fixtures/v2/ledger.bin"),
     ] {
         let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);

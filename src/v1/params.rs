@@ -6,6 +6,8 @@ pub use super::layout::*;
 pub const N: usize = 20;
 /// The original address size is implicit in the v1 parameter block.
 pub(super) const ADDRESS_BYTES: usize = 22;
+/// BLAKE2b-512 hashes the v1 public key lists.
+pub(super) const LIST_BLOCK_BYTES: usize = 128;
 
 /// Number of FORS trees opened by one signature.
 pub const FORS_TREES: usize = 18;

@@ -5,6 +5,8 @@ pub use super::layout::*;
 pub const N: usize = 18;
 /// The v2 parameter block commits to the compact hash address size.
 pub(super) const ADDRESS_BYTES: usize = 10;
+/// BLAKE2s-256 hashes the v2 public key lists.
+pub(super) const LIST_BLOCK_BYTES: usize = 64;
 /// Number of FORS openings.
 pub const FORS_TREES: usize = 16;
 /// Each of the seven levels contributes two ordered siblings.
@@ -14,7 +16,12 @@ pub const FORS_LEAF_BITS: usize = 11;
 /// Three children and a compact address fill one BLAKE2s block.
 pub const FORS_CHILDREN: usize = 3;
 /// Extra words after the counter length in the key derivation parameters.
-pub(super) const LAYOUT_PARAMETERS: &[usize] = &[ADDRESS_BYTES, FORS_LEAF_BITS, FORS_CHILDREN];
+pub(super) const LAYOUT_PARAMETERS: &[usize] = &[
+    FORS_LEAF_BITS,
+    FORS_CHILDREN,
+    ADDRESS_BYTES,
+    LIST_BLOCK_BYTES,
+];
 /// Required zero bits after the position in the message digest.
 pub const GRIND_BITS: usize = 6;
 /// Full layer heights in signing order, bottom first.
@@ -46,9 +53,10 @@ pub(super) const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x5b\
     \x00\x00\x00\x00\
     \x00\x00\x00\x04\
-    \x00\x00\x00\x0a\
     \x00\x00\x00\x0b\
     \x00\x00\x00\x03\
+    \x00\x00\x00\x0a\
+    \x00\x00\x00\x40\
     \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\

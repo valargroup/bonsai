@@ -1,7 +1,8 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use super::params::{
     ADDRESS_BYTES, DIGEST_PERSONALIZATION, FORS_CHILDREN, FORS_LEAF_BITS, FORS_TREES, GRIND_BITS,
-    HEIGHTS, MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
+    HEIGHTS, LIST_BLOCK_BYTES, MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES,
+    TOTAL_HEIGHT,
 };
 use blake2::{
     digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
@@ -81,11 +82,12 @@ impl Position {
     }
 }
 
-/// The two tree hashes, each started from the public seed padded to one hash block.
+/// Tree hashes started from the public seed padded to one hash block.
 pub(crate) struct Hashes {
     pub pk_seed: Node,
     short: Blake2sVarCore,
-    long: Blake2bVarCore,
+    /// Only v1 needs a separate seeded state for public key lists.
+    long: Option<Blake2bVarCore>,
 }
 
 impl Hashes {
@@ -95,11 +97,14 @@ impl Hashes {
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
         let mut short = Blake2sVarCore::new_with_params(&[], &[], 0, 32);
-        let mut long = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
         short.update_blocks(core::slice::from_ref(
             padded.first_chunk::<64>().unwrap().into(),
         ));
-        long.update_blocks(&[padded.into()]);
+        let long = (LIST_BLOCK_BYTES == 128).then(|| {
+            let mut core = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
+            core.update_blocks(&[padded.into()]);
+            core
+        });
         Self {
             pk_seed: *pk_seed,
             short,
@@ -133,21 +138,25 @@ impl Hashes {
         #[cfg(feature = "trace")]
         super::trace::count_h();
         debug_assert!(children.len() == 2 || children.len() == FORS_CHILDREN);
+        self.hash_nodes_blake2s(address, children)
+    }
+
+    fn hash_nodes_blake2s(&self, address: Address, nodes: &[Node]) -> Node {
         let mut core = self.short.clone();
         let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
-        for child in children {
-            buffer.digest_blocks(child, |blocks| core.update_blocks(blocks));
-        }
+        buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
         let mut digest = [0; 32];
         core.finalize_variable_core(&mut buffer, (&mut digest).into());
         truncate(&digest)
     }
 
-    /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
+    /// T hashes the ordered FORS roots or WOTS chain ends with BLAKE2b in v1 and BLAKE2s in v2.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         super::trace::count_t(address.len() + nodes.len() * N);
-        let mut core = self.long.clone();
+        let Some(mut core) = self.long.clone() else {
+            return self.hash_nodes_blake2s(address, nodes);
+        };
         let mut buffer = Buffer::<Blake2bVarCore>::new(&address);
         buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
         let mut digest = [0; 64];

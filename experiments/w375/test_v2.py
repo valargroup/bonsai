@@ -1,5 +1,6 @@
 """Independent checks of the Rust v2 test records, using public example seeds."""
 
+from dataclasses import replace
 from hashlib import blake2b, blake2s
 from pathlib import Path
 import struct
@@ -8,7 +9,7 @@ import unittest
 from verify import Forest, N, verify_and_pack, verify_signature
 
 VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "v2"
-V2 = Forest(trees=16, levels=7, leaf_bits=11, children=3, signature_bytes=9_890)
+V2 = Forest(trees=16, levels=7, leaf_bits=11, children=3, signature_bytes=9_890, blake2s_lists=True)
 
 
 def compact_address(layer, tree, kind, leaf=0, height=0, index=0):
@@ -18,7 +19,7 @@ def compact_address(layer, tree, kind, leaf=0, height=0, index=0):
 
 def derive_test_seeds(mode):
     """Encode the published parameters independently of the Rust block writer."""
-    block = struct.pack(">17I", 18, 16, 7, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4, 10, 11, 3)
+    block = struct.pack(">18I", 18, 16, 7, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4, 11, 3, 10, 64)
     for label in (
         b"ZPQMSGv1".ljust(16, b"\0"),
         b"ZPQDGSv1".ljust(16, b"\0"),
@@ -60,6 +61,13 @@ def first_opening(mode, public_key, message, context):
 
 
 class VersionTwoTest(unittest.TestCase):
+    def test_ledger_record_requires_blake2s_lists(self):
+        fixtures = VECTORS.parents[1] / "tests" / "fixtures" / "v2"
+        record = (fixtures / "ledger.bin").read_bytes()
+        verify_and_pack(record, address=compact_address, forest=V2)
+        with self.assertRaises(ValueError):
+            verify_and_pack(record, address=compact_address, forest=replace(V2, blake2s_lists=False))
+
     def test_reversing_fors_siblings_changes_the_root(self):
         record = bytearray((VECTORS / "regular-hinoki.bin").read_bytes())
         # Skip the public key, message, randomizer and first FORS secret.

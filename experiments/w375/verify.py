@@ -22,6 +22,7 @@ class Forest:
     leaf_bits: int
     children: int
     signature_bytes: int
+    blake2s_lists: bool = False
 
 
 WOTS_CHAINS = 144
@@ -89,6 +90,8 @@ def verify_signature(
         return blake2s(seed.ljust(64, b"\0") + addr + payload).digest()[:N]
 
     def public_key_list(addr, payload):
+        if forest.blake2s_lists:
+            return node(addr, payload)
         return blake2b(seed.ljust(128, b"\0") + addr + payload).digest()[:N]
 
     def climb(layer, tree, kind, leaf, slot, value, height):

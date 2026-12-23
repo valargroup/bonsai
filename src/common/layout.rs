@@ -176,6 +176,7 @@ const _: () = {
     }
     assert!(total == TOTAL_HEIGHT);
     assert!(ADDRESS_BYTES == 22 || ADDRESS_BYTES == 10);
+    assert!(matches!(super::params::LIST_BLOCK_BYTES, 64 | 128));
     if ADDRESS_BYTES == 10 {
         // Four layer bits, sixteen tree bits and sixteen leaf bits. The first
         // layer has the most tree bits. The middle byte holds a chain or height.

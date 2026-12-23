@@ -21,11 +21,11 @@ pub struct Counts {
     pub h: u32,
     /// Calls to T for one-time and FORS public keys.
     pub t: u32,
-    /// BLAKE2b-512 compressions those T calls ran.
+    /// List blocks after the seed block, BLAKE2b in v1 and BLAKE2s in v2.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
     pub digits: u32,
-    /// Message digests, two BLAKE2b-512 compressions each for a 32-byte message. The signer runs
+    /// Message digests, two BLAKE2b-512 compressions each for the Hinoki fixture. The signer runs
     /// one per randomizer it tries.
     pub message_digests: u32,
 }
@@ -78,7 +78,10 @@ pub(crate) fn count_h() {
 /// Counts a T call that hashed `input_bytes` after the public seed's prepared block.
 pub(crate) fn count_t(input_bytes: usize) {
     T.fetch_add(1, Relaxed);
-    T_BLOCKS.fetch_add(input_bytes.div_ceil(128) as u32, Relaxed);
+    T_BLOCKS.fetch_add(
+        input_bytes.div_ceil(super::params::LIST_BLOCK_BYTES) as u32,
+        Relaxed,
+    );
 }
 
 #[cfg(feature = "trace")]
