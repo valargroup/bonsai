@@ -10,7 +10,8 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 The default API and `v1` both select standard Bonsai. Enable the additive
 `v2` feature in this checkout to make both versions available in one build.
-Keep the version and signing mode with the wallet's recovery information.
+Keep the version, derivation revision and signing mode with the wallet's
+recovery information.
 
 | Module | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |

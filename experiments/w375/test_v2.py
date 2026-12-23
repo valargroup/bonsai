@@ -90,8 +90,9 @@ class VersionTwoTest(unittest.TestCase):
                             public_key, message, context + b"x", signature, address=compact_address
                         )
                     if name == "hinoki":
+                        # This custody fixture covers a position regular keys cannot use.
                         verify_and_pack(
-                            record, expect_pruned=True if mode == 0 else None, address=compact_address
+                            record, expect_pruned=mode == 0, address=compact_address
                         )
                         changed = bytearray(record)
                         changed[2 * N] ^= 1
