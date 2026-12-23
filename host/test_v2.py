@@ -72,6 +72,12 @@ class VersionTwoTest(unittest.TestCase):
                                      first_opening(mode, public_key, message, context))
                     verify(public_key, message, context, signature)
 
+    def test_the_ledger_record_verifies(self):
+        record = (VECTORS.parents[1] / "tests" / "fixtures" / "v2" / "ledger.bin").read_bytes()
+        _, message, context = RECORDS[0]
+        self.assertEqual(record[PUBLIC_KEY_BYTES:-SIGNATURE_BYTES], message)
+        verify(record[:PUBLIC_KEY_BYTES], message, context, record[-SIGNATURE_BYTES:])
+
     def test_a_changed_input_is_rejected(self):
         record = (VECTORS / "regular-hinoki.bin").read_bytes()
         _, message, context = RECORDS[0]

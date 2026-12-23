@@ -30,10 +30,13 @@ fn existing_callers_recover_the_same_standard_key() {
 
 #[cfg(feature = "v2")]
 #[test]
-fn records_from_both_signing_modes_use_the_same_verifier() {
+fn library_and_ledger_records_use_the_same_verifier() {
+    // Two records from this library, one per signing mode, and one signed by the
+    // test app on a physical Ledger Nano S Plus.
     for record in [
         include_bytes!("../vectors/v2/regular-hinoki.bin"),
         include_bytes!("../vectors/v2/custody-hinoki.bin"),
+        include_bytes!("fixtures/v2/ledger.bin"),
     ] {
         let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);
