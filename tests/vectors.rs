@@ -27,6 +27,32 @@ fn accepts_the_ten_fixture_signatures() {
 }
 
 #[test]
+fn canonicality_checks_the_second_counter_group() {
+    let key = vector("boundary.pk");
+    let message = b"Bonsai canonical counter boundary";
+    let start = N + FORS_TREES * FORS_PROOF_BYTES;
+    // Both counters qualify in the second group. Skipping that group would
+    // incorrectly accept the second signature as canonical.
+    for (name, counter, canonical) in [
+        ("boundary-first.sig", 78_822_u32, true),
+        ("boundary-next.sig", 81_148_u32, false),
+    ] {
+        let signature = vector(name);
+        assert_eq!(
+            signature[start..start + WOTS_COUNTER_BYTES],
+            counter.to_be_bytes(),
+            "{name}"
+        );
+        assert!(verify(&key, message, &[], &signature), "{name}");
+        assert_eq!(
+            is_canonical(&key, message, &[], &signature),
+            canonical,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn rejects_a_change_to_any_byte() {
     let key = vector("pk.bin");
     let message = vector("130.msg");

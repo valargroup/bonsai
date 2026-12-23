@@ -727,6 +727,42 @@ fn json(cases: &[Case]) -> String {
     out + "  ]\n}\n"
 }
 
+/// These verifier fixtures use their own public test key. Varying the first four
+/// bytes of the FORS proof gave a node whose first qualifying counter is above
+/// 65,536. Pin that input so regeneration never needs to repeat the search.
+fn counter_boundary_vectors() -> [(String, Vec<u8>); 3] {
+    let signer = key(ledger_inputs(111, [31, 32, 33]));
+    let public_key = signer.public_key();
+    let message = b"Bonsai canonical counter boundary";
+    let mut signature = signer.sign(message, &[]).unwrap();
+    signature[N..N + 4].copy_from_slice(&2_587_902_u32.to_be_bytes());
+    let digest = message_digest(
+        signature[..N].try_into().unwrap(),
+        &public_key,
+        MessageWithContext::new(&[], message).unwrap(),
+    );
+    let root = fors::public_key_from_signature(
+        &Hashes::new(public_key[..N].try_into().unwrap()),
+        &digest,
+        &mut Reader(&signature[N..]),
+    );
+    let start = N + FORS_TREES * FORS_PROOF_BYTES;
+    let mut sign = |skip_first| {
+        signer.sign_fixture_root(
+            digest.index,
+            &root,
+            &mut signature[start..start + WOTS_BYTES],
+            skip_first,
+        );
+        signature.to_vec()
+    };
+    [
+        ("boundary.pk".to_string(), public_key.to_vec()),
+        ("boundary-first.sig".to_string(), sign(false)),
+        ("boundary-next.sig".to_string(), sign(true)),
+    ]
+}
+
 /// Every generated file under `vectors/`, by name.
 fn vector_files() -> Vec<(String, Vec<u8>)> {
     let signer = key(fixture_inputs(0));
@@ -740,6 +776,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
         files.push((format!("{number}.sig"), signature.to_vec()));
     }
     files.push(("SHA256SUMS".to_string(), sums.into_bytes()));
+    files.extend(counter_boundary_vectors());
     let mut cases = cases();
     cases.extend(custody_cases());
     files.push(("kat.json".to_string(), json(&cases).into_bytes()));

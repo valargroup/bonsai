@@ -243,6 +243,26 @@ impl SigningKey {
         )
     }
 
+    /// Rebuild the bottom one-time signature for the synthetic FORS proof in the
+    /// counter boundary fixtures. Only use the dedicated public test key here.
+    #[cfg(test)]
+    pub(crate) fn sign_fixture_root(
+        &self,
+        index: u32,
+        root: &Node,
+        mut out: &mut [u8],
+        skip_first: bool,
+    ) {
+        let skip = core::cell::Cell::new(skip_first);
+        self.wots_sign(
+            Position::new(0, index),
+            root,
+            |clear, sum| honest_counter(0, clear, sum) && !skip.replace(false),
+            &mut out,
+            &mut Stopwatch::off(),
+        );
+    }
+
     /// Signs as if the key's public key were `public_key`, which must keep this key's public
     /// seed: the randomizer and the message digest take `public_key`, but the top tree, and so
     /// the root the signature leads to, stay this key's. Only test builds have it, to build a
