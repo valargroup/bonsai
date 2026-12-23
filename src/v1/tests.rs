@@ -159,7 +159,7 @@ fn trace(
         let path = signature.take(HEIGHTS[layer] * N);
         let live_height = LIVE_HEIGHTS[layer];
         omitted_siblings.extend(path[live_height * N..].chunks_exact(N).map(hex));
-        signed = fold_path(&hashes, leaf, key.leaf, path, |height, index| {
+        signed = fold_path(&hashes, leaf, key.leaf, path, 2, |height, index| {
             key.tree_node(height, index)
         });
         index = key.tree;
@@ -1504,8 +1504,8 @@ fn cached_seed_matches_full_blake2_inputs() {
             .chain_update(value)
             .chain_update(right)
             .finalize();
-        assert_eq!(hashes.h(address, &value, &right), h[..N]);
-        assert_ne!(hashes.h(address, &right, &value), h[..N]);
+        assert_eq!(hashes.h(address, &[value, right]), h[..N]);
+        assert_ne!(hashes.h(address, &[right, value]), h[..N]);
     }
     for count in [FORS_TREES, WOTS_CHAINS] {
         let nodes = vec![value; count];

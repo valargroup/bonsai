@@ -30,10 +30,10 @@ fn existing_callers_recover_the_same_standard_key() {
 
 #[cfg(feature = "v2")]
 #[test]
-fn both_ledger_emulator_records_use_the_same_verifier() {
+fn records_from_both_signing_modes_use_the_same_verifier() {
     for record in [
-        include_bytes!("fixtures/v2/pruned.bin"),
-        include_bytes!("fixtures/v2/unpruned.bin"),
+        include_bytes!("../vectors/v2/regular-hinoki.bin"),
+        include_bytes!("../vectors/v2/custody-hinoki.bin"),
     ] {
         let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);

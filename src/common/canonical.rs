@@ -71,6 +71,7 @@ fn smallest_counters(
             leaf,
             key.leaf,
             signature.take(height * N),
+            2,
             |h, i| key.tree_node(h, i),
         );
         index = key.tree;

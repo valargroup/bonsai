@@ -17,11 +17,11 @@ use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 pub struct Counts {
     /// Calls to F, one BLAKE2s-256 compression each: chain steps, FORS leaves and secret values.
     pub f: u32,
-    /// Calls to H, one BLAKE2s-256 compression per binary parent.
+    /// Calls to H, one BLAKE2s-256 compression per parent.
     pub h: u32,
     /// Calls to T for one-time and FORS public keys.
     pub t: u32,
-    /// BLAKE2b-512 compressions those T calls ran.
+    /// Compressions those T calls ran, in this version's list hash.
     pub t_blocks: u32,
     /// One-time digit hashes, one per counter the signer tries and one per layer verified.
     pub digits: u32,
@@ -78,7 +78,10 @@ pub(crate) fn count_h() {
 /// Counts a T call that hashed `input_bytes` after the public seed's prepared block.
 pub(crate) fn count_t(input_bytes: usize) {
     T.fetch_add(1, Relaxed);
-    T_BLOCKS.fetch_add(input_bytes.div_ceil(128) as u32, Relaxed);
+    T_BLOCKS.fetch_add(
+        input_bytes.div_ceil(super::params::LIST_BLOCK_BYTES) as u32,
+        Relaxed,
+    );
 }
 
 #[cfg(feature = "trace")]
@@ -118,7 +121,7 @@ pub struct SignTrace {
     pub randomizer_ns: u64,
     /// Randomizers tried, the last one accepted.
     pub randomizer_tries: u32,
-    /// Building the eighteen FORS trees and their proofs.
+    /// Building the FORS trees and their proofs.
     pub fors_ns: u64,
     /// Searching for each layer's one-time counter, bottom layer first.
     pub wots_search_ns: [u64; super::params::HEIGHTS.len()],
@@ -164,7 +167,7 @@ pub fn time_t(
     for index in 0..calls {
         let address = position.tree_node(1, index);
         input[0] = if nodes == 2 {
-            hashes.h(address, &input[0], &input[1])
+            hashes.h(address, &input)
         } else {
             hashes.t(address, &input)
         };

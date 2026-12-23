@@ -28,12 +28,9 @@ jobs:
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       - run: cargo +1.87 check --locked --all-targets --all-features
-      - name: Independent v2 signature and derivation checks
-        working-directory: experiments/w375
-        run: python3 -m unittest test_v2
       - name: Python verifier agrees on every vector
         working-directory: host
-        run: python3 -m unittest test_vectors test_fors_keys test_layout_sweep
+        run: python3 -m unittest test_vectors test_v2 test_fors_keys test_layout_sweep
 
   # Every feature set a consumer can ship, linted and tested on its own. Cargo unifies features
   # across a dependency graph, so a set that works only beside another one fails here.

@@ -7,8 +7,19 @@ pub const N: usize = 20;
 
 /// Number of FORS trees opened by one signature.
 pub const FORS_TREES: usize = 18;
-/// Height of each FORS tree.
+/// Height of each FORS tree: the parents between a leaf and its root.
 pub const FORS_HEIGHT: usize = 10;
+/// Message-digest bits that select a leaf in one FORS tree.
+pub const FORS_LEAF_BITS: usize = FORS_HEIGHT;
+/// Children of a FORS parent.
+pub const FORS_CHILDREN: usize = 2;
+/// Bytes of a hash address.
+pub const ADDRESS_BYTES: usize = 22;
+/// Block size of the hash that compresses public key lists: BLAKE2b-512.
+pub const LIST_BLOCK_BYTES: usize = 128;
+/// Parameters later versions added. They follow the integers of the parameter block, and this
+/// version has none.
+pub(super) const LAYOUT_PARAMETERS: &[usize] = &[];
 /// Message-digest bits that must be zero. The signer searches for a randomizer that meets this.
 pub const GRIND_BITS: usize = 0;
 

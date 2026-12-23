@@ -1,7 +1,8 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use super::params::{
-    DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
-    N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
+    ADDRESS_BYTES, DIGEST_PERSONALIZATION, FORS_CHILDREN, FORS_LEAF_BITS, FORS_TREES, GRIND_BITS,
+    HEIGHTS, LIST_BLOCK_BYTES, MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES,
+    TOTAL_HEIGHT,
 };
 use blake2::{
     digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
@@ -9,7 +10,7 @@ use blake2::{
 };
 
 pub(crate) type Node = [u8; N];
-pub(crate) type Address = [u8; 22];
+pub(crate) type Address = [u8; ADDRESS_BYTES];
 
 /// What a hash call computes, stored in the address. Every tree hash and chain step has its own
 /// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
@@ -46,14 +47,28 @@ impl Position {
         }
     }
 
-    /// The 22-byte address: layer, tree as eight bytes, kind, then three big-endian words.
+    /// The address of one hash call. The 22-byte form is the layer, the tree as eight bytes,
+    /// the kind, then three big-endian words. The 10-byte form packs the same fields so that
+    /// three children fit one BLAKE2s block beside it: the kind and the layer in one byte, the
+    /// tree and the first word in two bytes each, the second word in one byte, then the third
+    /// word. The layout checks that every field of this version fits.
     pub(crate) fn address(self, kind: Kind, words: [u32; 3]) -> Address {
-        let mut out = [0; 22];
-        out[0] = self.layer as u8;
-        out[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
-        out[9] = kind as u8;
-        for (slot, word) in out[10..].chunks_exact_mut(4).zip(words) {
-            slot.copy_from_slice(&word.to_be_bytes());
+        let mut out = [0; ADDRESS_BYTES];
+        let bytes = out.as_mut_slice();
+        if ADDRESS_BYTES == 22 {
+            bytes[0] = self.layer as u8;
+            bytes[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
+            bytes[9] = kind as u8;
+            for (slot, word) in bytes[10..].chunks_exact_mut(4).zip(words) {
+                slot.copy_from_slice(&word.to_be_bytes());
+            }
+        } else {
+            debug_assert!(self.tree <= 0xffff && words[0] <= 0xffff && words[1] <= 0xff);
+            bytes[0] = (kind as u8) << 4 | self.layer as u8;
+            bytes[1..3].copy_from_slice(&(self.tree as u16).to_be_bytes());
+            bytes[3..5].copy_from_slice(&(words[0] as u16).to_be_bytes());
+            bytes[5] = words[1] as u8;
+            bytes[6..].copy_from_slice(&words[2].to_be_bytes());
         }
         out
     }
@@ -63,17 +78,18 @@ impl Position {
         self.address(Kind::Tree, [0, height, index])
     }
 
-    /// Address of a FORS node. `index` counts across all FORS trees at that height.
+    /// Address of a FORS node. `index` is unique among the nodes of all FORS trees at that height.
     pub(crate) fn fors_node(self, height: u32, index: u32) -> Address {
         self.address(Kind::Fors, [self.leaf, height, index])
     }
 }
 
-/// The two tree hashes, each started from the public seed padded to one hash block.
+/// The tree hashes, each started from the public seed padded to one hash block.
 pub(crate) struct Hashes {
     pub pk_seed: Node,
     short: Blake2sVarCore,
-    long: Blake2bVarCore,
+    /// Present when this version hashes public key lists with BLAKE2b.
+    long: Option<Blake2bVarCore>,
 }
 
 impl Hashes {
@@ -83,11 +99,14 @@ impl Hashes {
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
         let mut short = Blake2sVarCore::new_with_params(&[], &[], 0, 32);
-        let mut long = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
         short.update_blocks(core::slice::from_ref(
             padded.first_chunk::<64>().unwrap().into(),
         ));
-        long.update_blocks(&[padded.into()]);
+        let long = (LIST_BLOCK_BYTES == 128).then(|| {
+            let mut long = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
+            long.update_blocks(&[padded.into()]);
+            long
+        });
         Self {
             pk_seed: *pk_seed,
             short,
@@ -116,24 +135,36 @@ impl Hashes {
         core.finalize_variable_core(&mut buffer, digest.into());
     }
 
-    /// H hashes the address and both children in one final BLAKE2s block.
-    pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
+    /// H hashes the address and every child of one parent, in order, in one final BLAKE2s
+    /// block: two children, or three in a FORS tree of a version that has them.
+    pub(crate) fn h(&self, address: Address, children: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         super::trace::count_h();
+        debug_assert!(children.len() == 2 || children.len() == FORS_CHILDREN);
         let mut core = self.short.clone();
         let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
-        buffer.digest_blocks(left, |blocks| core.update_blocks(blocks));
-        buffer.digest_blocks(right, |blocks| core.update_blocks(blocks));
+        for child in children {
+            buffer.digest_blocks(child, |blocks| core.update_blocks(blocks));
+        }
         let mut digest = [0; 32];
         core.finalize_variable_core(&mut buffer, (&mut digest).into());
         truncate(&digest)
     }
 
-    /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
+    /// T compresses the FORS roots or WOTS chain ends: with BLAKE2b-512 where the version
+    /// prepared it, otherwise with BLAKE2s-256 from the same seeded state as H.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         super::trace::count_t(address.len() + nodes.len() * N);
-        let mut core = self.long.clone();
+        let Some(long) = &self.long else {
+            let mut core = self.short.clone();
+            let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
+            buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
+            let mut digest = [0; 32];
+            core.finalize_variable_core(&mut buffer, (&mut digest).into());
+            return truncate(&digest);
+        };
+        let mut core = long.clone();
         let mut buffer = Buffer::<Blake2bVarCore>::new(&address);
         buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
         let mut digest = [0; 64];
@@ -261,32 +292,42 @@ pub(crate) fn message_digest(
     #[cfg(feature = "trace")]
     super::trace::count_message_digest();
     let digest = message_hash(randomizer, public_key, message_with_context);
-    let fors_bits = FORS_TREES * FORS_HEIGHT;
+    let fors_bits = FORS_TREES * FORS_LEAF_BITS;
     MessageDigest {
-        fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),
+        fors_leaves: core::array::from_fn(|tree| {
+            bits(&digest, tree * FORS_LEAF_BITS, FORS_LEAF_BITS)
+        }),
         grind: bits(&digest, fors_bits + TOTAL_HEIGHT, GRIND_BITS),
         index: bits(&digest, fors_bits, TOTAL_HEIGHT),
     }
 }
 
-/// Recomputes a Merkle root from a node, its index and its sibling path, lowest sibling first.
+/// Recomputes a Merkle root from a node, its index in its tree and its sibling path, lowest
+/// level first. Each parent has `children` children. A level of the path holds the node's
+/// siblings in order, and the node takes the place its index names among them.
 /// `address_at(height, index)` addresses the parent at that height.
 pub(crate) fn fold_path(
     hashes: &Hashes,
     mut node: Node,
     mut index: u32,
     path: &[u8],
+    children: usize,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Node {
-    for (height, sibling) in (1..).zip(path.chunks_exact(N)) {
-        let sibling = truncate(sibling);
-        let pair = if index & 1 == 0 {
-            [node, sibling]
-        } else {
-            [sibling, node]
-        };
-        index >>= 1;
-        node = hashes.h(address_at(height, index), &pair[0], &pair[1]);
+    for (height, siblings) in (1..).zip(path.chunks_exact((children - 1) * N)) {
+        let place = index as usize % children;
+        index /= children as u32;
+        let mut siblings = siblings.chunks_exact(N);
+        let mut group = [[0; N]; FORS_CHILDREN];
+        for (slot, child) in group[..children].iter_mut().enumerate() {
+            *child = if slot == place {
+                node
+            } else {
+                // The chunk holds one sibling for each other place.
+                siblings.next().map_or(node, truncate)
+            };
+        }
+        node = hashes.h(address_at(height, index), &group[..children]);
     }
     node
 }
