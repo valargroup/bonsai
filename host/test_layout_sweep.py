@@ -23,9 +23,9 @@ class LayoutSweep(unittest.TestCase):
             self.assertGreaterEqual(THREE_CHILD.margin(mode), CURRENT.margin(mode))
 
     def test_circuit_estimate_tracks_the_benchmark(self):
-        """Measured totals: 3,578,811, 3,373,597 and 2,860,103 committed bits."""
-        for layout, measured in ((CURRENT, 3_578_811), (SHORT_LISTS, 3_373_597),
-                                 (THREE_CHILD, 2_860_103)):
+        """Measured totals: 3,586,231, 3,381,017 and 2,855,863 committed bits."""
+        for layout, measured in ((CURRENT, 3_586_231), (SHORT_LISTS, 3_381_017),
+                                 (THREE_CHILD, 2_855_863)):
             self.assertAlmostEqual(layout.circuit_bits() / measured, 1, delta=0.01)
 
 

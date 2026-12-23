@@ -36,7 +36,8 @@ CHAINS = 144
 LIFETIMES = {"custody": 1_000_000, "regular": 100_000}
 
 # Committed bits per hash, measured as described above.
-CHAIN_STEP_BITS = 7_185  # One BLAKE2s block over an address and one node.
+FORS_LEAF_BITS = 7_185  # One BLAKE2s block over an address and one secret.
+CHAIN_STEP_BITS = {22: 7_255, 10: 7_110}  # The same block for a chain step, by address bytes.
 TWO_CHILD_PARENT_BITS = 8_213
 THREE_CHILD_PARENT_BITS = 8_821  # Includes the wider child selector and the base-three index.
 SHORT_LIST_BLOCK_BITS = 8_651  # BLAKE2s, 64 bytes of a list per block.
@@ -90,7 +91,8 @@ class Layout:
         lists = self.list_blocks(self.trees) + 2 * self.list_blocks(CHAINS)
         list_bits = SHORT_LIST_BLOCK_BITS if self.short_lists else LONG_LIST_BLOCK_BITS
         seeds = SHORT_SEED_BITS + (0 if self.short_lists else LONG_SEED_BITS)
-        hashes = (self.trees + 2 * self.steps) * CHAIN_STEP_BITS
+        hashes = self.trees * FORS_LEAF_BITS
+        hashes += 2 * self.steps * CHAIN_STEP_BITS[self.address_bytes]
         hashes += self.trees * self.levels * parent + sum(HEIGHTS) * TWO_CHILD_PARENT_BITS
         return seeds + hashes + lists * list_bits + 8 * self.signature_bytes()
 
