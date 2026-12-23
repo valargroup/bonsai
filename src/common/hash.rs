@@ -1,7 +1,7 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use super::params::{
-    ADDRESS_BYTES, DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS,
-    MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
+    ADDRESS_BYTES, DIGEST_PERSONALIZATION, FORS_CHILDREN, FORS_LEAF_BITS, FORS_TREES, GRIND_BITS,
+    HEIGHTS, MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use blake2::{
     digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
@@ -75,7 +75,7 @@ impl Position {
         self.address(Kind::Tree, [0, height, index])
     }
 
-    /// Address of a FORS node. `index` counts across all FORS trees at that height.
+    /// Address of a FORS node. See `fors::node_index` for the per-version numbering.
     pub(crate) fn fors_node(self, height: u32, index: u32) -> Address {
         self.address(Kind::Fors, [self.leaf, height, index])
     }
@@ -128,14 +128,16 @@ impl Hashes {
         core.finalize_variable_core(&mut buffer, digest.into());
     }
 
-    /// H hashes the address and both children in one final BLAKE2s block.
-    pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
+    /// H hashes a parent's address and its ordered children in one final BLAKE2s block.
+    pub(crate) fn h(&self, address: Address, children: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         super::trace::count_h();
+        debug_assert!(children.len() == 2 || children.len() == FORS_CHILDREN);
         let mut core = self.short.clone();
         let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
-        buffer.digest_blocks(left, |blocks| core.update_blocks(blocks));
-        buffer.digest_blocks(right, |blocks| core.update_blocks(blocks));
+        for child in children {
+            buffer.digest_blocks(child, |blocks| core.update_blocks(blocks));
+        }
         let mut digest = [0; 32];
         core.finalize_variable_core(&mut buffer, (&mut digest).into());
         truncate(&digest)
@@ -273,32 +275,41 @@ pub(crate) fn message_digest(
     #[cfg(feature = "trace")]
     super::trace::count_message_digest();
     let digest = message_hash(randomizer, public_key, message_with_context);
-    let fors_bits = FORS_TREES * FORS_HEIGHT;
+    let fors_bits = FORS_TREES * FORS_LEAF_BITS;
     MessageDigest {
-        fors_leaves: core::array::from_fn(|tree| bits(&digest, tree * FORS_HEIGHT, FORS_HEIGHT)),
+        fors_leaves: core::array::from_fn(|tree| {
+            bits(&digest, tree * FORS_LEAF_BITS, FORS_LEAF_BITS)
+        }),
         grind: bits(&digest, fors_bits + TOTAL_HEIGHT, GRIND_BITS),
         index: bits(&digest, fors_bits, TOTAL_HEIGHT),
     }
 }
 
-/// Recomputes a Merkle root from a node, its index and its sibling path, lowest sibling first.
+/// Recomputes a Merkle root from a node, its index in its tree and its sibling path, lowest
+/// level first. Each parent has `children` children. A level of the path holds the node's
+/// siblings in order, and the node takes the place its index names among them.
 /// `address_at(height, index)` addresses the parent at that height.
 pub(crate) fn fold_path(
     hashes: &Hashes,
     mut node: Node,
     mut index: u32,
     path: &[u8],
+    children: usize,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Node {
-    for (height, sibling) in (1..).zip(path.chunks_exact(N)) {
-        let sibling = truncate(sibling);
-        let pair = if index & 1 == 0 {
-            [node, sibling]
-        } else {
-            [sibling, node]
-        };
-        index >>= 1;
-        node = hashes.h(address_at(height, index), &pair[0], &pair[1]);
+    for (height, siblings) in (1..).zip(path.chunks_exact((children - 1) * N)) {
+        let place = index as usize % children;
+        index /= children as u32;
+        let mut group = [[0; N]; FORS_CHILDREN];
+        for (slot, child) in group[..children].iter_mut().enumerate() {
+            *child = if slot == place {
+                node
+            } else {
+                let sibling = slot - usize::from(slot > place);
+                truncate(&siblings[sibling * N..])
+            };
+        }
+        node = hashes.h(address_at(height, index), &group[..children]);
     }
     node
 }

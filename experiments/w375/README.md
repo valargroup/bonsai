@@ -3,8 +3,9 @@
 Generate a fresh test signature on a Mac or Linux host and verify it with
 Python. The pruned and unpruned signers use the same record format and
 verifier. This standalone prototype retains its original test derivation and
-22-byte addresses. [Bonsai v2](../../docs/v2.md) uses ten-byte addresses, so
-the two formats have the same size but require different verifiers.
+22-byte addresses with binary FORS trees and 9,134-byte signatures.
+[Bonsai v2](../../docs/v2.md) uses ten-byte addresses with three-child FORS
+trees and 9,890-byte signatures. Each format needs its own verifier settings.
 
 **Test only.** Each invocation generates a disposable key and signs the fixed
 2×2 fixture digest (32 copies of byte `0x5a` in context `ZcashT`). It does

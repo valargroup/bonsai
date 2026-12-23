@@ -17,7 +17,7 @@ use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 pub struct Counts {
     /// Calls to F, one BLAKE2s-256 compression each: chain steps, FORS leaves and secret values.
     pub f: u32,
-    /// Calls to H, one BLAKE2s-256 compression per binary parent.
+    /// Calls to H, one BLAKE2s-256 compression per parent.
     pub h: u32,
     /// Calls to T for one-time and FORS public keys.
     pub t: u32,
@@ -118,7 +118,7 @@ pub struct SignTrace {
     pub randomizer_ns: u64,
     /// Randomizers tried, the last one accepted.
     pub randomizer_tries: u32,
-    /// Building the eighteen FORS trees and their proofs.
+    /// Building the FORS trees and their proofs.
     pub fors_ns: u64,
     /// Searching for each layer's one-time counter, bottom layer first.
     pub wots_search_ns: [u64; super::params::HEIGHTS.len()],
@@ -149,7 +149,7 @@ pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; super::p
 }
 
 /// Times `calls` calls to H or T over `nodes` nodes on a fixed public seed, chaining each output
-/// into the next input. Two nodes is a tree parent (one compression).
+/// into the next input. Two nodes form a binary parent. In v2, three form a FORS parent.
 #[cfg(all(feature = "trace", feature = "sign"))]
 pub fn time_t(
     calls: u32,
@@ -164,7 +164,9 @@ pub fn time_t(
     for index in 0..calls {
         let address = position.tree_node(1, index);
         input[0] = if nodes == 2 {
-            hashes.h(address, &input[0], &input[1])
+            hashes.h(address, &input)
+        } else if nodes == super::params::FORS_CHILDREN {
+            hashes.h(position.fors_node(1, index), &input)
         } else {
             hashes.t(address, &input)
         };

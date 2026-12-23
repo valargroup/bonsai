@@ -8,7 +8,7 @@ use super::hash::{
     message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
 };
 use super::params::{
-    FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
+    FORS_CHILDREN, FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
     RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
@@ -21,6 +21,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 /// Every level of a Merkle tree, leaves first, root last.
 type Levels = Vec<Vec<Node>>;
+/// The siblings of a FORS leaf and of each of its ancestors below the root, lowest level
+/// first, in order within a level.
+type ForsPath = [[Node; FORS_CHILDREN - 1]; FORS_HEIGHT];
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
@@ -318,16 +321,15 @@ impl SigningKey {
         unreachable!("randomizer counter exhausted")
     }
 
-    /// Appends eighteen FORS proofs and returns the FORS public key.
+    /// Appends one FORS proof per tree and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
         for (tree, root_slot) in roots.iter_mut().enumerate() {
-            let first = fors::first_leaf(tree);
             let chosen = digest.fors_leaves[tree];
-            let (tree_root, path) = self.fors_tree(key, first, chosen);
-            append(out, &self.fors_secret(key, first, chosen)[..]);
-            append(out, path.as_flattened());
+            let (tree_root, path) = self.fors_tree(key, tree, chosen);
+            append(out, &self.fors_secret(key, tree, chosen)[..]);
+            append(out, path.as_flattened().as_flattened());
             *root_slot = tree_root;
         }
         fors::compress_roots(&self.hashes, key, &roots)
@@ -343,42 +345,48 @@ impl SigningKey {
     }
 
     /// Wipe the selected leaf secret after its last use.
-    fn fors_secret(&self, key: Position, first: u32, leaf: u32) -> Zeroizing<Node> {
-        let address = key.address(Kind::ForsSecret, [key.leaf, 0, first + leaf]);
+    fn fors_secret(&self, key: Position, tree: usize, leaf: u32) -> Zeroizing<Node> {
+        let index = fors::node_index(tree, 0, leaf);
+        let address = key.address(Kind::ForsSecret, [key.leaf, 0, index]);
         self.secret_node(address)
     }
 
-    /// Builds the FORS tree whose first leaf is `first` one leaf at a time, holding one waiting
-    /// left node per height instead of every level, and returns its root and the sibling path
-    /// of leaf `chosen`, lowest sibling first. It hashes the same nodes at the same addresses as
-    /// building every level, only in a different order, so the output is the same.
-    fn fors_tree(&self, key: Position, first: u32, chosen: u32) -> (Node, [Node; FORS_HEIGHT]) {
-        let mut path = [[0; N]; FORS_HEIGHT];
-        let mut waiting = [[0; N]; FORS_HEIGHT];
+    /// Builds FORS tree `tree` one leaf at a time, holding the waiting children of one parent
+    /// per height instead of every level, and returns its root and the siblings of leaf
+    /// `chosen` at every level. It hashes the same nodes at the same addresses as building
+    /// every level, only in a different order, so the output is the same.
+    fn fors_tree(&self, key: Position, tree: usize, chosen: u32) -> (Node, ForsPath) {
+        const CHILDREN: u32 = FORS_CHILDREN as u32;
+        let mut path = [[[0; N]; FORS_CHILDREN - 1]; FORS_HEIGHT];
+        let mut waiting = [[[0; N]; FORS_CHILDREN]; FORS_HEIGHT];
         let mut tree_root = [0; N];
-        for leaf in 0..1u32 << FORS_HEIGHT {
-            let secret = self.fors_secret(key, first, leaf);
-            let mut node = self.hashes.f(key.fors_node(0, first + leaf), &secret);
-            let (mut height, mut index) = (0, leaf);
+        for leaf in 0..CHILDREN.pow(FORS_HEIGHT as u32) {
+            let secret = self.fors_secret(key, tree, leaf);
+            let address = key.fors_node(0, fors::node_index(tree, 0, leaf));
+            let mut node = self.hashes.f(address, &secret);
+            // The node's place among the nodes of its height, and the chosen leaf's ancestor
+            // at that height.
+            let (mut height, mut index, mut ancestor) = (0, leaf, chosen);
             loop {
                 if height == FORS_HEIGHT {
                     tree_root = node;
                     break;
                 }
-                if index == (chosen >> height) ^ 1 {
-                    path[height] = node;
+                let place = (index % CHILDREN) as usize;
+                if index != ancestor && index / CHILDREN == ancestor / CHILDREN {
+                    // A sibling keeps its order among the places the ancestor leaves.
+                    let after = usize::from(place > (ancestor % CHILDREN) as usize);
+                    path[height][place - after] = node;
                 }
-                if index & 1 == 0 {
-                    waiting[height] = node;
+                waiting[height][place] = node;
+                if place + 1 < FORS_CHILDREN {
                     break;
                 }
-                index >>= 1;
+                index /= CHILDREN;
+                ancestor /= CHILDREN;
                 height += 1;
-                node = self.hashes.h(
-                    key.fors_node(height as u32, (first >> height) + index),
-                    &waiting[height - 1],
-                    &node,
-                );
+                let address = key.fors_node(height as u32, fors::node_index(tree, height, index));
+                node = self.hashes.h(address, &waiting[height - 1]);
             }
         }
         (tree_root, path)
@@ -447,7 +455,7 @@ impl SigningKey {
         };
         let leaves = self.leaves(key, live, workers);
         let leaves_ns = stopwatch.lap();
-        let mut levels = merkle_levels(&self.hashes, leaves, |h, i| key.tree_node(h, i));
+        let mut levels = merkle_levels(&self.hashes, leaves, 2, |h, i| key.tree_node(h, i));
         let merkle_ns = stopwatch.lap();
         for h in live..full {
             let mut mac = KeyedBlake2b::personalized(
@@ -460,9 +468,7 @@ impl SigningKey {
             let mut tag = Zeroizing::new([0; 64]);
             mac.finalize_into(&mut tag);
             pair.push(tag[..N].try_into().unwrap());
-            let parent = self
-                .hashes
-                .h(key.tree_node(h as u32 + 1, 0), &pair[0], &pair[1]);
+            let parent = self.hashes.h(key.tree_node(h as u32 + 1, 0), pair);
             levels.push(vec![parent]);
         }
         let trace = TreeTrace {
@@ -531,9 +537,11 @@ impl Drop for SigningKey {
     }
 }
 
+/// Every level of the tree over `leaves` in which each parent has `children` children.
 fn merkle_levels(
     hashes: &Hashes,
     leaves: Vec<Node>,
+    children: usize,
     address_at: impl Fn(u32, u32) -> Address,
 ) -> Levels {
     let mut levels = vec![leaves];
@@ -543,16 +551,17 @@ fn merkle_levels(
             break;
         }
         let parents = below
-            .chunks_exact(2)
+            .chunks_exact(children)
             .zip(0..)
-            .map(|(pair, index)| hashes.h(address_at(height, index), &pair[0], &pair[1]))
+            .map(|(group, index)| hashes.h(address_at(height, index), group))
             .collect();
         levels.push(parents);
     }
     levels
 }
 
-/// The sibling of `leaf` and of each of its ancestors below the root, lowest first.
+/// The sibling of `leaf` and of each of its ancestors below the root of a two-child tree,
+/// lowest first.
 fn sibling_path(levels: &Levels, leaf: u32) -> impl Iterator<Item = &Node> {
     levels[..levels.len() - 1]
         .iter()
@@ -599,31 +608,48 @@ mod tests {
         assert_eq!(secret, [0; 2 * N]);
     }
 
-    /// Streaming a FORS tree gives the root and sibling path that building every level gives,
+    /// Streaming a FORS tree gives the root and siblings that building every level gives,
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
-        use super::super::params::TOTAL_HEIGHT;
+        use super::super::params::{FORS_LEAF_BITS, TOTAL_HEIGHT};
         let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
         for (tree, index) in [(0, 0x1234_5678u32), (FORS_TREES - 1, 0xffff_ff00)] {
             let position = Position::new(0, index >> (32 - TOTAL_HEIGHT));
-            let first = fors::first_leaf(tree);
-            let leaves = (0..1 << FORS_HEIGHT)
+            let leaves = (0..(FORS_CHILDREN as u32).pow(FORS_HEIGHT as u32))
                 .map(|leaf| {
-                    let secret = key.fors_secret(position, first, leaf);
-                    key.hashes.f(position.fors_node(0, first + leaf), &secret)
+                    let secret = key.fors_secret(position, tree, leaf);
+                    let address = position.fors_node(0, fors::node_index(tree, 0, leaf));
+                    key.hashes.f(address, &secret)
                 })
                 .collect();
-            let levels = merkle_levels(&key.hashes, leaves, |height, index| {
-                position.fors_node(height, (first >> height) + index)
+            let levels = merkle_levels(&key.hashes, leaves, FORS_CHILDREN, |height, index| {
+                position.fors_node(height, fors::node_index(tree, height as usize, index))
             });
-            for chosen in 0..1 << FORS_HEIGHT {
-                let (tree_root, path) = key.fors_tree(position, first, chosen);
+            for chosen in 0..1 << FORS_LEAF_BITS {
+                let (tree_root, path) = key.fors_tree(position, tree, chosen);
                 assert_eq!(tree_root, *root(&levels), "leaf {chosen}");
-                assert!(
-                    path.iter().eq(sibling_path(&levels, chosen)),
-                    "leaf {chosen}"
+                let rebuilt = super::super::hash::fold_path(
+                    &key.hashes,
+                    levels[0][chosen as usize],
+                    chosen,
+                    path.as_flattened().as_flattened(),
+                    FORS_CHILDREN,
+                    |height, place| {
+                        position.fors_node(height, fors::node_index(tree, height as usize, place))
+                    },
                 );
+                assert_eq!(rebuilt, tree_root, "leaf {chosen}");
+                let mut place = chosen as usize;
+                for (siblings, nodes) in path.iter().zip(&levels) {
+                    let first = place - place % FORS_CHILDREN;
+                    let expected: Vec<Node> = (first..first + FORS_CHILDREN)
+                        .filter(|&other| other != place)
+                        .map(|other| nodes[other])
+                        .collect();
+                    assert_eq!(siblings.as_slice(), expected, "leaf {chosen}");
+                    place /= FORS_CHILDREN;
+                }
             }
         }
     }

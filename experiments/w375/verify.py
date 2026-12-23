@@ -1,6 +1,7 @@
 """Verify a canonical test signature and produce the private wire order for Hinoki."""
 
 import argparse
+from dataclasses import dataclass
 from hashlib import blake2s, blake2b
 from pathlib import Path
 import struct
@@ -14,12 +15,20 @@ def check(condition, message):
         raise ValueError(message)
 
 
-FORS_COUNT = 18
-FORS_HEIGHT = 10
+@dataclass(frozen=True)
+class Forest:
+    trees: int
+    levels: int
+    leaf_bits: int
+    children: int
+    signature_bytes: int
+
+
 WOTS_CHAINS = 144
 DIGIT_SUM = 91
 SIGNATURE_BYTES = 9_134
 HEADER = 2 * N + 32
+W375 = Forest(trees=18, levels=10, leaf_bits=10, children=2, signature_bytes=SIGNATURE_BYTES)
 
 
 def address(layer, tree, kind, leaf=0, height=0, index=0):
@@ -46,24 +55,25 @@ def permutation(digits, target):
     return order
 
 
-def verify_and_pack(record, *, expect_pruned=None, address=address):
+def verify_and_pack(record, *, expect_pruned=None, address=address, forest=W375):
     """Reconstruct the root, then return the same record with only chain order changed."""
-    check(len(record) == HEADER + SIGNATURE_BYTES, "Incorrect W375 record size")
+    check(len(record) == HEADER + forest.signature_bytes, "Incorrect record size")
     digest = record[2 * N : HEADER]
     check(digest == FIXTURE_DIGEST, "Wrong transaction digest")
     packed = verify_signature(
         record[:2 * N], digest, b"ZcashT", record[HEADER:],
-        expect_pruned=expect_pruned, pack=True, address=address,
+        expect_pruned=expect_pruned, pack=True, address=address, forest=forest,
     )
     return record[:HEADER] + packed
 
 
 def verify_signature(
-    public_key, message, context, signature, *, expect_pruned=None, pack=False, address=address
+    public_key, message, context, signature, *, expect_pruned=None, pack=False,
+    address=address, forest=W375,
 ):
     """Raise ValueError on invalid input. Only the Hinoki adapter needs chain packing."""
     check(len(public_key) == 2 * N, "Incorrect public key size")
-    check(len(signature) == SIGNATURE_BYTES, "Incorrect signature size")
+    check(len(signature) == forest.signature_bytes, "Incorrect signature size")
     check(len(context) <= 255, "Context is too long")
     seed, root = public_key[:N], public_key[N:]
     packed = bytearray(signature) if pack else None
@@ -76,8 +86,9 @@ def verify_signature(
         return signature[start:cursor]
 
     def node(addr, payload):
-        if len(payload) <= 2 * N:
-            return blake2s(seed.ljust(64, b"\0") + addr + payload).digest()[:N]
+        return blake2s(seed.ljust(64, b"\0") + addr + payload).digest()[:N]
+
+    def public_key_list(addr, payload):
         return blake2b(seed.ljust(128, b"\0") + addr + payload).digest()[:N]
 
     def climb(layer, tree, kind, leaf, slot, value, height):
@@ -92,8 +103,9 @@ def verify_signature(
     framed = bytes([0, len(context)]) + context + message
     inner = blake2b(randomizer + public_key + framed, person=b"ZPQMSGv1").digest()
     outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
-    # 180 bits of FORS selection, 20 position bits, then six forced zeros.
-    prefix = int.from_bytes(outer[:26], "big") >> 2
+    # The position and six forced zeros follow the forest selections.
+    used = forest.trees * forest.leaf_bits + 20 + 6
+    prefix = int.from_bytes(outer, "big") >> (512 - used)
     check(prefix & 63 == 0, "Invalid forced bits")
     tree, leaf = divmod((prefix >> 6) & ((1 << 20) - 1), 512)
     # This is a fixture coverage check. Neither signer mode is a verifier input.
@@ -104,12 +116,26 @@ def verify_signature(
             "Test position does not exercise the expected subset",
         )
     roots = bytearray()
-    for i in range(FORS_COUNT):
-        selected = (prefix >> (206 - FORS_HEIGHT * (i + 1))) & ((1 << FORS_HEIGHT) - 1)
-        slot = (i << FORS_HEIGHT) + selected
-        start = node(address(0, tree, 3, leaf, 0, slot), take())
-        roots.extend(climb(0, tree, 3, leaf, slot, start, FORS_HEIGHT))
-    value = node(address(0, tree, 4, leaf), roots)
+    for i in range(forest.trees):
+        offset = used - forest.leaf_bits * (i + 1)
+        place = (prefix >> offset) & ((1 << forest.leaf_bits) - 1)
+        if forest.children == 2:
+            slot = (i << forest.levels) + place
+            start = node(address(0, tree, 3, leaf, 0, slot), take())
+            roots.extend(climb(0, tree, 3, leaf, slot, start, forest.levels))
+            continue
+
+        # Keep the tree number above the 12 bits needed for all 2,187 leaves.
+        base = i << 12
+        current = node(address(0, tree, 3, leaf, 0, base + place), take())
+        for level in range(1, forest.levels + 1):
+            place, child = divmod(place, 3)
+            group = [take(), take()]
+            group.insert(child, current)
+            parent = address(0, tree, 3, leaf, level, base + place)
+            current = node(parent, b"".join(group))
+        roots.extend(current)
+    value = public_key_list(address(0, tree, 4, leaf), roots)
 
     for layer, height in enumerate((9, 11)):
         preimage = seed + address(layer, tree, 0, leaf) + value + take(4)
@@ -127,7 +153,7 @@ def verify_signature(
             ends.extend(
                 start if digits[i] else node(address(layer, tree, 0, leaf, i), start)
             )
-        value = node(address(layer, tree, 1, leaf), ends)
+        value = public_key_list(address(layer, tree, 1, leaf), ends)
         value = climb(layer, tree, 2, 0, leaf, value, height)
         leaf, tree = tree, 0
     check(

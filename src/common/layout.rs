@@ -1,8 +1,8 @@
 //! Wire sizes and the parameter commitment, specialized by each enclosing version.
 use super::params::{
-    ADDRESS_BYTES, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, LIVE_HEIGHTS, N,
-    PUBLISHED_PARAMETER_BLOCK, TOTAL_HEIGHT, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM,
-    WOTS_LEADING_ZERO_BITS,
+    ADDRESS_BYTES, FORS_CHILDREN, FORS_HEIGHT, FORS_LEAF_BITS, FORS_TREES, GRIND_BITS, HEIGHTS,
+    LAYOUT_PARAMETERS, LIVE_HEIGHTS, N, PUBLISHED_PARAMETER_BLOCK, TOTAL_HEIGHT, WOTS_DIGIT_BITS,
+    WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
 };
 /// Height of the live subtree of the top layer in a regular key.
 pub const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1];
@@ -33,7 +33,7 @@ pub const WOTS_COUNTER_BYTES: usize = 4;
 pub const WOTS_BYTES: usize = WOTS_COUNTER_BYTES + WOTS_CHAINS * N;
 
 /// Bytes of one FORS proof: a secret and its sibling path.
-pub const FORS_PROOF_BYTES: usize = (1 + FORS_HEIGHT) * N;
+pub const FORS_PROOF_BYTES: usize = (1 + FORS_HEIGHT * (FORS_CHILDREN - 1)) * N;
 
 /// Bytes of a public key: the public seed followed by the hypertree root.
 pub const PUBLIC_KEY_BYTES: usize = 2 * N;
@@ -71,8 +71,8 @@ const PARAMETER_LABELS: [&[u8]; 6] = [
     PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
-/// Only the compact encoding appends the address size to the original parameter words.
-const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5 + (ADDRESS_BYTES == 10) as usize;
+/// The version's layout words follow the original parameter words.
+const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5 + LAYOUT_PARAMETERS.len();
 /// Bytes of [`PARAMETER_BLOCK`].
 pub(crate) const PARAMETER_BLOCK_BYTES: usize = {
     let mut bytes = 4 * PARAMETER_INTEGERS;
@@ -113,8 +113,10 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(WOTS_DIGIT_SUM as usize);
     block.integer(WOTS_LEADING_ZERO_BITS);
     block.integer(WOTS_COUNTER_BYTES);
-    if ADDRESS_BYTES == 10 {
-        block.integer(ADDRESS_BYTES);
+    let mut parameter = 0;
+    while parameter < LAYOUT_PARAMETERS.len() {
+        block.integer(LAYOUT_PARAMETERS[parameter]);
+        parameter += 1;
     }
     let mut label = 0;
     while label < PARAMETER_LABELS.len() {
@@ -185,5 +187,12 @@ const _: () = {
     assert!(WOTS_DIGIT_SUM <= WOTS_CHAINS as u32 * WOTS_MAX_DIGIT);
 
     // The message digest is one BLAKE2b-512 output.
-    assert!(FORS_TREES * FORS_HEIGHT + GRIND_BITS + TOTAL_HEIGHT <= 512);
+    assert!(FORS_TREES * FORS_LEAF_BITS + GRIND_BITS + TOTAL_HEIGHT <= 512);
+    // Every selected leaf exists, and each parent fits one final BLAKE2s block.
+    assert!(FORS_CHILDREN == 2 || FORS_CHILDREN == 3);
+    assert!(ADDRESS_BYTES + FORS_CHILDREN * N <= 64);
+    let leaves = FORS_CHILDREN.pow(FORS_HEIGHT as u32);
+    assert!(1 << FORS_LEAF_BITS <= leaves);
+    // The tree number and the position within a tree share a 32-bit index.
+    assert!((FORS_TREES as u64) * (leaves.next_power_of_two() as u64) <= 1 << 32);
 };

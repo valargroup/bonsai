@@ -30,14 +30,14 @@ fn existing_callers_recover_the_same_standard_key() {
 
 #[cfg(feature = "v2")]
 #[test]
-fn compact_addresses_reject_the_original_ledger_records() {
+fn three_child_fors_rejects_the_original_binary_ledger_records() {
     for record in [
         include_bytes!("fixtures/v2/pruned.bin"),
         include_bytes!("fixtures/v2/unpruned.bin"),
     ] {
         let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);
-        assert_eq!(sig.len(), v2::SIGNATURE_BYTES);
+        assert_ne!(sig.len(), v2::SIGNATURE_BYTES);
         assert!(!v2::verify(pk, msg, b"ZcashT", sig));
     }
 }

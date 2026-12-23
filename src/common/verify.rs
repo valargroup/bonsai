@@ -50,7 +50,7 @@ fn verify_sized(
             return false;
         };
         let path = signature.take(height * N);
-        signed = fold_path(&hashes, leaf, key.leaf, path, |height, index| {
+        signed = fold_path(&hashes, leaf, key.leaf, path, 2, |height, index| {
             key.tree_node(height, index)
         });
         index = key.tree;

@@ -11,6 +11,12 @@ pub(super) const ADDRESS_BYTES: usize = 22;
 pub const FORS_TREES: usize = 18;
 /// Height of each FORS tree.
 pub const FORS_HEIGHT: usize = 10;
+/// A binary FORS path takes one digest bit per level.
+pub const FORS_LEAF_BITS: usize = FORS_HEIGHT;
+/// Number of children per FORS parent.
+pub const FORS_CHILDREN: usize = 2;
+/// The original parameter block has no extra layout words.
+pub(super) const LAYOUT_PARAMETERS: &[usize] = &[];
 /// Message-digest bits that must be zero. The signer searches for a randomizer that meets this.
 pub const GRIND_BITS: usize = 0;
 

@@ -4,7 +4,7 @@
 
 - Expose standard Bonsai under `v1` and the existing crate root. The optional [v2 profile](docs/v2.md) adds two-layer signing and verification in the same build.
 
-- The experimental v2 profile uses ten-byte hash addresses. Earlier v2 test keys and signatures are incompatible. The v1 encoding is unchanged.
+- The experimental v2 profile uses ten-byte hash addresses and three-child FORS trees. Signatures grow from 9,134 to 9,890 bytes. Earlier v2 test keys and signatures are incompatible. The v1 encoding is unchanged.
 
 - Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps. Keys, signatures and the public API are unchanged.
 

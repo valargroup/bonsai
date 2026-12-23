@@ -5,9 +5,10 @@ from pathlib import Path
 import struct
 import unittest
 
-from verify import N, verify_and_pack, verify_signature
+from verify import Forest, N, verify_and_pack, verify_signature
 
 VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "v2"
+V2 = Forest(trees=16, levels=7, leaf_bits=11, children=3, signature_bytes=9_890)
 
 
 def compact_address(layer, tree, kind, leaf=0, height=0, index=0):
@@ -17,7 +18,7 @@ def compact_address(layer, tree, kind, leaf=0, height=0, index=0):
 
 def derive_test_seeds(mode):
     """Encode the published parameters independently of the Rust block writer."""
-    block = struct.pack(">15I", 18, 18, 10, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4, 10)
+    block = struct.pack(">17I", 18, 16, 7, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4, 10, 11, 3)
     for label in (
         b"ZPQMSGv1".ljust(16, b"\0"),
         b"ZPQDGSv1".ljust(16, b"\0"),
@@ -45,11 +46,13 @@ def first_opening(mode, public_key, message, context):
         ).digest()[:N]
         inner = blake2b(randomizer + public_key + framed, person=b"ZPQMSGv1").digest()
         outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
-        index = int.from_bytes(outer[22:25], "big") & 0xFFFFF
-        if outer[25] >> 2 or (mode == 0 and index & 0x80180):
+        # The 176 selection bits end at a byte boundary.
+        index = int.from_bytes(outer[22:25], "big") >> 4
+        forced = int.from_bytes(outer[24:26], "big") >> 6 & 63
+        if forced or (mode == 0 and index & 0x80180):
             continue
         tree, leaf = divmod(index, 512)
-        selected = int.from_bytes(outer[:2], "big") >> 6
+        selected = int.from_bytes(outer[:2], "big") >> 5
         addr = compact_address(0, tree, 6, leaf, 0, selected)
         opening = blake2s(seed.ljust(64, b"\0") + addr + tree_seed).digest()[:N]
         return randomizer + opening
@@ -57,6 +60,14 @@ def first_opening(mode, public_key, message, context):
 
 
 class VersionTwoTest(unittest.TestCase):
+    def test_reversing_fors_siblings_changes_the_root(self):
+        record = bytearray((VECTORS / "regular-hinoki.bin").read_bytes())
+        # Skip the public key, message, randomizer and first FORS secret.
+        start = 2 * N + 32 + 2 * N
+        record[start:start + 2 * N] = record[start + N:start + 2 * N] + record[start:start + N]
+        with self.assertRaises(ValueError):
+            verify_and_pack(record, address=compact_address, forest=V2)
+
     def test_original_ledger_records_require_the_original_address(self):
         fixtures = VECTORS.parents[1] / "tests" / "fixtures" / "v2"
         for name in ("pruned.bin", "unpruned.bin"):
@@ -82,19 +93,22 @@ class VersionTwoTest(unittest.TestCase):
                     self.assertEqual(
                         signature[:2 * N], first_opening(mode, public_key, message, context)
                     )
-                    verify_signature(public_key, message, context, signature, address=compact_address)
+                    verify_signature(
+                        public_key, message, context, signature, address=compact_address, forest=V2
+                    )
                     with self.assertRaises(ValueError):
-                        verify_signature(public_key, message, context, signature)
+                        verify_signature(public_key, message, context, signature, forest=V2)
                     with self.assertRaises(ValueError):
                         verify_signature(
-                            public_key, message, context + b"x", signature, address=compact_address
+                            public_key, message, context + b"x", signature,
+                            address=compact_address, forest=V2,
                         )
                     if name == "hinoki":
                         # This custody fixture covers a position regular keys cannot use.
                         verify_and_pack(
-                            record, expect_pruned=mode == 0, address=compact_address
+                            record, expect_pruned=mode == 0, address=compact_address, forest=V2
                         )
                         changed = bytearray(record)
                         changed[2 * N] ^= 1
                         with self.assertRaisesRegex(ValueError, "Wrong transaction digest"):
-                            verify_and_pack(changed, address=compact_address)
+                            verify_and_pack(changed, address=compact_address, forest=V2)

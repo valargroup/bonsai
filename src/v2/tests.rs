@@ -5,10 +5,11 @@ fn compact_addresses_cover_the_last_tree_leaf_and_chain() {
     use super::hash::{Kind, Position};
 
     let bottom = Position::new(0, (1 << TOTAL_HEIGHT) - 1);
-    let last_fors_leaf = (FORS_TREES << FORS_HEIGHT) - 1;
+    let last = FORS_CHILDREN.pow(FORS_HEIGHT as u32) - 1;
+    let last_fors_leaf = super::fors::node_index(FORS_TREES - 1, 0, last as u32);
     assert_eq!(
-        bottom.fors_node(0, last_fors_leaf as u32),
-        [0x30, 0x07, 0xff, 0x01, 0xff, 0, 0, 0, 0x47, 0xff]
+        bottom.fors_node(0, last_fors_leaf),
+        [0x30, 0x07, 0xff, 0x01, 0xff, 0, 0, 0, 0xf8, 0x8a]
     );
     let top = Position::new(1, bottom.tree);
     assert_eq!(
