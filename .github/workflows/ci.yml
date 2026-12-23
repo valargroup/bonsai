@@ -33,7 +33,7 @@ jobs:
         run: python3 -m unittest test_v2
       - name: Python verifier agrees on every vector
         working-directory: host
-        run: python3 -m unittest test_vectors test_fors_keys
+        run: python3 -m unittest test_vectors test_fors_keys test_layout_sweep
 
   # Every feature set a consumer can ship, linted and tested on its own. Cargo unifies features
   # across a dependency graph, so a set that works only beside another one fails here.
