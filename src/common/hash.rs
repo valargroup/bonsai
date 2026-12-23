@@ -1,7 +1,7 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
 use super::params::{
-    DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
-    N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
+    ADDRESS_BYTES, DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS,
+    MESSAGE_PERSONALIZATION, N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
 use blake2::{
     digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
@@ -9,7 +9,7 @@ use blake2::{
 };
 
 pub(crate) type Node = [u8; N];
-pub(crate) type Address = [u8; 22];
+pub(crate) type Address = [u8; ADDRESS_BYTES];
 
 /// What a hash call computes, stored in the address. Every tree hash and chain step has its own
 /// address. The one exception is the digit hash, which also uses kind 0 with chain and step zero:
@@ -46,14 +46,26 @@ impl Position {
         }
     }
 
-    /// The 22-byte address: layer, tree as eight bytes, kind, then three big-endian words.
+    /// Both encodings identify the same hash calls. The compact form packs
+    /// kind and layer into one byte and keeps the final index at full width.
     pub(crate) fn address(self, kind: Kind, words: [u32; 3]) -> Address {
-        let mut out = [0; 22];
-        out[0] = self.layer as u8;
-        out[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
-        out[9] = kind as u8;
-        for (slot, word) in out[10..].chunks_exact_mut(4).zip(words) {
-            slot.copy_from_slice(&word.to_be_bytes());
+        let mut out = [0; ADDRESS_BYTES];
+        let bytes = out.as_mut_slice();
+        if ADDRESS_BYTES == 10 {
+            debug_assert!((kind as u8) < 16 && self.layer < 16);
+            debug_assert!(self.tree <= 0xffff && words[0] <= 0xffff && words[1] <= 0xff);
+            bytes[0] = (kind as u8) << 4 | self.layer as u8;
+            bytes[1..3].copy_from_slice(&(self.tree as u16).to_be_bytes());
+            bytes[3..5].copy_from_slice(&(words[0] as u16).to_be_bytes());
+            bytes[5] = words[1] as u8;
+            bytes[6..].copy_from_slice(&words[2].to_be_bytes());
+        } else {
+            bytes[0] = self.layer as u8;
+            bytes[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
+            bytes[9] = kind as u8;
+            for (slot, word) in bytes[10..].chunks_exact_mut(4).zip(words) {
+                slot.copy_from_slice(&word.to_be_bytes());
+            }
         }
         out
     }
@@ -78,7 +90,7 @@ pub(crate) struct Hashes {
 
 impl Hashes {
     pub(crate) fn new(pk_seed: &Node) -> Self {
-        // Every tree input continues with a 22-byte address. Only that guarantee
+        // Every tree input continues with a nonempty address. Only that guarantee
         // lets us compress the full seed block now with BLAKE2's final flag clear.
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);

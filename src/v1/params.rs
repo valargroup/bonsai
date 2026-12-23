@@ -4,6 +4,8 @@ pub use super::layout::*;
 
 /// Bytes in a tree node, a secret value and each half of the public key.
 pub const N: usize = 20;
+/// The original address size is implicit in the v1 parameter block.
+pub(super) const ADDRESS_BYTES: usize = 22;
 
 /// Number of FORS trees opened by one signature.
 pub const FORS_TREES: usize = 18;

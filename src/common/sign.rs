@@ -603,9 +603,10 @@ mod tests {
     /// for every leaf a signature can choose.
     #[test]
     fn streamed_fors_tree_matches_every_level_built() {
+        use super::super::params::TOTAL_HEIGHT;
         let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
-        for (tree, index) in [(0, 0x1234_5678), (FORS_TREES - 1, 0xffff_ff00)] {
-            let position = Position::new(0, index);
+        for (tree, index) in [(0, 0x1234_5678u32), (FORS_TREES - 1, 0xffff_ff00)] {
+            let position = Position::new(0, index >> (32 - TOTAL_HEIGHT));
             let first = fors::first_leaf(tree);
             let leaves = (0..1 << FORS_HEIGHT)
                 .map(|leaf| {

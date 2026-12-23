@@ -30,10 +30,24 @@ fn existing_callers_recover_the_same_standard_key() {
 
 #[cfg(feature = "v2")]
 #[test]
-fn both_ledger_emulator_records_use_the_same_verifier() {
+fn compact_addresses_reject_the_original_ledger_records() {
     for record in [
         include_bytes!("fixtures/v2/pruned.bin"),
         include_bytes!("fixtures/v2/unpruned.bin"),
+    ] {
+        let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
+        let (msg, sig) = rest.split_at(32);
+        assert_eq!(sig.len(), v2::SIGNATURE_BYTES);
+        assert!(!v2::verify(pk, msg, b"ZcashT", sig));
+    }
+}
+
+#[cfg(feature = "v2")]
+#[test]
+fn both_compact_address_modes_use_the_same_verifier() {
+    for record in [
+        include_bytes!("../vectors/v2/regular-hinoki.bin"),
+        include_bytes!("../vectors/v2/custody-hinoki.bin"),
     ] {
         let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);

@@ -1,7 +1,8 @@
 //! Wire sizes and the parameter commitment, specialized by each enclosing version.
 use super::params::{
-    FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, LIVE_HEIGHTS, N, PUBLISHED_PARAMETER_BLOCK,
-    TOTAL_HEIGHT, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
+    ADDRESS_BYTES, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, LIVE_HEIGHTS, N,
+    PUBLISHED_PARAMETER_BLOCK, TOTAL_HEIGHT, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM,
+    WOTS_LEADING_ZERO_BITS,
 };
 /// Height of the live subtree of the top layer in a regular key.
 pub const LIVE_HEIGHT: usize = LIVE_HEIGHTS[HEIGHTS.len() - 1];
@@ -70,8 +71,8 @@ const PARAMETER_LABELS: [&[u8]; 6] = [
     PRUNED_NODE_PERSONALIZATION,
     b"BLAKE2s-256",
 ];
-/// Integers in [`PARAMETER_BLOCK`]: five, then two per layer, then five.
-const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5;
+/// Only the compact encoding appends the address size to the original parameter words.
+const PARAMETER_INTEGERS: usize = 5 + 2 * HEIGHTS.len() + 5 + (ADDRESS_BYTES == 10) as usize;
 /// Bytes of [`PARAMETER_BLOCK`].
 pub(crate) const PARAMETER_BLOCK_BYTES: usize = {
     let mut bytes = 4 * PARAMETER_INTEGERS;
@@ -112,6 +113,9 @@ pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     block.integer(WOTS_DIGIT_SUM as usize);
     block.integer(WOTS_LEADING_ZERO_BITS);
     block.integer(WOTS_COUNTER_BYTES);
+    if ADDRESS_BYTES == 10 {
+        block.integer(ADDRESS_BYTES);
+    }
     let mut label = 0;
     while label < PARAMETER_LABELS.len() {
         block.label(PARAMETER_LABELS[label]);
@@ -162,10 +166,20 @@ const _: () = {
     let mut layer = 0;
     while layer < HEIGHTS.len() {
         assert!(LIVE_HEIGHTS[layer] <= HEIGHTS[layer]);
+        if ADDRESS_BYTES == 10 {
+            assert!(HEIGHTS[layer] <= 16);
+        }
         total += HEIGHTS[layer];
         layer += 1;
     }
     assert!(total == TOTAL_HEIGHT);
+    assert!(ADDRESS_BYTES == 22 || ADDRESS_BYTES == 10);
+    if ADDRESS_BYTES == 10 {
+        // Four layer bits, sixteen tree bits and sixteen leaf bits. The first
+        // layer has the most tree bits. The middle byte holds a chain or height.
+        assert!(HEIGHTS.len() <= 16 && TOTAL_HEIGHT - HEIGHTS[0] <= 16);
+        assert!(WOTS_CHAINS <= 256 && FORS_HEIGHT <= 255);
+    }
     assert!(WOTS_LEADING_ZERO_BITS + WOTS_CHAINS * WOTS_DIGIT_BITS == N * 8);
 
     assert!(WOTS_DIGIT_SUM <= WOTS_CHAINS as u32 * WOTS_MAX_DIGIT);

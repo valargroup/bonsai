@@ -1,13 +1,13 @@
 //! Base-2 digits. The complete input including the counter fits one BLAKE2s block.
 use super::hash::{Hashes, Kind, Node, Position};
-use super::params::{N, WOTS_COUNTER_BYTES, WOTS_PERSONALIZATION};
+use super::params::{ADDRESS_BYTES, N, WOTS_COUNTER_BYTES, WOTS_PERSONALIZATION};
 use super::wots::Digits;
 use blake2::{
     digest::block_api::{Buffer, VariableOutputCore},
     Blake2sVarCore,
 };
 
-const PREFIX: usize = 2 * N + 22;
+const PREFIX: usize = 2 * N + ADDRESS_BYTES;
 const _: () = assert!(PREFIX + WOTS_COUNTER_BYTES <= 64);
 
 struct DigitHash([u8; PREFIX]);
@@ -16,8 +16,9 @@ impl DigitHash {
     fn new(hashes: &Hashes, key: Position, message: &Node) -> Self {
         let mut prefix = [0; PREFIX];
         prefix[..N].copy_from_slice(&hashes.pk_seed);
-        prefix[N..N + 22].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
-        prefix[N + 22..].copy_from_slice(message);
+        prefix[N..N + ADDRESS_BYTES]
+            .copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
+        prefix[N + ADDRESS_BYTES..].copy_from_slice(message);
         Self(prefix)
     }
 

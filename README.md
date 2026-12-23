@@ -18,8 +18,8 @@ Keep the version and signing mode with the wallet's recovery information.
 | [v2](docs/v2.md) | 36 bytes | 9,134 bytes | Regular and custody |
 
 Version 2 is experimental. Its [specification and examples](docs/v2.md)
-cover key derivation, replaying the original Ledger records, and testing
-new signatures. The security notes and signing budgets for v1 apply only to v1.
+cover compact hash addresses, key derivation and compatibility with earlier
+test records. The security notes and signing budgets for v1 apply only to v1.
 
 ## Use
 

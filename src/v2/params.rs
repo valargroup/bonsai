@@ -3,6 +3,8 @@ pub use super::layout::*;
 
 /// Bytes per tree node.
 pub const N: usize = 18;
+/// The v2 parameter block commits to the compact hash address size.
+pub(super) const ADDRESS_BYTES: usize = 10;
 /// Number of FORS openings.
 pub const FORS_TREES: usize = 18;
 /// Authentication path length per opening.
@@ -38,6 +40,7 @@ pub(super) const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x5b\
     \x00\x00\x00\x00\
     \x00\x00\x00\x04\
+    \x00\x00\x00\x0a\
     \x00\x00\x00\x10ZPQMSGv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x10ZPQDGSv1\0\0\0\0\0\0\0\0\
     \x00\x00\x00\x10ZPQRNDv1\0\0\0\0\0\0\0\0\

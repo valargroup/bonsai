@@ -46,19 +46,21 @@ def permutation(digits, target):
     return order
 
 
-def verify_and_pack(record, *, expect_pruned=None):
+def verify_and_pack(record, *, expect_pruned=None, address=address):
     """Reconstruct the root, then return the same record with only chain order changed."""
     check(len(record) == HEADER + SIGNATURE_BYTES, "Incorrect W375 record size")
     digest = record[2 * N : HEADER]
     check(digest == FIXTURE_DIGEST, "Wrong transaction digest")
     packed = verify_signature(
         record[:2 * N], digest, b"ZcashT", record[HEADER:],
-        expect_pruned=expect_pruned, pack=True,
+        expect_pruned=expect_pruned, pack=True, address=address,
     )
     return record[:HEADER] + packed
 
 
-def verify_signature(public_key, message, context, signature, *, expect_pruned=None, pack=False):
+def verify_signature(
+    public_key, message, context, signature, *, expect_pruned=None, pack=False, address=address
+):
     """Raise ValueError on invalid input. Only the Hinoki adapter needs chain packing."""
     check(len(public_key) == 2 * N, "Incorrect public key size")
     check(len(signature) == SIGNATURE_BYTES, "Incorrect signature size")
