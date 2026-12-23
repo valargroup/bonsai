@@ -149,7 +149,8 @@ pub fn time_f(calls: u32, clock: &mut dyn FnMut() -> u64) -> (u64, [u8; super::p
 }
 
 /// Times `calls` calls to H or T over `nodes` nodes on a fixed public seed, chaining each output
-/// into the next input. Two nodes form a binary parent. In v2, three form a FORS parent.
+/// into the next input. Two nodes form a binary parent. In v2, three form a FORS parent. Any
+/// other count is a BLAKE2b list, so v2 cannot time a list of three.
 #[cfg(all(feature = "trace", feature = "sign"))]
 pub fn time_t(
     calls: u32,

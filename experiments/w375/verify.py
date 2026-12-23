@@ -125,8 +125,8 @@ def verify_signature(
             roots.extend(climb(0, tree, 3, leaf, slot, start, forest.levels))
             continue
 
-        # Keep the tree number above the 12 bits needed for all 2,187 leaves.
-        base = i << 12
+        # Keep the tree number above the bits that hold any leaf: 12 for 2,187 leaves.
+        base = i << (forest.children**forest.levels - 1).bit_length()
         current = node(address(0, tree, 3, leaf, 0, base + place), take())
         for level in range(1, forest.levels + 1):
             place, child = divmod(place, 3)

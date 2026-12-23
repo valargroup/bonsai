@@ -1,6 +1,7 @@
 """Independent checks of the Rust v2 test records, using public example seeds."""
 
 from hashlib import blake2b, blake2s
+import math
 from pathlib import Path
 import struct
 import unittest
@@ -59,7 +60,29 @@ def first_opening(mode, public_key, message, context):
     raise AssertionError("Test record exceeded the expected counter range")
 
 
+def exposure_bits(live_bits, signature_bits, trees, leaves):
+    """Bits of a guess's chance to select a used position and only revealed leaves there."""
+    mean = 2.0 ** (signature_bits - live_bits)
+    last = int(mean + 14 * math.sqrt(mean + 1) + 40)
+    used = sum(
+        math.exp(-mean + uses * math.log(mean) - math.lgamma(uses + 1))
+        * (1 - (1 - 1 / leaves) ** uses) ** trees
+        for uses in range(1, last)
+    )
+    return (20 - live_bits) - math.log2(used)
+
+
 class VersionTwoTest(unittest.TestCase):
+    def test_the_specification_quotes_the_modeled_fors_exposure(self):
+        specification = (VECTORS.parents[1] / "docs" / "v2.md").read_text()
+        rows = (("Regular", 17, (10, 14, 17)), ("Custody", 20, (12, 16, 20)))
+        for signer, live_bits, counts in rows:
+            for signature_bits in counts:
+                binary = exposure_bits(live_bits, signature_bits, 18, 1 << 10)
+                ternary = exposure_bits(live_bits, signature_bits, V2.trees, 1 << V2.leaf_bits)
+                row = f"| {signer} | 2^{signature_bits} | {binary:.1f} | {ternary:.1f} |"
+                self.assertTrue(row in specification, row)
+
     def test_reversing_fors_siblings_changes_the_root(self):
         record = bytearray((VECTORS / "regular-hinoki.bin").read_bytes())
         # Skip the public key, message, randomizer and first FORS secret.

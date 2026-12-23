@@ -30,7 +30,7 @@ fn existing_callers_recover_the_same_standard_key() {
 
 #[cfg(feature = "v2")]
 #[test]
-fn three_child_fors_rejects_the_original_binary_ledger_records() {
+fn the_original_binary_ledger_records_have_the_wrong_length() {
     for record in [
         include_bytes!("fixtures/v2/pruned.bin"),
         include_bytes!("fixtures/v2/unpruned.bin"),
@@ -39,6 +39,32 @@ fn three_child_fors_rejects_the_original_binary_ledger_records() {
         let (msg, sig) = rest.split_at(32);
         assert_ne!(sig.len(), v2::SIGNATURE_BYTES);
         assert!(!v2::verify(pk, msg, b"ZcashT", sig));
+    }
+}
+
+#[cfg(feature = "v2")]
+#[test]
+fn reversing_any_pair_of_fors_siblings_is_rejected() {
+    use v2::params::{FORS_HEIGHT, FORS_PROOF_BYTES, FORS_TREES, N};
+    for record in [
+        include_bytes!("../vectors/v2/regular-hinoki.bin"),
+        include_bytes!("../vectors/v2/custody-hinoki.bin"),
+    ] {
+        let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
+        let (msg, sig) = rest.split_at(32);
+        for tree in 0..FORS_TREES {
+            for level in 0..FORS_HEIGHT {
+                // Skip the randomizer, the earlier openings, this opening's secret and the
+                // pairs of the levels below.
+                let pair = N + tree * FORS_PROOF_BYTES + N + level * 2 * N;
+                let mut changed = sig.to_vec();
+                changed[pair..pair + 2 * N].rotate_left(N);
+                assert!(
+                    !v2::verify(pk, msg, b"ZcashT", &changed),
+                    "tree {tree} level {level}"
+                );
+            }
+        }
     }
 }
 
