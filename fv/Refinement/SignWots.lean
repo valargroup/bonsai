@@ -48,28 +48,41 @@ def keyedState (key person bytes : Bytes) : blake2_core.Blake2b :=
     buffer := bytes
     finalized := false }
 
-/-- `KeyedBlake2b::personalized` with a key of 20 bytes, a nonempty prefix and a personalization
-of at most 16 bytes has compressed the key block and written the prefix. -/
+/-- `KeyedBlake2b::personalized` with a key of 20 or 40 bytes, a nonempty prefix and a
+personalization of at most 16 bytes has compressed the key block and written the prefix. -/
 theorem KeyedBlake2b.personalized_eq (key personalization «prefix» : Slice U8)
-    (hk : key.length = 20) (hpre : 0 < «prefix».length) (hp : personalization.length ≤ 16) :
+    (hk : key.length = 20 ∨ key.length = 40) (hpre : 0 < «prefix».length)
+    (hp : personalization.length ≤ 16) :
     backend.KeyedBlake2b.personalized key personalization «prefix» =
       ok (keyedState (ofSlice key) (ofSlice personalization) (ofSlice «prefix»)) := by
   apply eq_ok_of_spec
   unfold backend.KeyedBlake2b.personalized
-  have hk' : key.len.val = 20 := by simpa using hk
-  have hlen : key.len = params.N := by
-    apply UScalar.eq_of_val_eq
-    simp [hk', global_simps]
-  simp only [ite_eq_left hlen, bind_ok]
+  have hlen : key.len.val = key.length := by simp
+  have hk64 : key.len.val ≤ 64 := by omega
+  have hkv : key.val.length = key.len.val := by simp
+  have hb : (key.len.val = 20 ∨ key.len.val = 40) := by omega
+  have hN : params.N = 20#usize := by simp [global_simps]
+  have hcheck : (if key.len = params.N then ok () else do
+      let n ← 2#usize * params.N
+      massert (key.len = n)) = ok () := by
+    rcases hb with hb | hb
+    · have h : key.len = params.N := UScalar.eq_of_val_eq (by simp [hb, hN])
+      simp [h]
+    · have h : key.len = 40#usize := UScalar.eq_of_val_eq hb
+      rw [h, hN, ite_eq_right (by scalar_tac)]
+      apply eq_ok_of_spec
+      step*
+  simp only [hcheck, bind_ok]
   step*
   have hnew : blake2_core.Blake2b.new key.len personalization =
       ok
-        { keyLen := 20
+        { keyLen := key.length
           person := ofSlice personalization
           input := #[]
           buffer := #[]
           finalized := false } := by
-    simp [blake2_core.Blake2b.new, hk', hp]
+    have : key.val.length ≤ 64 := by omega
+    simp [blake2_core.Blake2b.new, this, hp]
   simp only [hnew, zeroizing_new, zeroizing_deref_mut, zeroizing_deref, bind_ok,
     blake2_core.Blake2b.compress, backend.KeyedBlake2b.update, blake2_core.Blake2b.update]
   simp only [Bool.false_eq_true, false_or, Array.size_empty, ne_eq, not_true_eq_false,
@@ -77,11 +90,14 @@ theorem KeyedBlake2b.personalized_eq (key personalization «prefix» : Slice U8)
   step*
   have hz : ∀ n, ofList (List.replicate n 0#u8) = zeros n := by
     intro n; simp [ofList, zeros, byte]
-  have hblock : (index_mut_back s1).val = key.val ++ List.replicate 108 0#u8 := by
-    have hl : key.val.length = 20 := by simpa using hk
-    simp [s_post2, s1_post, List.setSlice!, hl]
-  have hsize : (ofSlice key).size = 20 := by simpa using hk
-  have hin : ofArray (index_mut_back s1) = ofSlice key ++ zeros 108 := by
+  have hl : key.val.length ≤ 128 := by
+    have : key.val.length = key.length := rfl
+    omega
+  have hblock : (index_mut_back s1).val = key.val ++ List.replicate (128 - key.length) 0#u8 := by
+    obtain hl' | hl' : key.val.length = 20 ∨ key.val.length = 40 := by omega
+    all_goals simp [s_post2, s1_post, List.setSlice!, hl']
+  have hsize : (ofSlice key).size = key.length := by simp
+  have hin : ofArray (index_mut_back s1) = ofSlice key ++ zeros (128 - key.length) := by
     simp only [ofArray, hblock, ofList_append, hz]
     rfl
   simp only [keyedState, hsize, Array.empty_append, hin]
@@ -98,17 +114,20 @@ theorem KeyedBlake2b.update_eq (key person bytes : Bytes) (input : Slice U8) :
       ok (keyedState key person (bytes ++ ofSlice input)) := by
   simp [backend.KeyedBlake2b.update, blake2_core.Blake2b.update, keyedState]
 
-/-- `KeyedBlake2b::finalize_into` with a key of 20 bytes and bytes written writes keyed
+/-- `KeyedBlake2b::finalize_into` with a key of 20 or 40 bytes and bytes written writes keyed
 BLAKE2b-512, with the personalization, of the bytes written. -/
-theorem KeyedBlake2b.finalize_into_spec (key person bytes : Bytes) (hk : key.size = 20)
-    (hb : 0 < bytes.size) (tag : Std.Array U8 64#usize) :
+theorem KeyedBlake2b.finalize_into_spec (key person bytes : Bytes)
+    (hk : key.size = 20 ∨ key.size = 40) (hb : 0 < bytes.size) (tag : Std.Array U8 64#usize) :
     backend.KeyedBlake2b.finalize_into (keyedState key person bytes) tag ⦃ _ tag1 =>
       tag1 = toArray (BonsaiSpec.Concrete.Blake2.blake2b 64 key person bytes) rfl ⦄ := by
   have hb' : ¬ bytes.size = 0 := by omega
-  have e1 : key.extract 0 20 = key := by rw [← hk]; simp
-  have e2 : key.extract 128 20 = #[] := by simp
-  simp [backend.KeyedBlake2b.finalize_into, blake2_core.Blake2b.finalize_into, keyedState, hk,
-    hb', zeros, Array.extract_append, e1, e2]
+  rcases hk with hk | hk
+  all_goals
+    have e1 : key.extract 0 key.size = key := by simp
+    have e2 : key.extract 128 key.size = #[] := by simp [hk]
+    rw [hk] at e1 e2
+    simp [backend.KeyedBlake2b.finalize_into, blake2_core.Blake2b.finalize_into, keyedState, hk,
+      hb', zeros, Array.extract_append, e1, e2]
 
 /-! ## Secret nodes -/
 

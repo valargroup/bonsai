@@ -17,7 +17,7 @@ names and that Aeneas does not translate. The template of `fv/scripts/extract.sh
 `src/blake2_core.rs` holds the two Rust types that call the `blake2` crate: `Blake2s`, an
 unkeyed BLAKE2s-256 state, and `Blake2b`, a BLAKE2b-512 state with its block buffer. `Hashes`,
 `PersonalizedBlake2b512`, `DigitSearch` and the keyed `KeyedBlake2b` of the signer
-(`src/backend.rs`) hold them. The extraction leaves the module opaque, so
+(`src/common/backend.rs`) hold them. The extraction leaves the module opaque, so
 no function of the generated model reads or writes their fields: only the definitions of
 `Extracted/FunsExternal.lean` do.
 

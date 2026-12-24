@@ -1,3 +1,4 @@
+import Refinement.Statements
 import Refinement.SignWots
 
 /-!
@@ -21,7 +22,6 @@ built height, each a keyed BLAKE2b tag under SK.prf, with their parents.
   (`LowerLevels`). `live_and_full_heights_spec` gives the built height and the full height,
   `fold_pruned_siblings_loop_spec` is the loop of `SigningKey::fold_pruned_siblings` over the
   heights of the derived siblings, and `treeSpine_eq_xmssRoot` gives the root.
-- `treeLevels_unique`: the levels are determined by the seeds and the position.
 -/
 
 namespace Refinement
@@ -455,27 +455,6 @@ theorem pruned_node_personalization :
 
 /-! ## The tree of a layer -/
 
-/-- The leftmost node at height `h` of the tree of `p` for the seeds `k`, with the leaves built up
-to height `built`: `PrunedExtraction.spine` with the one-time public keys, H at type 2 and the
-derived siblings. -/
-def treeSpine (k : Seeds) (p : Position) (built h : Nat) : Node :=
-  PrunedExtraction.spine (fun i => Id.run (xmssLeaf Hashes.blake2 k p i))
-    (fun h i L R => Id.run (treeParent Hashes.blake2 k.S p h i L R))
-    (fun h => Id.run (derivedSibling Hashes.blake2 k.S k.skPrf p h)) built h
-
-/-- The levels of a tree below height `h`: below the built height, level `j` holds the
-`2^(built - j)` nodes of the full tree over the built leaves; from the built height, level `j`
-holds the leftmost node and the derived sibling. -/
-def LowerLevels (k : Seeds) (p : Position) (built h : Nat)
-    (levels : List (alloc.vec.Vec (Std.Array U8 20#usize))) : Prop :=
-  (∀ j < built, (levels[j]!).val.length = 2 ^ (built - j) ∧
-    ∀ i < 2 ^ (built - j), node (levels[j]!).val[i]! =
-      MerkleExtraction.node (fun i => Id.run (xmssLeaf Hashes.blake2 k p i))
-        (fun h i L R => Id.run (treeParent Hashes.blake2 k.S p h i L R)) j i) ∧
-  ∀ j, built ≤ j → j < h → ∃ a b, (levels[j]!).val = [a, b] ∧
-    node a = treeSpine k p built j ∧
-    node b = Id.run (derivedSibling Hashes.blake2 k.S k.skPrf p j)
-
 /-- The loop of `SigningKey::fold_pruned_siblings` over the heights above the built leaves, from a
 state whose top level is the leftmost node at height `iter.start`: it ends with the leftmost node
 at height `iter.end` as the top level, and it keeps the levels below. -/
@@ -671,16 +650,6 @@ theorem treeSpine_eq_xmssRoot (k : Seeds) (p : Position) :
   rw [xmssRoot_run, xmssTree_run, prunedSubtree_fst]
   rfl
 
-/-- The levels of the tree at `p` for the seeds `k`: one level for each height up to the height
-of the layer, the root of the specification's tree alone in the top level, and the levels below
-as `LowerLevels` gives them. -/
-def TreeLevels (k : Seeds) (p : Position)
-    (levels : List (alloc.vec.Vec (Std.Array U8 20#usize))) : Prop :=
-  levels.length = height p.layer + 1 ∧
-  (∃ x, (levels[height p.layer]!).val = [x] ∧
-    node x = Id.run (xmssRoot Hashes.blake2 k p.layer p.tree)) ∧
-  LowerLevels k p (builtHeight k.mode p.layer) (height p.layer) levels
-
 /-- `SigningKey::tree` returns the levels of the tree at `key`, of which the top one is the root
 of the specification's tree. -/
 theorem tree_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
@@ -745,34 +714,5 @@ theorem tree_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
     by rw [← hfp]; exact hlow1⟩
   rw [hx1n, hfp]
   exact treeSpine_eq_xmssRoot k (positionOf key h)
-
-/-- The levels of a tree are determined by the seeds and the position: two lists of levels that
-both hold the nodes of the tree are equal. -/
-theorem treeLevels_unique (k : Seeds) (p : Position)
-    (l l' : List (alloc.vec.Vec (Std.Array U8 20#usize)))
-    (h : TreeLevels k p l) (h' : TreeLevels k p l') : l = l' := by
-  obtain ⟨hlen, ⟨x, hx, hxn⟩, hlo, hhi⟩ := h
-  obtain ⟨hlen', ⟨x', hx', hxn'⟩, hlo', hhi'⟩ := h'
-  have hb := builtHeight_le k.mode p.layer
-  apply List.ext_getElem (by rw [hlen, hlen'])
-  intro j h1 h2
-  rw [← getElem!_pos l j h1, ← getElem!_pos l' j h2, alloc.vec.Vec.eq_iff]
-  by_cases hj : j < builtHeight k.mode p.layer
-  · obtain ⟨hl, hn⟩ := hlo j hj
-    obtain ⟨hl', hn'⟩ := hlo' j hj
-    apply List.ext_getElem (by rw [hl, hl'])
-    intro i hi1 hi2
-    apply node_injective
-    have e := hn i (by rw [← hl]; exact hi1)
-    have e' := hn' i (by rw [← hl]; exact hi1)
-    rw [getElem!_pos _ i hi1] at e
-    rw [getElem!_pos _ i hi2] at e'
-    rw [e, e']
-  · by_cases hjh : j < height p.layer
-    · obtain ⟨a, b, hab, ha, hb⟩ := hhi j (by omega) hjh
-      obtain ⟨a', b', hab', ha', hb'⟩ := hhi' j (by omega) hjh
-      rw [hab, hab', node_injective (ha.trans ha'.symm), node_injective (hb.trans hb'.symm)]
-    · obtain rfl : j = height p.layer := by omega
-      rw [hx, hx', node_injective (hxn.trans hxn'.symm)]
 
 end Refinement

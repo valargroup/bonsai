@@ -37,6 +37,8 @@ import Refinement.SignFors
 import Refinement.Randomizer
 import Refinement.SignLayers
 import Refinement.Sign
+import Refinement.KeyGen
+import Refinement.Statements
 import Refinement.Theorems
 
 /-!
@@ -54,8 +56,9 @@ axioms.
   - (a) `thm` is a theorem, and `Statement` is a proposition whose head is one of the release
     statements (`releaseStatements`: `Completeness`, `CustodyBound` and `RegularBound` of the
     module `BonsaiSpec.Security.Statements`, `CustodyBoundC` and `RegularBoundC` of the module
-    `BonsaiSpec.Security.Compression`, and `VerifyRefines` and `SignRefines` of the module
-    `Refinement.Theorems`, each declared in its module), applied to closed arguments (no free
+    `BonsaiSpec.Security.Compression`, and `VerifyRefines`, `SignRefines`, `KeyGenRefines`,
+    `KeyGenSignRefines` and `KeyGenSignVerify` of the module `Refinement.Theorems`, each declared
+    in its module), applied to closed arguments (no free
     variables, metavariables or `sorryAx`). The other definitions of the first two modules are
     parts of these and are not accepted: `Bound` and `BoundC` without `LowerOrder` hold for every
     scheme with `η = 1`, and with an infinite constant. A reviewer reads `Statement` in
@@ -96,10 +99,11 @@ axioms.
   security level, so it has no `#release` line.
 - A section prints the axioms of the bounds of the random-oracle model that the security
   theorems add up, and the next section those of the main results of the compression model.
-- The last section checks the refinement of the Rust verifier and of the Rust signer: the
-  `#release` lines of `Refinement.verify_refines` and `Refinement.sign_refines`
-  (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the modules of `Extracted/` and
-  `Refinement/`.
+- The last section checks the refinement of the Rust verifier, the Rust signer and Rust key
+  generation: the `#release` lines of `Refinement.verify_refines`, `Refinement.sign_refines`,
+  `Refinement.key_gen_refines`, `Refinement.key_gen_sign_refines` and
+  `Refinement.key_gen_sign_verify` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
+  modules of `Extracted/` and `Refinement/`.
 -/
 
 namespace Audit
@@ -120,7 +124,10 @@ def releaseStatements : List (Name × Name) :=
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
     (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
     (``Refinement.VerifyRefines, `Refinement.Theorems),
-    (``Refinement.SignRefines, `Refinement.Theorems)]
+    (``Refinement.SignRefines, `Refinement.Theorems),
+    (``Refinement.KeyGenRefines, `Refinement.Theorems),
+    (``Refinement.KeyGenSignRefines, `Refinement.Theorems),
+    (``Refinement.KeyGenSignVerify, `Refinement.Theorems)]
 
 /-- The module in which `c` is declared, if it is imported. -/
 def moduleOf? (env : Environment) (c : Name) : Option Name := do
@@ -413,17 +420,17 @@ bounded, among them the hidden chain values; and the bounds that `custody_releas
 #print axioms BonsaiProof.Compression.custodyBoundIcm
 #print axioms BonsaiProof.Compression.regularBoundIcm
 
-/-! ## The refinement of the Rust verifier and of the Rust signer
+/-! ## The serial standard Bonsai model
 
-`Refinement.verify_refines` of `Refinement/Theorems.lean`: the model of the Rust verifier
-`src/verify.rs` returns the specification's verdict on every input.
-`Refinement.sign_refines`: for every built key, the model of `SigningKey::sign` of `src/sign.rs`
-returns the encoding of the specification's signature, refuses the contexts that the
-specification refuses, or panics when the specification's counter search is exhausted. No module
-of the model or of its proofs declares an axiom. -/
+Check verification, signing, key generation and their composition. The last theorem relates
+successful signing to verification through the public accessor. The statements exclude
+parallel dispatch, erasure and generated machine code. -/
 
 #release Refinement.verify_refines
 #release Refinement.sign_refines
+#release Refinement.key_gen_refines
+#release Refinement.key_gen_sign_refines
+#release Refinement.key_gen_sign_verify
 #no_axiom_declared Extracted Refinement
 
 end Audit

@@ -29,7 +29,8 @@ REVIEWED_DIRS = ("BonsaiSpec",)
 # each stated at its full type, the refinement statements of the Rust code with their released
 # theorems, and the readers of the signing key that the statement of the signer uses.
 REVIEWED_FILES = (
-    "BonsaiProof/Theorems.lean", "Refinement/Readers.lean", "Refinement/Theorems.lean",
+    "BonsaiProof/Theorems.lean", "Refinement/Readers.lean",
+    "Refinement/Statements.lean", "Refinement/Theorems.lean",
 )
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
 # as a function and must not reach the oracle declaration. They are the specification, the

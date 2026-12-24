@@ -3,7 +3,7 @@ import Refinement.Paths
 /-!
 # Refinement of the signer's FORS signature
 
-`SigningKey::fors_sign` in `src/sign.rs` signs the digest with the eighteen FORS trees at its
+`SigningKey::fors_sign` in `src/common/sign.rs` signs the digest with the eighteen FORS trees at its
 position. `SigningKey::fors_tree` builds one tree one leaf at a time and holds one waiting left
 node per height instead of every level; it returns the root and the siblings of the chosen leaf.
 

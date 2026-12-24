@@ -5,18 +5,8 @@ import BonsaiSpec.Concrete.Scheme
 /-!
 # The readers of the signing key
 
-The key of the specification that a Rust signing key holds. The statement `SignRefines` of
-`Refinement/Theorems.lean` signs with `secretKeyOf key`, and its premise `KeyBuilt` reads the
-public seed of the key through `node`. This file is reviewed with `Theorems.lean`: it is part of
-what gives the statement its meaning. It is a file of its own because the proof files, which
-`Theorems.lean` imports, use these definitions too.
-
-- `node`: a Rust `[u8; 20]` as a `Node` of the specification, the same 20 bytes;
-- `modeOf`: a Rust `KeyMode` as a `Mode`;
-- `seedsOf`: the mode, the public seed, SK.seed and SK.prf of a Rust signing key;
-- `secretKeyOf`: the seeds, and `PK.root` from the last 20 bytes of the public key.
-
-The bytes are read through `ofArray` of `Refinement/Bytes.lean`.
+The statements and their proofs use these readers to interpret Rust inputs and keys.
+They are reviewed together with `Bytes.lean`, `Statements.lean` and `Theorems.lean`.
 -/
 
 namespace Refinement
@@ -30,7 +20,7 @@ open zpq_blake2_160
 def node (a : Std.Array U8 20#usize) : Node := ⟨ofArray a, size_ofArray a⟩
 
 /-- A Rust key mode as a mode. -/
-def modeOf : sign.KeyMode → Mode
+def modeOf : mode.KeyMode → Mode
   | .Regular => .regular
   | .Custody => .custody
 
@@ -46,5 +36,8 @@ def seedsOf (signer : sign.SigningKey) : Seeds :=
 last 20 bytes of its public key. -/
 def secretKeyOf (signer : sign.SigningKey) : SecretKey :=
   { toSeeds := seedsOf signer, root := nodeAt (ofArray signer.public_key) 20 }
+
+/-- A Rust `[u8; 40]` as the 40-byte secret `K` of key generation: the same bytes. -/
+def secretOf (a : Std.Array U8 40#usize) : MasterKey := ⟨⟨ofArray a, size_ofArray a⟩⟩
 
 end Refinement

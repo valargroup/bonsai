@@ -3,7 +3,7 @@ import Refinement.Fors
 /-!
 # Refinement of the verifier
 
-`zpq_blake2_160.verify.verify` is the Lean model of the Rust verifier `src/verify.rs`, generated
+`zpq_blake2_160.verify.verify` is the Lean model of the Rust verifier `src/common/verify.rs`, generated
 by Aeneas (`Extracted/Funs.lean`). The theorem `verify_eq` proves the statement `VerifyRefines`
 of `Refinement/Theorems.lean`, which declares the released theorem `verify_refines` from it: for
 every public key `pk`, message `m`, context `ctx` and signature `sig`,
@@ -16,7 +16,7 @@ zpq_blake2_160.verify.verify pk m ctx sig =
 The equation says that the Rust verifier returns the specification's verdict on every input, and
 that it never panics, overflows or diverges.
 
-This file has the lemmas for `src/verify.rs`: one layer of the hypertree loop, the loop, the
+This file has the lemmas for `src/common/verify.rs`: one layer of the hypertree loop, the loop, the
 `debug_assert!` after it, `verify_sized` and `verify`. The lemmas for the functions they call are
 in `Hash.lean`, `Wots.lean` and `Fors.lean`. The BLAKE2 calls of `src/blake2_core.rs` are the
 definitions of `Extracted/FunsExternal.lean`, which are the functions of

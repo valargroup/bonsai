@@ -1,46 +1,23 @@
-import Extracted.Funs
-import Refinement.Bytes
-import Refinement.Readers
-import BonsaiSpec.Concrete.Scheme
-import Refinement.Verify
+import Refinement.Statements
 import Refinement.Sign
+import Refinement.KeyGen
+import BonsaiProof.Scheme.Functional
 
 /-!
-# The refinement theorems
+# Refinement of standard Bonsai
 
-The refinement statements of the Rust code against the specification of `BonsaiSpec/`, each a
-definition `… : Prop`. The first is `VerifyRefines`, for the verifier. It compares two functions
-on the same four byte strings:
+These statements compare the Aeneas model of `src/common/` with the BLAKE2 instance of the
+specification. Extraction enables only `sign`. It selects the serial implementation, excludes
+Lite and tracing, and stops before LLVM optimization and machine code. See `fv/README.md`
+for the translation assumptions and hand-written models.
 
-- `zpq_blake2_160.verify.verify`, the Lean model of `verify` in `src/verify.rs` that Aeneas
-  generates (`Extracted/Funs.lean`);
-- `BonsaiSpec.Concrete.verify`, the verifier of the specification with BLAKE2
-  (`BonsaiSpec/Concrete/Scheme.lean`).
-
-What the statement says about the Rust code rests on three things outside it: Charon and Aeneas
-translate the Rust functions faithfully, the definitions of `Extracted/TypesExternal.lean` and
-`Extracted/FunsExternal.lean` describe the functions that the translation leaves opaque, and
-`ofSlice` of `Refinement/Bytes.lean` reads a Rust byte slice as the same bytes.
-
-The second is `SignRefines`, for the signer. It compares `SigningKey::sign` of `src/sign.rs`
-with `BonsaiSpec.Concrete.sign`. It takes the signing key as given: `KeyBuilt` says what it
-assumes about the key, and key generation is not in the model. What this statement says about the
-Rust code rests on the same translation and hand-written definitions as the verifier's, together
-with the readers of `Refinement/Readers.lean` that read the key of the specification from the
-Rust key, and `ofArray` of `Refinement/Bytes.lean`, which reads the signature.
-
-After each statement comes the theorem that the development releases about it, with a proof of
-one line that names the theorem that carries the proof: `verify_refines`, proven by `verify_eq` of
-`Refinement/Verify.lean`, and `sign_refines`, proven by `signingKey_sign_eq` of
-`Refinement/Sign.lean`. This file imports the proofs, so the theorem of a proof states its
-statement written out. `Audit.lean` checks each released theorem with `#release`: its type is a
-statement of this file, it has no hypotheses of its own, and it depends on no axiom other than
-`propext`, `Classical.choice` and `Quot.sound`.
+`Statements.lean` defines the shared key, signing and build predicates. `Readers.lean` and
+`Bytes.lean` interpret the Rust values. `Audit.lean` checks every theorem below with `#release`.
 -/
 
 namespace Refinement
 
-open Aeneas.Std (U8 Slice Result Error)
+open Aeneas Aeneas.Std
 open Refinement.Bytes
 open zpq_blake2_160
 
@@ -63,65 +40,73 @@ input, and does not panic, overflow or diverge. The proof is `verify_eq` of
 `Refinement/Verify.lean`. -/
 theorem verify_refines : VerifyRefines := verify_eq
 
-/-! ## The signer -/
-
-/-- What the statement of the signer assumes about a signing key. `SigningKey::build` makes a
-key with these properties; key generation is not in the model, so the statement takes them as a
-premise.
-
-- The hashes of the key are `Hashes::new` of its public seed.
-- The first 20 bytes of its public key are that seed.
-- Its field `top` holds the levels that `SigningKey::tree` returns for the top tree, layer 2 and
-  tree 0, on the key with an empty `top`, for some number of workers. `SigningKey::tree` does
-  not read the field `top`, and it reads only the first 20 bytes of the public key. -/
-def KeyBuilt (key : sign.SigningKey) : Prop :=
-  hash.Hashes.new key.hashes.pk_seed = Result.ok key.hashes ∧
-  BonsaiSpec.Scheme.nodeAt (ofArray key.public_key) 0 = node key.hashes.pk_seed ∧
-  ∃ workers stopwatch timings stopwatch',
-    sign.SigningKey.tree { key with top := Aeneas.Std.alloc.vec.Vec.new _ }
-        { layer := 2#usize, tree := 0#u32, leaf := 0#u32 } workers stopwatch =
-      Result.ok ((key.top, timings), stopwatch')
-
-/-- The Rust signer returns the encoding of the specification's signature, for every built key
-and every message and context.
-
-The Rust function is `SigningKey::sign(message, context)` and the specification's is
-`sign sk ctx M`: the message and the context come in the other order. The message and the context
-are byte slices of any length. `secretKeyOf key` (`Refinement/Readers.lean`) is the key in the
-specification: its mode, the public seed of its hashes, SK.seed, SK.prf, and `PK.root` from the
-last 20 bytes of its public key.
-
-- If the specification returns the signature `σ`, the Rust function returns `Ok`, and the 7,812
-  bytes it returns are `Signature.encode σ`.
-- If the specification returns the error `contextTooLong`, for a context of more than 255 bytes,
-  the Rust function returns `Err(Error::ContextTooLong)`.
-- If the specification returns the error `counterExhausted`, when the randomizer search or a
-  one-time counter search tried all 2^32 counters, the Rust function panics.
-
-A model returns `ok v`, fails or diverges. In the first two cases the model returns `ok`, so the
-Rust function does not panic, overflow or diverge. In the third the model is `fail panic`: the
-`unreachable!` after the randomizer loop, or the `expect` on the result of the one-time counter
-search. The model is the build without the `trace` feature, whose stopwatch and times are unit
-values. -/
+/-- Every key with the prepared hashes, public seed and cached tree described by `KeyBuilt`
+signs as the specification key read from its fields. `SignsAs` covers successful signatures,
+overlong contexts and counter exhaustion. -/
 def SignRefines : Prop :=
-  ∀ (key : sign.SigningKey) (message context : Slice U8),
-    KeyBuilt key →
-    match BonsaiSpec.Concrete.sign (secretKeyOf key) (ofSlice context) (ofSlice message) with
-    | .ok σ =>
-      ∃ signature,
-        sign.SigningKey.sign key message context = Result.ok (.Ok signature) ∧
-        ofArray signature = σ.encode
-    | .error .contextTooLong =>
-      sign.SigningKey.sign key message context = Result.ok (.Err sign.Error.ContextTooLong)
-    | .error .counterExhausted =>
-      sign.SigningKey.sign key message context = Result.fail Error.panic
+  ∀ key : sign.SigningKey, KeyBuilt key → SignsAs key (secretKeyOf key)
 
-/-- **Refinement of the signer.** For every built key, the Rust signer returns the encoding of the
-specification's signature, it refuses exactly the contexts that the specification refuses, and it
-panics exactly when the specification ends with an exhausted counter search. The proof is
-`signingKey_sign_eq` of `Refinement/Sign.lean`. -/
-theorem sign_refines : SignRefines :=
-  fun key message context built =>
-    signingKey_sign_eq key message context built.1 built.2.1 built.2.2
+/-- **Signing.** The serial model returns the specified signature or context error, or panics
+on counter exhaustion. -/
+theorem sign_refines : SignRefines := signingKey_sign_eq
+
+/-- **Serial key generation.** For every mode, secret, public seed and pair of returning
+callbacks, `SigningKey::build` returns a key with the prepared top tree, the specification's
+mode and seeds, and the specification root. The extracted `public_key()` returns its 40 bytes
+`S || PK.root`. See `Builds` and `KeyMatches` for the full postcondition.
+
+The model fills all leaves on one thread regardless of the worker count. This statement
+excludes `std` chunking, offsets, dispatch and scheduling, the `from_seed` wrapper, and all
+claims about the contents or erasure of the caller's secret after the call. -/
+def KeyGenRefines : Prop := Builds KeyMatches
+
+/-- **Key generation.** The standard serial model returns the specification key and public
+bytes. No guarantee about parallel code or memory erasure is made. -/
+theorem key_gen_refines : KeyGenRefines := key_gen_eq
+
+/-- Every key returned by serial `build` signs as the specification's `keyGen` on the same
+inputs. There is no assumption on the cached tree supplied by the caller. -/
+def KeyGenSignRefines : Prop := Builds fun key sk => KeyMatches key sk ∧ SignsAs key sk
+
+/-- **Serial key generation and signing.** The signing invariant follows from `build`.
+The same exclusions as `KeyGenRefines` apply. -/
+theorem key_gen_sign_refines : KeyGenSignRefines := by
+  intro T1 T2 wi si km secret seed workers start w clock hw hs
+  obtain ⟨key, t, after, hbuild, hkey⟩ :=
+    key_gen_refines T1 T2 wi si km secret seed workers start w clock hw hs
+  exact ⟨key, t, after, hbuild, hkey, hkey.2.1 ▸ sign_refines key hkey.1⟩
+
+/-- Every successfully returned signature verifies against the bytes from the public
+accessor of the same serially built key. The statement relates only extracted functions
+and does not assert that signing always succeeds. -/
+def KeyGenSignVerify : Prop := Builds fun key _ =>
+  ∃ pk, sign.SigningKey.impl.public_key key = Result.ok pk ∧
+    ∀ (message context : Slice U8) (signature : Std.Array U8 7812#usize),
+      sign.SigningKey.sign key message context = Result.ok (.Ok signature) →
+      verify.verify pk.to_slice message context signature.to_slice = Result.ok true
+
+/-- **Serial key generation, signing and verification.** Compose the model refinements with
+functional completeness. This covers the same serial configuration as `KeyGenRefines`. -/
+theorem key_gen_sign_verify : KeyGenSignVerify := by
+  intro T1 T2 wi si km secret seed workers start w clock hw hs
+  obtain ⟨key, t, after, hbuild, hkey, hsign⟩ :=
+    key_gen_sign_refines T1 T2 wi si km secret seed workers start w clock hw hs
+  refine ⟨key, t, after, hbuild, key.public_key, hkey.2.2.1, ?_⟩
+  intro message context signature hsuccess
+  have h := hsign message context
+  cases hs' : BonsaiSpec.Concrete.sign
+      (BonsaiSpec.Concrete.keyGen (secretOf secret) (node seed) (modeOf km))
+      (ofSlice context) (ofSlice message) with
+  | error e => cases e <;> simp [hs', hsuccess] at h
+  | ok σ =>
+    rw [hs'] at h
+    obtain ⟨out, hout, enc⟩ := h
+    rw [hsuccess] at hout
+    have eq : signature = out := by simpa using hout
+    subst out
+    rw [verify_refines, ofSlice_to_slice, ofSlice_to_slice, hkey.2.2.2, enc]
+    exact congrArg Result.ok (BonsaiProof.Scheme.Functional.verify_sign
+      BonsaiSpec.Scheme.Hashes.blake2 (secretOf secret) (node seed) (modeOf km)
+      (ofSlice context) (ofSlice message) σ hs')
 
 end Refinement
