@@ -22,6 +22,11 @@ fn existing_callers_recover_the_same_standard_key() {
     let prior = restore();
     let restored = restore();
     assert_eq!(prior.public_key(), restored.public_key());
+    // The root these inputs gave before Bonsai Lite was added.
+    assert_eq!(
+        prior.public_key()[20..],
+        *b"\xd3\x27\x2c\x23\xa8\x3e\xc4\xd4\x87\x0b\x9f\xf3\x75\xbe\x82\x6a\x9e\xf5\x88\x8d"
+    );
     let signature = prior.sign(b"restore", b"wallet").unwrap();
     assert!(restored.sign(b"restore", b"wallet").unwrap() == signature);
     assert!(bonsai::verify(
