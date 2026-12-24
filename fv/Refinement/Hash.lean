@@ -1,9 +1,9 @@
 import Refinement.Core
 
 /-!
-# Refinement of `src/hash.rs`
+# Refinement of `src/common/hash.rs`
 
-One lemma per function of the model of `src/hash.rs`: the reader, `truncate`, `bits`, positions
+One lemma per function of the model of `src/common/hash.rs`: the reader, `truncate`, `bits`, positions
 and addresses, the message with its context, the hash roles F, H and T, `fold_path` and the
 message digest. The section on the BLAKE2 states gives the definitions of `src/blake2_core.rs`
 in `Extracted/FunsExternal.lean` as lemmas that the hash roles and `DigitSearch` use.
@@ -406,6 +406,10 @@ theorem Hashes.h_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S
     hash.Hashes.h hashes address left right
       ⦃ r => node r = Id.run (Hashes.blake2.H S A (node left) (node right)) ⦄ := by
   unfold hash.Hashes.h
+  have offset : 22#usize + params.N = ok 42#usize := by
+    rw [show params.N = 20#usize by simp [global_simps]]
+    rfl
+  simp only [offset, bind_ok]
   step*
   have hval : (index_mut_back2 s8).val = address.val ++ left.val ++ right.val := by
     have ha : address.val.length = 22 := by simp
@@ -618,13 +622,13 @@ def mwcBytes (mwc : hash.MessageWithContext) : Bytes :=
 
 /-- The Rust personalization of the first digest stage is the specification's. -/
 theorem message_personalization :
-    ofArray params.MESSAGE_PERSONALIZATION = messagePersonalization.toArray := by
+    ofArray layout.MESSAGE_PERSONALIZATION = messagePersonalization.toArray := by
   simp only [global_simps]
   rfl
 
 /-- The Rust personalization of the digest is the specification's. -/
 theorem digest_personalization :
-    ofArray params.DIGEST_PERSONALIZATION = digestPersonalization.toArray := by
+    ofArray layout.DIGEST_PERSONALIZATION = digestPersonalization.toArray := by
   simp only [global_simps]
   rfl
 

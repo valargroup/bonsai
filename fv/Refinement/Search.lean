@@ -4,19 +4,19 @@ import Refinement.SignCore
 /-!
 # Refinement of the signer's counter search
 
-`SigningKey::wots_sign` in `src/sign.rs` searches the counter of a one-time signature: the
-smallest counter whose digit hash, computed by `DigitSearch` of `src/wots.rs`, passes the
-counter rule. `src/wots.rs` reads the first 20 bytes of each digit hash as five big-endian words,
+`digits::find_counter` in `src/digits.rs` searches the counter of a one-time signature: the
+smallest counter whose digit hash, computed by `DigitSearch` of `src/digits.rs`, passes the
+counter rule. `src/digits.rs` reads the first 20 bytes of each digit hash as five big-endian words,
 and `WordsOf` relates the words to the bytes, bit by bit. The lemmas, in order:
 
 - `count_ones_spec`: `u32::count_ones` counts the set bits.
-- `sum_of_digits_spec`: the digit sum from masks and population counts (`wots::sum_of_digits`)
+- `sum_of_digits_spec`: the digit sum from masks and population counts (`digits::sum_of_digits`)
   is the sum of the 53 digits read from the words (`masks_spec`, `maskedSum_sum`).
-- `digits_from_words_spec`: `wots::digits_from_words` reads the 53 digits from the words.
+- `digits_from_words_spec`: `digits::digits_from_words` reads the 53 digits from the words.
 - `DigitSearch.try_counter_spec`: one attempt hashes the two low counter bytes and returns
   whether the leading bit is zero, the digit sum and the words of the digest.
-- `counter_search_spec`: the two nested `find_map` of `wots_sign`, over the high and the low
-  half of the counter (`wots_sign_high_spec`, `wots_sign_low_spec`), return the counter that
+- `counter_search_spec`: the two nested `find_map` of `find_counter`, over the high and the low
+  half of the counter (`find_counter_high_spec`, `find_counter_low_spec`), return the counter that
   `smallestCounter` of the specification finds, or `None` when that search is exhausted.
   `otsAttempt_eq` gives the attempt of the specification with the honest rule, `honestRule`.
 -/
@@ -75,7 +75,7 @@ theorem count_ones_spec (x : U32) :
 /-- Bit `b` of the words `w`, numbered from the most significant bit of the first word. -/
 def wordBit (w : Nat → Nat) (b : Nat) : Nat := w (b / 32) / 2 ^ (31 - b % 32) % 2
 
-/-- The mask of bit `k` of every digit in word `i`: `digit_bit_masks(k)[i]` of `src/wots.rs`. -/
+/-- The mask of bit `k` of every digit in word `i`: `digit_bit_masks(k)[i]` of `src/digits.rs`. -/
 def digitMask : Nat → Nat → Nat
   | 0, 0 => 0x49249249 | 0, 1 => 0x24924924 | 0, 2 => 0x92492492 | 0, 3 => 0x49249249
   | 0, 4 => 0x24924924
@@ -118,7 +118,7 @@ def wordsVal (words : Std.Array U32 5#usize) (i : Nat) : Nat := words.val[i]!.va
 /-! ## The masks -/
 
 /-- The mask of offset `offset` in word `i` after the first `n` chains of
-`wots::digit_bit_masks`. -/
+`digits::digit_bit_masks`. -/
 def maskAcc (offset : Nat) : Nat → Nat → Nat
   | 0, _ => 0
   | n + 1, i =>
@@ -130,20 +130,20 @@ def maskAcc (offset : Nat) : Nat → Nat → Nat
 theorem maskAcc_eq : ∀ k < 3, ∀ i < 5, maskAcc k 53 i = digitMask k i := by
   decide
 
-/-- The loop of `wots::digit_bit_masks`, from a state that holds the masks of the first chains. -/
+/-- The loop of `digits::digit_bit_masks`, from a state that holds the masks of the first chains. -/
 theorem digit_bit_masks_loop_spec (offset : Usize) (ho : offset.val < 3)
     (masks : Std.Array U32 5#usize) (chain : Usize) (hc : chain.val ≤ 53)
     (hinv : ∀ i < 5, masks.val[i]!.val = maskAcc offset.val chain.val i) :
-    wots.digit_bit_masks_loop offset masks chain ⦃ r =>
+    digits.digit_bit_masks_loop offset masks chain ⦃ r =>
       ∀ i < 5, r.val[i]!.val = maskAcc offset.val 53 i ⦄ := by
-  unfold wots.digit_bit_masks_loop
+  unfold digits.digit_bit_masks_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Std.Array U32 5#usize × Usize) => 53 - q.2.val)
     (inv := fun (q : Std.Array U32 5#usize × Usize) => q.2.val ≤ 53 ∧
       ∀ i < 5, q.1.val[i]!.val = maskAcc offset.val q.2.val i)
   · rintro ⟨masks, chain⟩ ⟨hc, hinv⟩
     simp only at hc hinv ⊢
-    unfold wots.digit_bit_masks_loop.body
+    unfold digits.digit_bit_masks_loop.body
     simp only [wots_chains, bind_ok, global_simps]
     by_cases hlt : chain < 53#usize
     · simp only [hlt, ↓reduceIte]
@@ -174,10 +174,10 @@ theorem digit_bit_masks_loop_spec (offset : Usize) (ho : offset.val < 3)
       exact hinv
   · exact ⟨hc, hinv⟩
 
-/-- `wots::digit_bit_masks(offset)` holds the masks `digitMask offset`. -/
+/-- `digits::digit_bit_masks(offset)` holds the masks `digitMask offset`. -/
 theorem digit_bit_masks_spec (offset : Usize) (ho : offset.val < 3) :
-    wots.digit_bit_masks offset ⦃ a => ∀ i < 5, a.val[i]!.val = digitMask offset.val i ⦄ := by
-  unfold wots.digit_bit_masks
+    digits.digit_bit_masks offset ⦃ a => ∀ i < 5, a.val[i]!.val = digitMask offset.val i ⦄ := by
+  unfold digits.digit_bit_masks
   apply WP.spec_mono (digit_bit_masks_loop_spec offset ho _ 0#usize (by simp) ?_)
   · intro r hr i hi
     rw [hr i hi, maskAcc_eq _ ho _ hi]
@@ -185,10 +185,10 @@ theorem digit_bit_masks_spec (offset : Usize) (ho : offset.val < 3) :
     have h5 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
     rcases h5 with rfl | rfl | rfl | rfl | rfl <;> simp [maskAcc, Std.Array.repeat]
 
-/-- Row `k` of `MASKS` of `wots::sum_of_digits` holds the masks `digitMask k`. -/
+/-- Row `k` of `MASKS` of `digits::sum_of_digits` holds the masks `digitMask k`. -/
 theorem masks_spec :
-    wots.sum_of_digits.MASKS ⦃ a => ∀ k < 3, ∀ i < 5, a.val[k]!.val[i]!.val = digitMask k i ⦄ := by
-  unfold wots.sum_of_digits.MASKS
+    digits.sum_of_digits.MASKS ⦃ a => ∀ k < 3, ∀ i < 5, a.val[k]!.val[i]!.val = digitMask k i ⦄ := by
+  unfold digits.sum_of_digits.MASKS
   step with digit_bit_masks_spec 0#usize (by simp) as ⟨a, ha⟩
   step with digit_bit_masks_spec 1#usize (by simp) as ⟨a1, ha1⟩
   step with digit_bit_masks_spec 2#usize (by simp) as ⟨a2, ha2⟩
@@ -227,7 +227,7 @@ theorem sliceIter_next_spec {T : Type} (it : core.slice.iter.Iter T) :
     have hlt' : ¬ it.i < it.slice.length := by scalar_tac
     exact ⟨fun _ => rfl, fun hn => absurd hn hlt'⟩
 
-/-- `next` of the iterator `words.iter().zip(0..)` of `wots::sum_of_digits`: the next word comes
+/-- `next` of the iterator `words.iter().zip(0..)` of `digits::sum_of_digits`: the next word comes
 with the counter, which then advances. -/
 theorem zip_words_next_spec
     (it : core.iter.adapters.zip.Zip (core.slice.iter.Iter U32) (core.ops.range.RangeFrom Usize))
@@ -255,7 +255,7 @@ theorem zip_words_next_spec
     simp only [uncurry, WP.spec_ok]
     exact ⟨fun _ => rfl, fun hn => absurd hn hlt⟩
 
-/-- The loop of `wots::sum_of_digits`, from a state that holds the weighted counts of the first
+/-- The loop of `digits::sum_of_digits`, from a state that holds the weighted counts of the first
 words. -/
 theorem sum_of_digits_loop_spec (words : Std.Array U32 5#usize)
     (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter U32)
@@ -264,9 +264,9 @@ theorem sum_of_digits_loop_spec (words : Std.Array U32 5#usize)
     (hst : iter.snd.start.val = iter.fst.i)
     (hs : sum.val = ((List.range iter.fst.i).map (maskedSum (wordsVal words))).sum)
     (hb : sum.val ≤ 224 * iter.fst.i) :
-    wots.sum_of_digits_loop iter sum ⦃ r =>
+    digits.sum_of_digits_loop iter sum ⦃ r =>
       r.val = ((List.range 5).map (maskedSum (wordsVal words))).sum ⦄ := by
-  unfold wots.sum_of_digits_loop
+  unfold digits.sum_of_digits_loop
   apply loop.spec_decr_nat
     (measure := fun (q : core.iter.adapters.zip.Zip (core.slice.iter.Iter U32)
       (core.ops.range.RangeFrom Usize) × U32) => 5 - q.1.fst.i)
@@ -277,7 +277,7 @@ theorem sum_of_digits_loop_spec (words : Std.Array U32 5#usize)
       q.2.val ≤ 224 * q.1.fst.i)
   · rintro ⟨it, sum⟩ ⟨hsl, hi, hst, hs, hb⟩
     simp only at hsl hi hst hs hb ⊢
-    unfold wots.sum_of_digits_loop.body
+    unfold digits.sum_of_digits_loop.body
     have hlen : it.fst.slice.length = 5 := by rw [hsl]; simp
     step with zip_words_next_spec it (by scalar_tac) as ⟨o, iter1, o_none, o_some⟩
     by_cases hlt : it.fst.i < it.fst.slice.length
@@ -315,13 +315,13 @@ theorem sum_of_digits_loop_spec (words : Std.Array U32 5#usize)
       rw [hs, h5]
   · exact ⟨hsl, hi, hst, hs, hb⟩
 
-/-- `wots::sum_of_digits` is the sum of the 53 digits read from the words. -/
+/-- `digits::sum_of_digits` is the sum of the 53 digits read from the words. -/
 @[step]
 theorem sum_of_digits_spec (words : Std.Array U32 5#usize) :
-    wots.sum_of_digits words ⦃ r =>
+    digits.sum_of_digits words ⦃ r =>
       r.val = ((List.range 53).map (wordDigit (wordsVal words))).sum ⦄ := by
   rw [← maskedSum_sum]
-  unfold wots.sum_of_digits
+  unfold digits.sum_of_digits
   simp only [lift, bind_ok, core.slice.Slice.iter,
     core.iter.traits.iterator.Iterator.zip.trait_default,
     core.iter.traits.iterator.Iterator.zip.default,
@@ -350,14 +350,14 @@ theorem wordBits_lt (w : Nat → Nat) (start count : Nat) : wordBits w start cou
     have := wordBit_le w (start + n)
     rw [wordBits, Nat.pow_succ]; omega
 
-/-- The inner closure of `wots::digits_from_words` appends one bit of the words. -/
+/-- The inner closure of `digits::digits_from_words` appends one bit of the words. -/
 theorem digits_from_words_bit_spec (c : Std.Array U32 5#usize) (start : Nat) (value : U32)
     (bit : Usize) (hb : start ≤ bit.val) (hlen : bit.val < 160) (hc : bit.val - start < 32)
     (hv : value.val = wordBits (wordsVal c) start (bit.val - start)) :
-    wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut c
+    digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut c
       (value, bit) ⦃ v g =>
         v.val = wordBits (wordsVal c) start (bit.val + 1 - start) ∧ g = c ⦄ := by
-  unfold wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
+  unfold digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
   have hlt := wordBits_lt (wordsVal c) start (bit.val - start)
   step*
   have hv' : value.val < 2 ^ 31 := by
@@ -372,12 +372,12 @@ theorem digits_from_words_bit_spec (c : Std.Array U32 5#usize) (start : Nat) (va
   have := bits_step value.val (c.val[i1.val]'hl).val (31 - bit.val % 32) hv'
   simp_all
 
-/-- The closure of `wots::digits_from_words` reads the three bits of one digit. -/
+/-- The closure of `digits::digits_from_words` reads the three bits of one digit. -/
 theorem digits_from_words_closure_spec (c : Std.Array U32 5#usize) (chain : Usize)
     (hi : chain.val < 53) :
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c chain
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c chain
       ⦃ v g => v.val = wordDigit (wordsVal c) chain.val ∧ g = c ⦄ := by
-  unfold wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  unfold digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
   simp only [global_simps]
   step as ⟨i, i_post⟩
   step as ⟨start, start_post⟩
@@ -398,12 +398,12 @@ theorem digits_from_words_closure_spec (c : Std.Array U32 5#usize) (chain : Usiz
   · rintro j b g hlo hhi ⟨hb, rfl⟩
     exact digits_from_words_bit_spec g start.val b j hlo (by scalar_tac) (by scalar_tac) hb
 
-/-- `wots::digits_from_words` reads the 53 digits from the words. -/
+/-- `digits::digits_from_words` reads the 53 digits from the words. -/
 @[step]
 theorem digits_from_words_spec (words : Std.Array U32 5#usize) :
-    wots.digits_from_words words ⦃ ds =>
+    digits.digits_from_words words ⦃ ds =>
       ∀ c < 53, ds.val[c]!.val = wordDigit (wordsVal words) c ⦄ := by
-  unfold wots.digits_from_words
+  unfold digits.digits_from_words
   step with core.array.from_fn.spec_stateless_getElem!
     (post := fun j (v : U32) => v.val = wordDigit (wordsVal words) j)
   · intro i hi
@@ -504,11 +504,11 @@ theorem wordsOf_digest (digest : Std.Array U8 32#usize) (words : Std.Array U32 5
 /-- The closure of `DigitSearch::try_counter` reads one big-endian word of the digest. -/
 theorem try_counter_closure_spec (c : Std.Array U8 32#usize) (word : Usize)
     (hi : word.val < 5) :
-    wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c word
+    digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c word
       ⦃ v g => v.val = c.val[4 * word.val]!.val * 2 ^ 24 +
         c.val[4 * word.val + 1]!.val * 2 ^ 16 + c.val[4 * word.val + 2]!.val * 2 ^ 8 +
         c.val[4 * word.val + 3]!.val ∧ g = c ⦄ := by
-  unfold wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  unfold digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
   step as ⟨i, i_post⟩
   step as ⟨i1, i1_post⟩
   step as ⟨s, s_post, s_len⟩
@@ -542,15 +542,15 @@ theorem try_counter_closure_spec (c : Std.Array U8 32#usize) (word : Usize)
 reads the digest as five words: whether its leading bit is zero, the sum of its digits and the
 words. -/
 @[step]
-theorem DigitSearch.try_counter_spec (self : wots.DigitSearch) (low : Std.Array U8 2#usize) :
-    wots.DigitSearch.try_counter self low ⦃ clear sum words =>
+theorem DigitSearch.try_counter_spec (self : digits.DigitSearch) (low : Std.Array U8 2#usize) :
+    digits.DigitSearch.try_counter self low ⦃ clear sum words =>
       WordsOf words (BonsaiSpec.Concrete.Blake2.blake2s 32 #[] self.person
         (self.input ++ ofArray low)).toArray ∧
       clear = (bits (BonsaiSpec.Concrete.Blake2.blake2s 32 #[] self.person
         (self.input ++ ofArray low)).toArray 0 1 == 0) ∧
       sum.val = ((List.range 53).map fun c => bits (BonsaiSpec.Concrete.Blake2.blake2s 32 #[]
         self.person (self.input ++ ofArray low)).toArray (1 + 3 * c) 3).sum ⦄ := by
-  unfold wots.DigitSearch.try_counter
+  unfold digits.DigitSearch.try_counter
   simp only [global_simps]
   step as ⟨s, s_post⟩
   step with DigitSearch.digest_spec self s (by simp [s_post]) (by simp [s_post])
@@ -676,20 +676,20 @@ def Tried (acc : Bool → Nat → Bool) (S : Node) (p : Position) (V : Node) (n 
       (digitSumOf (digestOf S p V n.toUInt32)) = true ∧
     ofArray counter = be32 n.toUInt32 ∧ WordsOf words (digestOf S p V n.toUInt32)
 
-/-- The inner closure of the search of `wots_sign` tries the counter with the high half `high`
+/-- The inner closure of the search of `find_counter` tries the counter with the high half `high`
 and the low half `low`. -/
-theorem wots_sign_low_spec {T0 : Type}
+theorem find_counter_low_spec {T0 : Type}
     (inst : core.ops.function.Fn T0 (Bool × U32) Bool) (sum_ok : T0) (acc : Bool → Nat → Bool)
     (hacc : ∀ clear sum, inst.call sum_ok (clear, sum) ⦃ b => b = acc clear sum.val ⦄)
-    (search : wots.DigitSearch) (S : Node) (p : Position) (V : Node) (high low : U16)
+    (search : digits.DigitSearch) (S : Node) (p : Position) (V : Node) (high low : U16)
     (hperson : search.person = digitPersonalization.toArray)
     (hinput : search.input = S.toArray ++ p.digitHash.encode ++ V.toArray ++
       ofArray (core.num.U16.to_be_bytes high)) :
-    sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+    digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
       inst (search, sum_ok, core.num.U16.to_be_bytes high) low ⦃ r f' =>
         Tried acc S p V (high.val * 65536 + low.val) r ∧
         f' = (search, sum_ok, core.num.U16.to_be_bytes high) ⦄ := by
-  unfold sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+  unfold digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
   simp only [lift, bind_ok]
   step with DigitSearch.try_counter_spec search (core.num.U16.to_be_bytes low)
     as ⟨clear, sum, words, hw, hclear, hsum⟩
@@ -740,34 +740,34 @@ def TriedRow (acc : Bool → Nat → Bool) (S : Node) (p : Position) (V : Node) 
 theorem u16_max_val : core.num.U16.MAX.val = 65535 := by
   simp [core.num.U16.MAX, U16.rMax]
 
-/-- The outer closure of the search of `wots_sign` searches the counters with the high half
+/-- The outer closure of the search of `find_counter` searches the counters with the high half
 `high`. -/
-theorem wots_sign_high_spec {T0 : Type}
+theorem find_counter_high_spec {T0 : Type}
     (inst : core.ops.function.Fn T0 (Bool × U32) Bool) (sum_ok : T0) (acc : Bool → Nat → Bool)
     (hacc : ∀ clear sum, inst.call sum_ok (clear, sum) ⦃ b => b = acc clear sum.val ⦄)
-    (signer : sign.SigningKey) (S : Node) (hS : node signer.hashes.pk_seed = S)
+    (hashes : hash.Hashes) (S : Node) (hS : node hashes.pk_seed = S)
     (key : hash.Position) (p : Position) (hk : PosRel key p)
     (message : Std.Array U8 20#usize) (high : U16) :
-    sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
-      inst (signer, key, message, sum_ok) high ⦃ r f' =>
-        TriedRow acc S p (node message) high.val r ∧ f' = (signer, key, message, sum_ok) ⦄ := by
-  unfold sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+    digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+      inst (hashes, key, message, sum_ok) high ⦃ r f' =>
+        TriedRow acc S p (node message) high.val r ∧ f' = (hashes, key, message, sum_ok) ⦄ := by
+  unfold digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
   step as ⟨hb, hb_post⟩
   obtain rfl : hb = core.num.U16.to_be_bytes high := by
     rw [Std.Array.eq_iff, hb_post]
     simp [core.num.U16.to_be_bytes]
   step as ⟨s, s_post⟩
-  step with DigitSearch.new_spec signer.hashes.pk_seed key p hk message s (by simp [s_post])
+  step with DigitSearch.new_spec hashes.pk_seed key p hk message s (by simp [s_post])
     as ⟨search, hperson, hinput⟩
   step as ⟨ri, ri_start, ri_end, ri_ex⟩
   obtain rfl : ri = ({ start := 0#u16, «end» := core.num.U16.MAX, exhausted := false } :
       core.ops.range.RangeInclusive U16) := by
     cases ri; simp_all
   apply WP.spec_bind (find_map_u16_spec
-    (sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+    (digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
       inst) (search, sum_ok, core.num.U16.to_be_bytes high)
     (fun n r => Tried acc S p (node message) (high.val * 65536 + n) r) core.num.U16.MAX
-    (fun low _ => wots_sign_low_spec inst sum_ok acc hacc search S p (node message) high low
+    (fun low _ => find_counter_low_spec inst sum_ok acc hacc search S p (node message) high low
       hperson (by rw [hinput, ← hS, s_post]; simp)))
   rintro ⟨o, it⟩ ho
   rw [u16_max_val] at ho
@@ -778,32 +778,32 @@ theorem toUInt32_toNat (n : Nat) (h : n < 2 ^ 32) : n.toUInt32.toNat = n := by
   simp [Nat.toUInt32]
   omega
 
-/-- The search of `wots_sign` over the high and the low halves of the counter is the
+/-- The search of `find_counter` over the high and the low halves of the counter is the
 smallest-counter search with the rule `acc`: it returns the bytes of the counter that
 `smallestCounter` finds, with the words of its digit hash, or `None` when `smallestCounter`
 finds none. -/
 theorem counter_search_spec {T0 : Type}
     (inst : core.ops.function.Fn T0 (Bool × U32) Bool) (sum_ok : T0) (acc : Bool → Nat → Bool)
     (hacc : ∀ clear sum, inst.call sum_ok (clear, sum) ⦃ b => b = acc clear sum.val ⦄)
-    (signer : sign.SigningKey) (S : Node) (hS : node signer.hashes.pk_seed = S)
+    (hashes : hash.Hashes) (S : Node) (hS : node hashes.pk_seed = S)
     (key : hash.Position) (p : Position) (hk : PosRel key p)
     (message : Std.Array U8 20#usize) :
     core.iter.traits.iterator.Iterator.find_map.default
       (core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator
         core.iter.range.StepU16)
-      (sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+      (digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
         inst)
       ({ start := 0#u16, «end» := core.num.U16.MAX, exhausted := false } :
-        core.ops.range.RangeInclusive U16) (signer, key, message, sum_ok) ⦃ o _ =>
+        core.ops.range.RangeInclusive U16) (hashes, key, message, sum_ok) ⦃ o _ =>
       (∀ counter words, o = some (counter, words) → ∃ c,
         Id.run (smallestCounter (attemptWith acc S p (node message))) =
           some (c, digitsOf (digestOf S p (node message) c)) ∧
         ofArray counter = be32 c ∧ WordsOf words (digestOf S p (node message) c)) ∧
       (o = none → Id.run (smallestCounter (attemptWith acc S p (node message))) = none) ⦄ := by
   apply WP.spec_mono (find_map_u16_spec
-    (sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
-      inst) (signer, key, message, sum_ok) (TriedRow acc S p (node message)) core.num.U16.MAX
-    (fun high _ => wots_sign_high_spec inst sum_ok acc hacc signer S hS key p hk message high))
+    (digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+      inst) (hashes, key, message, sum_ok) (TriedRow acc S p (node message)) core.num.U16.MAX
+    (fun high _ => find_counter_high_spec inst sum_ok acc hacc hashes S hS key p hk message high))
   rintro ⟨o, it⟩ ⟨hsome, hnone⟩
   rw [u16_max_val] at hsome hnone
   have hnat : ∀ c : UInt32, c.toNat.toUInt32 = c := fun c => by

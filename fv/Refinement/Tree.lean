@@ -3,7 +3,7 @@ import Refinement.SignWots
 /-!
 # Refinement of the signer's trees
 
-`SigningKey::tree` in `src/sign.rs` builds the tree of one hypertree layer and returns every
+`SigningKey::tree` in `src/common/sign.rs` builds the tree of one hypertree layer and returns every
 level, leaves first: the one-time public keys of the built leaves (`SigningKey::leaves`), every
 level above them (`merkle_levels`), and for a regular key the derived right siblings above the
 built height, each a keyed BLAKE2b tag under SK.prf, with their parents.
@@ -442,7 +442,7 @@ theorem node_first20 (d : Digest512) (a : Std.Array U8 20#usize)
 
 /-- The Rust personalization of derived siblings is the specification's. -/
 theorem pruned_node_personalization :
-    ofArray params.PRUNED_NODE_PERSONALIZATION = siblingPersonalization.toArray := by
+    ofArray layout.PRUNED_NODE_PERSONALIZATION = siblingPersonalization.toArray := by
   simp only [global_simps]
   rfl
 
@@ -520,8 +520,8 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
         rw [← hpk]
         simp [ofSlice, s2_post, List.slice, global_simps]
       have hmac : backend.KeyedBlake2b.personalized signer.sk_prf.to_slice
-          params.PRUNED_NODE_PERSONALIZATION.to_slice s2 =
-          ok (keyedState (ofArray signer.sk_prf) (ofArray params.PRUNED_NODE_PERSONALIZATION)
+          layout.PRUNED_NODE_PERSONALIZATION.to_slice s2 =
+          ok (keyedState (ofArray signer.sk_prf) (ofArray layout.PRUNED_NODE_PERSONALIZATION)
             (ofSlice s2)) := by
         have h20 : s2.length = 20 := by simpa [global_simps] using s2_len
         rw [KeyedBlake2b.personalized_eq _ _ _ (by simp) (by omega) (by simp), ofSlice_to_slice,
@@ -534,8 +534,9 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
       step as ⟨last, last_post⟩
       step as ⟨pair, index_mut_back, pair_post, back_post⟩
       have h20s2 : s2.length = 20 := by simpa [global_simps] using s2_len
+      simp only [zeroizing_new, zeroizing_deref_mut, zeroizing_deref, bind_ok]
       step with KeyedBlake2b.finalize_into_spec (ofArray signer.sk_prf)
-          (ofArray params.PRUNED_NODE_PERSONALIZATION) (ofSlice s2 ++ ofSlice a2.to_slice)
+          (ofArray layout.PRUNED_NODE_PERSONALIZATION) (ofSlice s2 ++ ofSlice a2.to_slice)
           (by simp) (by simp [h20s2])
         as ⟨mac2, tag1, tag1_post⟩
       subst tag1_post
@@ -552,7 +553,7 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
       have hsib : node a3 = Id.run (derivedSibling Hashes.blake2 k.S k.skPrf p it.start.val) := by
         have h1 : ofArray signer.sk_prf = k.skPrf.toArray := by rw [← hsk.skPrf]; rfl
         rw [node_first20 (BonsaiSpec.Concrete.Blake2.blake2b 64 (ofArray signer.sk_prf)
-          (ofArray params.PRUNED_NODE_PERSONALIZATION) (ofSlice s2 ++ ofSlice a2.to_slice)) a3
+          (ofArray layout.PRUNED_NODE_PERSONALIZATION) (ofSlice s2 ++ ofSlice a2.to_slice)) a3
           (by rw [ha3v, s4_post]; simp [List.slice, global_simps])]
         show _ = first20 (BonsaiSpec.Concrete.Blake2.blake2b 64 k.skPrf.toArray
           siblingPersonalization.toArray (k.S.toArray ++ (p.treeNode it.start.val 1).encode))
@@ -673,7 +674,7 @@ theorem tree_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
   rw [heights_eq]
   step with heights_index_spec key.layer h as ⟨full, full_post⟩
   -- The built height: the live height for a regular key and the full height for a custody key.
-  apply WP.spec_bind (Pₘ := fun (r : sign.KeyMode × Usize) =>
+  apply WP.spec_bind (Pₘ := fun (r : mode.KeyMode × Usize) =>
     r.1 = signer.mode ∧ r.2.val = builtHeight k.mode ⟨key.layer.val, h⟩)
   · have hm := hsk.mode
     cases hmode : signer.mode with
