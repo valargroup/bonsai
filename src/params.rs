@@ -2,6 +2,20 @@
 
 pub use super::layout::*;
 
+/// The sentences that differ by profile in the documentation of the shared signer and verifiers.
+macro_rules! profile_doc {
+    (sizes) => {
+        "A public key is 40 bytes and a signature 7,812 bytes."
+    };
+    (budget) => {
+        "The budget is 2^21 signatures in regular mode or 2^28 in custody mode."
+    };
+    (canonical_cost) => {
+        "That is about 12,400 digit hashes for an average signature."
+    };
+}
+pub(crate) use profile_doc;
+
 /// Bytes in a tree node, a secret value and each half of the public key.
 pub const N: usize = 20;
 

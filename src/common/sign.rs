@@ -158,10 +158,11 @@ impl SigningKey {
     /// separates uses of one key, such as protocols or message types. Pass an empty one when
     /// there is no need. A context longer than 255 bytes is an error.
     ///
-    /// The caller enforces the profile’s lifetime budget across all copies and restores of this key.
+    /// The caller enforces the lifetime budget across all copies and restores of this key.
     // The closure calls `honest_counter` rather than passing the function: the Aeneas model of
     // the crate starts from `sign`, and Aeneas does not translate a function passed as a value.
     #[allow(clippy::redundant_closure)]
+    #[doc = super::params::profile_doc!(budget)]
     pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
         let message_with_context =
             MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
