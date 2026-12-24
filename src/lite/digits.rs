@@ -43,7 +43,7 @@ pub(crate) fn digits(
     message: &Node,
     counter: &[u8],
 ) -> (bool, Digits) {
-    // There is no additional leading-zero predicate in this version.
+    // There is no additional leading-zero predicate in this profile.
     (
         true,
         unpack(&DigitHash::new(hashes, key, message).digest(counter)),

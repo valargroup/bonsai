@@ -8,18 +8,18 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 ## Selecting a profile
 
-The default API and `v1` both select standard Bonsai. Enable the additive
-`v2` feature in this checkout to make both versions available in one build.
-Keep the version and signing mode with the wallet's recovery information.
+The crate root and the `verify` command always use standard Bonsai.
+To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
+`lite::SigningKey` or `lite::verify`. Enabling the feature leaves existing callers unchanged.
 
-| Module | Public key | Signature | Signing modes |
+| Profile | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
-| [v1](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
-| [v2](docs/v2.md) | 36 bytes | 9,134 bytes | Regular and custody |
+| [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 9,134 bytes | Regular and custody |
 
-Version 2 is experimental. Its [specification and examples](docs/v2.md)
-cover key derivation, replaying the original Ledger records, and testing
-new signatures. The security notes and signing budgets for v1 apply only to v1.
+Keep the profile, derivation revision and signing mode with the wallet's recovery
+information. The security notes and signing budgets for standard Bonsai apply
+only to that profile. Use public test inputs for Bonsai Lite.
 
 ## Use
 

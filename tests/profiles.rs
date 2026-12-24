@@ -1,47 +1,51 @@
 //! External API and interoperability tests.
-#[cfg(feature = "v2")]
-use bonsai::v2;
-use zpq_blake2_160::{self as bonsai, v1};
+#[cfg(feature = "lite")]
+use bonsai::lite;
+use zpq_blake2_160 as bonsai;
 
 #[test]
-fn the_original_api_and_v1_use_the_same_wire_format() {
+fn the_crate_root_always_verifies_standard_bonsai() {
     let pk = include_bytes!("../vectors/pk.bin");
     let msg = include_bytes!("../vectors/130.msg");
     let sig = include_bytes!("../vectors/130.sig");
     assert!(bonsai::verify(pk, msg, b"", sig));
-    assert!(v1::verify(pk, msg, b"", sig));
-    assert_eq!(bonsai::SIGNATURE_BYTES, v1::SIGNATURE_BYTES);
-    #[cfg(feature = "v2")]
-    assert!(!v2::verify(pk, msg, b"", sig));
+    assert_eq!(bonsai::PUBLIC_KEY_BYTES, pk.len());
+    assert_eq!(bonsai::SIGNATURE_BYTES, sig.len());
+    #[cfg(feature = "lite")]
+    assert!(!lite::verify(pk, msg, b"", sig));
 }
 
 #[cfg(feature = "sign")]
 #[test]
 fn existing_callers_recover_the_same_standard_key() {
-    let prior: bonsai::SigningKey =
-        v1::SigningKey::from_seed(bonsai::KeyMode::Regular, &mut [1; 40], [3; 20]);
-    let restored = bonsai::SigningKey::from_seed(v1::KeyMode::Regular, &mut [1; 40], [3; 20]);
+    let restore = || bonsai::SigningKey::from_seed(bonsai::KeyMode::Regular, &mut [1; 40], [3; 20]);
+    let prior = restore();
+    let restored = restore();
     assert_eq!(prior.public_key(), restored.public_key());
-    assert_eq!(
-        prior.sign(b"restore", b"wallet"),
-        restored.sign(b"restore", b"wallet")
-    );
+    let signature = prior.sign(b"restore", b"wallet").unwrap();
+    assert!(restored.sign(b"restore", b"wallet").unwrap() == signature);
+    assert!(bonsai::verify(
+        &restored.public_key(),
+        b"restore",
+        b"wallet",
+        &signature
+    ));
 }
 
-#[cfg(feature = "v2")]
+#[cfg(feature = "lite")]
 #[test]
 fn both_ledger_emulator_records_use_the_same_verifier() {
     for record in [
-        include_bytes!("fixtures/v2/pruned.bin"),
-        include_bytes!("fixtures/v2/unpruned.bin"),
+        include_bytes!("fixtures/lite/pruned.bin"),
+        include_bytes!("fixtures/lite/unpruned.bin"),
     ] {
-        let (pk, rest) = record.split_at(v2::PUBLIC_KEY_BYTES);
+        let (pk, rest) = record.split_at(lite::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);
         assert_eq!(msg, [0x5a; 32]);
-        assert_eq!(sig.len(), v2::SIGNATURE_BYTES);
-        assert!(v2::verify(pk, msg, b"ZcashT", sig));
-        assert!(v2::is_canonical(pk, msg, b"ZcashT", sig));
-        assert!(!v1::verify(pk, msg, b"ZcashT", sig));
+        assert_eq!(sig.len(), lite::SIGNATURE_BYTES);
+        assert!(lite::verify(pk, msg, b"ZcashT", sig));
+        assert!(lite::is_canonical(pk, msg, b"ZcashT", sig));
+        assert!(!bonsai::verify(pk, msg, b"ZcashT", sig));
         for (bad_key, bad_msg, bad_ctx, bad_sig) in [
             (&pk[1..], msg, b"ZcashT".as_slice(), sig),
             (pk, msg, b"ZcashT", &sig[1..]),
@@ -51,16 +55,50 @@ fn both_ledger_emulator_records_use_the_same_verifier() {
             (pk, msg, b"ZcashT", rest),
             (rest, msg, b"ZcashT", sig),
         ] {
-            assert!(!v2::verify(bad_key, bad_msg, bad_ctx, bad_sig));
+            assert!(!lite::verify(bad_key, bad_msg, bad_ctx, bad_sig));
         }
         let mut wrong_key = pk.to_vec();
         wrong_key[0] ^= 1;
-        assert!(!v2::verify(&wrong_key, msg, b"ZcashT", sig));
+        assert!(!lite::verify(&wrong_key, msg, b"ZcashT", sig));
         let mut changed = sig.to_vec();
         for offset in 0..sig.len() {
             changed[offset] ^= 1;
-            assert!(!v2::verify(pk, msg, b"ZcashT", &changed), "byte {offset}");
+            assert!(!lite::verify(pk, msg, b"ZcashT", &changed), "byte {offset}");
             changed[offset] ^= 1;
         }
     }
+}
+
+#[cfg(feature = "lite")]
+#[test]
+fn the_cli_accepts_only_standard_bonsai_even_with_lite_enabled() {
+    use std::{fs, path::Path, process::Command};
+
+    let cli = || Command::new(env!("CARGO_BIN_EXE_verify"));
+    let standard = cli()
+        .args(["vectors/pk.bin", "vectors/130.msg", "vectors/130.sig"])
+        .output()
+        .unwrap();
+    assert!(standard.status.success());
+
+    let (pk, rest) = include_bytes!("fixtures/lite/pruned.bin").split_at(lite::PUBLIC_KEY_BYTES);
+    let (msg, sig) = rest.split_at(32);
+    let context = b"ZcashT";
+    assert!(lite::verify(pk, msg, context, sig));
+
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let mut command = cli();
+    for (name, data) in [
+        ("pk", pk),
+        ("msg", msg),
+        ("sig", sig),
+        ("ctx", context.as_slice()),
+    ] {
+        let path = dir.join(name);
+        fs::write(&path, data).unwrap();
+        command.arg(path);
+    }
+    let rejected = command.output().unwrap();
+    assert_eq!(rejected.status.code(), Some(1));
+    assert_eq!(rejected.stderr, b"Invalid signature.\n");
 }
