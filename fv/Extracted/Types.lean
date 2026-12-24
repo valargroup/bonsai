@@ -271,7 +271,7 @@ structure trace.SignTrace where
   paths_ns : trace.Nanos
 
 /-- [zpq_blake2_160::digits::find_counter::{closure}]
-    Source: 'src/digits.rs', lines 121:18-129:9 -/
+    Source: 'src/digits.rs', lines 121:18-134:9 -/
 def digits.find_counter.closure (T0 : Type _) :=
   hash.Hashes × hash.Position × Array Std.U8 20#usize × T0
 
@@ -281,7 +281,7 @@ def digits.find_counter.closure (T0 : Type _) :=
 def digits.DigitSearch := blake2_core.Blake2s
 
 /-- [zpq_blake2_160::digits::find_counter::{closure}::{closure}]
-    Source: 'src/digits.rs', lines 124:36-128:13 -/
+    Source: 'src/digits.rs', lines 129:36-133:13 -/
 def digits.find_counter.closure.closure (T0 : Type _) :=
   digits.DigitSearch × T0 × Array Std.U8 2#usize
 

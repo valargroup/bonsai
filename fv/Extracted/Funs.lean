@@ -2268,7 +2268,7 @@ def digits.DigitSearch.try_counter
   ok (i2 = 0#u32, i3, words)
 
 /-- [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}::call_mut]:
-    Source: 'src/digits.rs', lines 124:36-128:13 -/
+    Source: 'src/digits.rs', lines 129:36-133:13 -/
 def
   digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
@@ -2291,7 +2291,7 @@ def
   ok (o, c)
 
 /-- [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}::call_once]:
-    Source: 'src/digits.rs', lines 124:36-128:13 -/
+    Source: 'src/digits.rs', lines 129:36-133:13 -/
 def
   digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
@@ -2305,7 +2305,7 @@ def
   ok o
 
 /-- Trait implementation: [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}]
-    Source: 'src/digits.rs', lines 124:36-128:13 -/
+    Source: 'src/digits.rs', lines 129:36-133:13 -/
 @[reducible]
 def
   digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
@@ -2319,7 +2319,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}]
-    Source: 'src/digits.rs', lines 124:36-128:13 -/
+    Source: 'src/digits.rs', lines 129:36-133:13 -/
 @[reducible]
 def
   digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
@@ -2379,7 +2379,7 @@ def digits.DigitSearch.new
   ok state1
 
 /-- [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}::call_mut]:
-    Source: 'src/digits.rs', lines 121:18-129:9 -/
+    Source: 'src/digits.rs', lines 121:18-134:9 -/
 def
   digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
@@ -2402,7 +2402,7 @@ def
   ok (o, c)
 
 /-- [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}::call_once]:
-    Source: 'src/digits.rs', lines 121:18-129:9 -/
+    Source: 'src/digits.rs', lines 121:18-134:9 -/
 def
   digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
@@ -2416,7 +2416,7 @@ def
   ok o
 
 /-- Trait implementation: [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}]
-    Source: 'src/digits.rs', lines 121:18-129:9 -/
+    Source: 'src/digits.rs', lines 121:18-134:9 -/
 @[reducible]
 def
   digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
@@ -2430,7 +2430,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}]
-    Source: 'src/digits.rs', lines 121:18-129:9 -/
+    Source: 'src/digits.rs', lines 121:18-134:9 -/
 @[reducible]
 def
   digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
@@ -2559,7 +2559,7 @@ def digits.digits_from_words
     words
 
 /-- [zpq_blake2_160::digits::find_counter]:
-    Source: 'src/digits.rs', lines 114:0-133:1 -/
+    Source: 'src/digits.rs', lines 114:0-138:1 -/
 def digits.find_counter
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
   T0 (Bool × Std.U32) Bool) (hashes : hash.Hashes) (key : hash.Position)

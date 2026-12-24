@@ -120,6 +120,11 @@ pub(crate) fn find_counter(
     let (counter, words) = (0..=u16::MAX)
         .find_map(|high| {
             let high = high.to_be_bytes();
+            #[cfg(feature = "simd")]
+            if crate::lanes::available() {
+                return search_in_lanes(&hashes.pk_seed, key, message, &high, &sum_ok)
+                    .map(|(low, words)| ([high[0], high[1], low[0], low[1]], words));
+            }
             let search = DigitSearch::new(&hashes.pk_seed, key, message, &high);
             (0..=u16::MAX).find_map(|low| {
                 let low = low.to_be_bytes();
@@ -130,4 +135,53 @@ pub(crate) fn find_counter(
         .expect("one-time counter exhausted");
 
     (counter, digits_from_words(&words))
+}
+
+/// Tries the low counter halves under `high` in counter order, [`LANES`](crate::lanes::LANES)
+/// at a time in SIMD lanes, and returns the first one `accept` takes, with the state words of
+/// its digits. Every low half gives the digest [`DigitSearch::try_counter`] gives. Only the
+/// first accepted one is returned, so the search keeps the smallest qualifying counter.
+///
+/// The first block and the reading of the digest repeat [`DigitSearch::new`] and
+/// [`DigitSearch::try_counter`] here and are not shared with them: a change to those two
+/// functions changes the model of the scalar signer that `fv/` proves.
+#[cfg(feature = "simd")]
+pub(crate) fn search_in_lanes(
+    seed: &Node,
+    key: Position,
+    message: &Node,
+    high: &[u8; 2],
+    accept: impl Fn(bool, u32) -> bool,
+) -> Option<([u8; 2], [u32; 5])> {
+    use crate::lanes::{Prefix, LANES};
+    const _: () = assert!((1 << 16) % LANES == 0);
+    let mut block = [0; 64];
+    block[..20].copy_from_slice(seed);
+    block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
+    block[42..62].copy_from_slice(message);
+    block[62..].copy_from_slice(high);
+    let mut prefix = Prefix::new(WOTS_PERSONALIZATION);
+    prefix.absorb(&block);
+    let mut inputs = [[0; 64]; LANES];
+    let mut digests = [[0; 32]; LANES];
+    for first in (0..=u16::MAX).step_by(LANES) {
+        // `first + lane` stays at most `u16::MAX`: the groups tile the low halves exactly.
+        for (lane, input) in inputs.iter_mut().enumerate() {
+            input[..2].copy_from_slice(&(first + lane as u16).to_be_bytes());
+        }
+        #[cfg(feature = "trace")]
+        inputs.iter().for_each(|_| super::trace::count_digits());
+        prefix.finalize_many(&inputs, 2, &mut digests);
+        for (lane, digest) in digests.iter().enumerate() {
+            // The protocol reads digest bytes most significant bit first.
+            let words: [u32; 5] = core::array::from_fn(|i| {
+                u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap())
+            });
+            let clear = words[0] >> (32 - WOTS_LEADING_ZERO_BITS) == 0;
+            if accept(clear, sum_of_digits(&words)) {
+                return Some(((first + lane as u16).to_be_bytes(), words));
+            }
+        }
+    }
+    None
 }
