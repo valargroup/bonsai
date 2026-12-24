@@ -1,11 +1,8 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
+use crate::blake2_core::{Blake2b, Blake2s};
 use crate::params::{
     DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
     N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
-};
-use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
-    Blake2bVarCore, Blake2sVarCore,
 };
 
 pub(crate) type Node = [u8; N];
@@ -52,9 +49,9 @@ impl Position {
         out[0] = self.layer as u8;
         out[1..9].copy_from_slice(&u64::from(self.tree).to_be_bytes());
         out[9] = kind as u8;
-        for (slot, word) in out[10..].chunks_exact_mut(4).zip(words) {
-            slot.copy_from_slice(&word.to_be_bytes());
-        }
+        out[10..14].copy_from_slice(&words[0].to_be_bytes());
+        out[14..18].copy_from_slice(&words[1].to_be_bytes());
+        out[18..22].copy_from_slice(&words[2].to_be_bytes());
         out
     }
 
@@ -72,8 +69,8 @@ impl Position {
 /// The two tree hashes, each started from the public seed padded to one hash block.
 pub(crate) struct Hashes {
     pub pk_seed: Node,
-    short: Blake2sVarCore,
-    long: Blake2bVarCore,
+    short: Blake2s,
+    long: Blake2b,
 }
 
 impl Hashes {
@@ -82,12 +79,10 @@ impl Hashes {
         // lets us compress the full seed block now with BLAKE2's final flag clear.
         let mut padded = [0; 128];
         padded[..N].copy_from_slice(pk_seed);
-        let mut short = Blake2sVarCore::new_with_params(&[], &[], 0, 32);
-        let mut long = Blake2bVarCore::new_with_params(&[], &[], 0, 64);
-        short.update_blocks(core::slice::from_ref(
-            padded.first_chunk::<64>().unwrap().into(),
-        ));
-        long.update_blocks(&[padded.into()]);
+        let mut short = Blake2s::personalized(&[]);
+        let mut long = Blake2b::new(0, &[]);
+        short.compress(padded[..64].try_into().unwrap());
+        long.compress(&padded);
         Self {
             pk_seed: *pk_seed,
             short,
@@ -110,22 +105,25 @@ impl Hashes {
     pub(crate) fn f_into(&self, address: Address, value: &Node, digest: &mut [u8; 32]) {
         #[cfg(feature = "trace")]
         crate::trace::count_f();
-        let mut core = self.short.clone();
-        let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
-        buffer.digest_blocks(value, |blocks| core.update_blocks(blocks));
-        core.finalize_variable_core(&mut buffer, digest.into());
+        #[cfg(feature = "sign")]
+        let mut last = zeroize::Zeroizing::new([0; 42]);
+        #[cfg(not(feature = "sign"))]
+        let mut last = [0; 42];
+        last[..22].copy_from_slice(&address);
+        last[22..].copy_from_slice(value);
+        self.short.finalize_into(&last[..], digest);
     }
 
     /// H hashes the address and both children in one final BLAKE2s block.
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_h();
-        let mut core = self.short.clone();
-        let mut buffer = Buffer::<Blake2sVarCore>::new(&address);
-        buffer.digest_blocks(left, |blocks| core.update_blocks(blocks));
-        buffer.digest_blocks(right, |blocks| core.update_blocks(blocks));
+        let mut last = [0; 62];
+        last[..22].copy_from_slice(&address);
+        last[22..42].copy_from_slice(left);
+        last[42..].copy_from_slice(right);
         let mut digest = [0; 32];
-        core.finalize_variable_core(&mut buffer, (&mut digest).into());
+        self.short.finalize_into(&last, &mut digest);
         truncate(&digest)
     }
 
@@ -133,11 +131,11 @@ impl Hashes {
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
         crate::trace::count_t(address.len() + nodes.len() * N);
-        let mut core = self.long.clone();
-        let mut buffer = Buffer::<Blake2bVarCore>::new(&address);
-        buffer.digest_blocks(nodes.as_flattened(), |blocks| core.update_blocks(blocks));
+        let mut long = self.long.clone();
+        long.update(&address);
+        long.update(nodes.as_flattened());
         let mut digest = [0; 64];
-        core.finalize_variable_core(&mut buffer, (&mut digest).into());
+        long.finalize_into(&mut digest);
         truncate(&digest)
     }
 }
@@ -166,29 +164,21 @@ pub(crate) struct MessageDigest {
 
 /// Unkeyed BLAKE2b-512 with a 16-byte personalization. The personalization enters the parameter
 /// block, so it changes the initial state and adds no input bytes.
-pub(crate) struct PersonalizedBlake2b512 {
-    core: Blake2bVarCore,
-    buffer: Buffer<Blake2bVarCore>,
-}
+pub(crate) struct PersonalizedBlake2b512(Blake2b);
 
 impl PersonalizedBlake2b512 {
     pub(crate) fn new(personalization: &[u8; PERSONALIZATION_BYTES]) -> Self {
-        Self {
-            core: Blake2bVarCore::new_with_params(&[], personalization, 0, 64),
-            buffer: Buffer::<Blake2bVarCore>::default(),
-        }
+        Self(Blake2b::new(0, personalization))
     }
 
     pub(crate) fn chain_update(mut self, input: &[u8]) -> Self {
-        self.buffer
-            .digest_blocks(input, |blocks| self.core.update_blocks(blocks));
+        self.0.update(input);
         self
     }
 
     pub(crate) fn finalize(mut self) -> [u8; 64] {
         let mut out = [0; 64];
-        self.core
-            .finalize_variable_core(&mut self.buffer, (&mut out).into());
+        self.0.finalize_into(&mut out);
         out
     }
 }

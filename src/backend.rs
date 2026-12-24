@@ -1,18 +1,12 @@
 //! Native keyed BLAKE2b-512 for the nonempty Bonsai transcripts.
-use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
-    Blake2bVarCore,
-};
+use crate::blake2_core::Blake2b;
 use zeroize::Zeroizing;
 
 /// A keyed BLAKE2b-512 state. Its chaining state is as good as the key: it computes the tag of
 /// any message that starts with the prefix. The signer keys it with the key input or
 /// with SK.prf, so every instance and every clone wipes its chaining state when it drops.
 #[derive(Clone)]
-pub(crate) struct KeyedBlake2b {
-    core: Blake2bVarCore,
-    buffer: Buffer<Blake2bVarCore>,
-}
+pub(crate) struct KeyedBlake2b(Blake2b);
 
 impl KeyedBlake2b {
     /// A nonempty prefix makes the key block nonfinal. Compress it directly so
@@ -27,36 +21,31 @@ impl KeyedBlake2b {
     pub(crate) fn personalized(key: &[u8], personalization: &[u8], prefix: &[u8]) -> Self {
         assert!(matches!(key.len(), 20 | 40));
         assert!(!prefix.is_empty());
-        let mut core = Blake2bVarCore::new_with_params(&[], personalization, key.len(), 64);
+        let mut state = Blake2b::new(key.len(), personalization);
         {
             let mut block = Zeroizing::new([0u8; 128]);
             block[..key.len()].copy_from_slice(key);
-            core.update_blocks(core::slice::from_ref((&*block).into()));
+            state.compress(&block);
         }
-        let mut mac = Self {
-            core,
-            buffer: Buffer::<Blake2bVarCore>::default(),
-        };
+        let mut mac = Self(state);
         mac.update(prefix);
         mac
     }
 
     pub(crate) fn update(&mut self, input: &[u8]) {
-        self.buffer
-            .digest_blocks(input, |blocks| self.core.update_blocks(blocks));
+        self.0.update(input);
     }
 
     /// Writes the final tag into the caller’s buffer. A caller that derives a secret wipes it.
     pub(crate) fn finalize_into(&mut self, tag: &mut [u8; 64]) {
-        self.core
-            .finalize_variable_core(&mut self.buffer, tag.into());
+        self.0.finalize_into(tag);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Blake2bVarCore, Buffer, KeyedBlake2b};
-    use blake2::Blake2sVarCore;
+    use super::KeyedBlake2b;
+    use blake2::{digest::block_api::Buffer, Blake2bVarCore, Blake2sVarCore};
     use zeroize::ZeroizeOnDrop;
 
     #[test]
@@ -76,7 +65,7 @@ mod tests {
                 let mut attempt = mac.clone();
                 attempt.update(&[0x42; 129][20..length]);
                 for state in [attempt.clone(), attempt] {
-                    assert_eq!(state.buffer.get_data(), &[0x42; 128][..buffered]);
+                    assert_eq!(state.0.buffer().get_data(), &[0x42; 128][..buffered]);
                 }
             }
         }

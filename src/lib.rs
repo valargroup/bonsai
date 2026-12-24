@@ -13,6 +13,7 @@ extern crate std;
 
 #[cfg(feature = "sign")]
 mod backend;
+mod blake2_core;
 mod canonical;
 mod fors;
 mod hash;

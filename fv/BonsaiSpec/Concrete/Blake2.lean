@@ -10,8 +10,8 @@ defines them, and three parts of the development rest on that definition:
 - `Hashes.blake2` (`BonsaiSpec/Concrete/Scheme.lean`) evaluates the primitives of the specification
   with `blake2s` and `blake2b`, so the test vectors and `BonsaiSpec.Concrete` are computed with
   this file;
-- the Rust verifier calls BLAKE2 through methods of `src/hash.rs` and `src/wots.rs` that Aeneas
-  leaves opaque, and `fv/Extracted/FunsExternal.lean` defines each of them by this file: the
+- the Rust verifier calls BLAKE2 through methods of `src/blake2_core.rs` that Aeneas leaves
+  opaque, and `fv/Extracted/FunsExternal.lean` defines each of them by this file: the
   trusted statement that those methods compute RFC 7693;
 - the compression model of `BonsaiSpec/Security/Compression.lean` keeps everything here except the
   compression function `F`, which it replaces by an ideal one.
