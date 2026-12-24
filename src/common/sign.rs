@@ -543,53 +543,61 @@ impl SigningKey {
     }
 
     /// [`Self::wots_public_key`] of each leaf from `key.leaf` on, one per slot of `out`. The
-    /// chains of all these keys run in SIMD lanes, each through the same hashes at the same
+    /// chains of these keys run in SIMD lanes, each through the same hashes at the same
     /// addresses as [`Self::secret_chain`]. The lane buffers hold secret chain values and are
     /// wiped when they go out of scope.
+    ///
+    /// The keys are built [`LANES`](crate::lanes::LANES) at a time. The chains of that many keys
+    /// fill whole groups of lanes, so only the last batch of a call can leave lanes idle, and
+    /// the chain ends in memory are those of one batch, not of the whole tree.
     #[cfg(feature = "simd")]
     fn wots_public_keys(&self, key: Position, out: &mut [Node]) {
         use super::hash::{truncate, write_input};
         use crate::lanes::LANES;
-        let job = |index: usize| {
-            let leaf = Position {
-                leaf: key.leaf + (index / WOTS_CHAINS) as u32,
-                ..key
-            };
-            (leaf, (index % WOTS_CHAINS) as u32)
-        };
-        let mut endpoints = vec![[0; N]; out.len() * WOTS_CHAINS];
+        let mut endpoints = vec![[0; N]; out.len().min(LANES) * WOTS_CHAINS];
         let mut inputs = Zeroizing::new([[0; 64]; LANES]);
         let mut digests = Zeroizing::new([[0; 32]; LANES]);
-        for (group, ends) in endpoints.chunks_mut(LANES).enumerate() {
-            let (inputs, digests) = (&mut inputs[..ends.len()], &mut digests[..ends.len()]);
-            for (lane, input) in inputs.iter_mut().enumerate() {
-                let (leaf, chain) = job(group * LANES + lane);
-                let address = leaf.address(Kind::WotsSecret, [leaf.leaf, chain, 0]);
-                write_input(input, &address, &[&self.sk_seed[..]]);
-            }
-            self.hashes.f_many(inputs, digests);
-            for step in 0..WOTS_MAX_DIGIT {
-                for (lane, (input, digest)) in inputs.iter_mut().zip(&*digests).enumerate() {
+        for (batch, nodes) in out.chunks_mut(LANES).enumerate() {
+            let first = key.leaf + (batch * LANES) as u32;
+            let job = |index: usize| {
+                let leaf = Position {
+                    leaf: first + (index / WOTS_CHAINS) as u32,
+                    ..key
+                };
+                (leaf, (index % WOTS_CHAINS) as u32)
+            };
+            let endpoints = &mut endpoints[..nodes.len() * WOTS_CHAINS];
+            for (group, ends) in endpoints.chunks_mut(LANES).enumerate() {
+                let (inputs, digests) = (&mut inputs[..ends.len()], &mut digests[..ends.len()]);
+                for (lane, input) in inputs.iter_mut().enumerate() {
                     let (leaf, chain) = job(group * LANES + lane);
-                    let address = leaf.address(Kind::WotsChain, [leaf.leaf, chain, step]);
-                    write_input(input, &address, &[&digest[..]]);
+                    let address = leaf.address(Kind::WotsSecret, [leaf.leaf, chain, 0]);
+                    write_input(input, &address, &[&self.sk_seed[..]]);
                 }
                 self.hashes.f_many(inputs, digests);
+                for step in 0..WOTS_MAX_DIGIT {
+                    for (lane, (input, digest)) in inputs.iter_mut().zip(&*digests).enumerate() {
+                        let (leaf, chain) = job(group * LANES + lane);
+                        let address = leaf.address(Kind::WotsChain, [leaf.leaf, chain, step]);
+                        write_input(input, &address, &[&digest[..]]);
+                    }
+                    self.hashes.f_many(inputs, digests);
+                }
+                for (end, digest) in ends.iter_mut().zip(&*digests) {
+                    *end = truncate(digest);
+                }
             }
-            for (end, digest) in ends.iter_mut().zip(&*digests) {
-                *end = truncate(digest);
+            for (offset, (node, ends)) in nodes
+                .iter_mut()
+                .zip(endpoints.chunks_exact(WOTS_CHAINS))
+                .enumerate()
+            {
+                let leaf = Position {
+                    leaf: first + offset as u32,
+                    ..key
+                };
+                *node = wots::compress_endpoints(&self.hashes, leaf, ends.try_into().unwrap());
             }
-        }
-        for (offset, (node, ends)) in out
-            .iter_mut()
-            .zip(endpoints.chunks_exact(WOTS_CHAINS))
-            .enumerate()
-        {
-            let leaf = Position {
-                leaf: key.leaf + offset as u32,
-                ..key
-            };
-            *node = wots::compress_endpoints(&self.hashes, leaf, ends.try_into().unwrap());
         }
     }
 
@@ -854,14 +862,22 @@ mod tests {
         assert_eq!(secret, [0; 2 * N]);
     }
 
-    /// One-time keys built in lanes equal the scalar ones, for batches that do and do not fill
-    /// the last group of lanes, in every layer.
+    /// One-time keys built in lanes equal the scalar ones in every layer, for calls of less than
+    /// one batch of keys, exactly one, and several with a short last batch.
     #[cfg(feature = "simd")]
     #[test]
     fn lane_built_one_time_keys_match_the_scalar_ones() {
         let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
         let top = HEIGHTS.len() - 1;
-        for (layer, index, count) in [(0, 0x1234_5678, 1), (1, 77, 3), (top, 0, 17), (0, 254, 2)] {
+        let cases = [
+            (0, 0x1234_5678, 1),
+            (1, 77, 3),
+            (top, 0, 16),
+            (top, 0, 17),
+            (top, 5, 37),
+            (0, 254, 2),
+        ];
+        for (layer, index, count) in cases {
             let first = Position::new(layer, index);
             let mut lanes = vec![[0; N]; count];
             key.wots_public_keys(first, &mut lanes);

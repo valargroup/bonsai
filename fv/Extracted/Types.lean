@@ -244,7 +244,7 @@ structure trace.KeygenTrace where
   top : trace.TreeTrace
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}]
-    Source: 'src/common/sign.rs', lines 677:19-692:9 -/
+    Source: 'src/common/sign.rs', lines 685:19-700:9 -/
 @[reducible]
 def sign.SigningKey.leaves.closure := Unit
 
@@ -253,7 +253,7 @@ def sign.SigningKey.leaves.closure := Unit
 def sign.SigningKey.wots_public_key.closure := sign.SigningKey × hash.Position
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}]
-    Source: 'src/common/sign.rs', lines 630:61-630:87 -/
+    Source: 'src/common/sign.rs', lines 638:61-638:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure := hash.Position
 
