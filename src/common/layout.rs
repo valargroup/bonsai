@@ -1,4 +1,4 @@
-//! Wire sizes and the parameter commitment, specialized by each enclosing version.
+//! Wire sizes and the parameter commitment, specialized by each enclosing profile.
 use super::params::{
     FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, LIVE_HEIGHTS, N, PUBLISHED_PARAMETER_BLOCK,
     TOTAL_HEIGHT, WOTS_DIGIT_BITS, WOTS_DIGIT_SUM, WOTS_LEADING_ZERO_BITS,
@@ -89,7 +89,7 @@ pub(crate) const PARAMETER_BLOCK_BYTES: usize = {
 ///
 /// Each integer is four bytes big-endian. Each label is its length as four bytes big-endian,
 /// then its bytes. This is the only place the block is built, and it must equal
-/// the published bytes for this version.
+/// the published bytes for this profile.
 #[cfg_attr(not(feature = "sign"), allow(dead_code))]
 pub(crate) const PARAMETER_BLOCK: [u8; PARAMETER_BLOCK_BYTES] = {
     let mut block = BlockWriter {
