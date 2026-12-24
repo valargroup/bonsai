@@ -8,6 +8,7 @@
 - With `simd`, key setup and the two lower trees of each signature build one-time public keys in SIMD lanes.
 - With `simd`, signing builds the FORS trees in SIMD lanes.
 - With `simd`, signing searches one-time counters in SIMD lanes and still emits the smallest qualifying counter.
+- With `simd`, verification hashes FORS proofs and one-time chains in SIMD lanes. This is consensus code: review it before a node enables the feature.
 
 ## 0.5.0-alpha.1 (2026-12-24)
 

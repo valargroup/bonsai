@@ -614,7 +614,7 @@ def hash.Hashes.t
   hash.truncate s2
 
 /-- [zpq_blake2_160::fors::compress_roots]:
-    Source: 'src/common/fors.rs', lines 29:0-31:1 -/
+    Source: 'src/common/fors.rs', lines 76:0-78:1 -/
 def fors.compress_roots
   (hashes : hash.Hashes) (key : hash.Position)
   (roots : Array (Array Std.U8 20#usize) 18#usize) :
@@ -627,13 +627,13 @@ def fors.compress_roots
   hash.Hashes.t hashes a s
 
 /-- [zpq_blake2_160::fors::first_leaf]:
-    Source: 'src/common/fors.rs', lines 25:0-27:1 -/
+    Source: 'src/common/fors.rs', lines 72:0-74:1 -/
 def fors.first_leaf (tree : Std.Usize) : Result Std.U32 := do
   let i ← lift (UScalar.cast .U32 tree)
   i <<< params.FORS_HEIGHT
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call]:
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822.call
   (c : fors.public_key_from_signature.closure)
@@ -644,7 +644,7 @@ def
   hash.Position.fors_node c height index
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_mut]:
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822.call_mut
   (state : fors.public_key_from_signature.closure)
@@ -657,7 +657,7 @@ def
   ok (a, state)
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_once]:
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822.call_once
   (c : fors.public_key_from_signature.closure) (p : (Std.U32 × Std.U32)) :
@@ -669,7 +669,7 @@ def
   ok a
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
@@ -680,7 +680,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822
@@ -693,7 +693,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822
@@ -706,7 +706,7 @@ def
 }
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]: loop body 0:
-    Source: 'src/common/fors.rs', lines 13:4-20:5 -/
+    Source: 'src/common/fors.rs', lines 17:4-24:5 -/
 @[rust_loop_body]
 def fors.public_key_from_signature_loop.body
   (hashes : hash.Hashes) (a : Array Std.U32 18#usize) (key : hash.Position)
@@ -737,7 +737,7 @@ def fors.public_key_from_signature_loop.body
     ok (cont (iter1, signature2, a4))
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]: loop 0:
-    Source: 'src/common/fors.rs', lines 13:4-20:5 -/
+    Source: 'src/common/fors.rs', lines 17:4-24:5 -/
 @[rust_loop]
 def fors.public_key_from_signature_loop
   (iter : core.ops.range.Range Std.Usize) (hashes : hash.Hashes)
@@ -752,7 +752,7 @@ def fors.public_key_from_signature_loop
     (iter, signature, roots)
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]:
-    Source: 'src/common/fors.rs', lines 6:0-22:1 -/
+    Source: 'src/common/fors.rs', lines 6:0-26:1 -/
 def fors.public_key_from_signature
   (hashes : hash.Hashes) (digest : hash.MessageDigest)
   (signature : hash.Reader) :
@@ -3479,7 +3479,7 @@ def wots.chain
     value
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]: loop body 0:
-    Source: 'src/common/wots.rs', lines 54:4-63:5 -/
+    Source: 'src/common/wots.rs', lines 63:4-72:5 -/
 @[rust_loop_body]
 def wots.public_key_from_digits_loop.body
   (hashes : hash.Hashes) (key : hash.Position)
@@ -3503,7 +3503,7 @@ def wots.public_key_from_digits_loop.body
     ok (cont (iter1, signature1, a2))
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]: loop 0:
-    Source: 'src/common/wots.rs', lines 54:4-63:5 -/
+    Source: 'src/common/wots.rs', lines 63:4-72:5 -/
 @[rust_loop]
 def wots.public_key_from_digits_loop
   (iter : core.ops.range.Range Std.Usize) (hashes : hash.Hashes)
@@ -3519,7 +3519,7 @@ def wots.public_key_from_digits_loop
     (iter, signature, endpoints)
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]:
-    Source: 'src/common/wots.rs', lines 47:0-65:1 -/
+    Source: 'src/common/wots.rs', lines 47:0-74:1 -/
 def wots.public_key_from_digits
   (hashes : hash.Hashes) (key : hash.Position)
   (digits : Array Std.U32 53#usize) (signature : hash.Reader) :
@@ -3544,7 +3544,7 @@ def wots.digit_sum (digits : Array Std.U32 53#usize) : Result Std.U32 := do
     U32.Insts.CoreIterTraitsAccumSumSharedAU32 i
 
 /-- [zpq_blake2_160::wots::public_key_from_signature]:
-    Source: 'src/common/wots.rs', lines 69:0-81:1 -/
+    Source: 'src/common/wots.rs', lines 109:0-121:1 -/
 def wots.public_key_from_signature
   (hashes : hash.Hashes) (key : hash.Position)
   (message : Array Std.U8 20#usize) (signature : hash.Reader) :
