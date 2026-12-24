@@ -40,6 +40,13 @@ recovery, regenerate the original inputs and call the same constructor. Check
 the recovered public key against the expected key before use. A mode change
 creates a different key.
 
+A signer that loads keys often can skip most of that work. Store the public
+`lite::SigningKey::top_leaves` of a key once, then pass them with the same
+secret, mode and public key to `lite::SigningKey::from_seed_and_top_leaves`. It
+rejects leaves that aren't this secret's or don't hash to the public key's root.
+Those checks don't authenticate the public key against someone who can change
+the signer's storage, so the signer must do that itself before it signs.
+
 The application must select a verifier from the protocol it implements. Raw
 keys and signatures have no profile or mode tag. Both Bonsai Lite signing modes use
 `lite::verify`. An application must track usage across restores and devices. The

@@ -37,6 +37,77 @@ fn existing_callers_recover_the_same_standard_key() {
     ));
 }
 
+/// Restores a key of `$profile` in each of `$modes` from its stored top leaves. It must sign as the
+/// original does. A wrong secret, a changed leaf, missing leaves and another key's public key are
+/// refused, and every attempt wipes the secret.
+#[cfg(feature = "sign")]
+macro_rules! restores_from_top_leaves {
+    ($profile:ident, $modes:expr, $secret:expr, $seed:expr) => {
+        for mode in $modes {
+            let secret = $secret;
+            let original = $profile::SigningKey::from_seed(mode, &mut secret.clone(), $seed);
+            let public_key = original.public_key();
+            let leaves = original.top_leaves();
+            let restore = |secret, public_key, leaves| {
+                let mut input = secret;
+                let restored = $profile::SigningKey::from_seed_and_top_leaves(
+                    mode, &mut input, public_key, leaves,
+                );
+                assert!(input.iter().all(|&byte| byte == 0));
+                restored
+            };
+
+            let restored = restore(secret, &public_key, leaves).unwrap();
+            assert_eq!(restored.public_key(), public_key);
+            for message in [b"first", b"other"] {
+                assert_eq!(
+                    restored.sign(message, b"wallet").unwrap(),
+                    original.sign(message, b"wallet").unwrap()
+                );
+            }
+
+            // Another secret doesn't own these leaves.
+            let mut other_secret = secret;
+            other_secret[0] ^= 1;
+            assert_eq!(
+                restore(other_secret, &public_key, leaves).err(),
+                Some(bonsai::Error::TopLeavesMismatch)
+            );
+
+            // Only the root check covers the last leaf.
+            let mut changed = leaves.to_vec();
+            changed.last_mut().unwrap()[0] ^= 1;
+            let mut other_key = public_key;
+            other_key[public_key.len() - 1] ^= 1;
+            for (public_key, leaves) in [
+                (&public_key, &changed[..]),
+                (&public_key, &leaves[1..]),
+                (&public_key, &leaves[..leaves.len() / 2]),
+                (&public_key, &[]),
+                (&other_key, leaves),
+            ] {
+                assert_eq!(
+                    restore(secret, public_key, leaves).err(),
+                    Some(bonsai::Error::TopLeavesMismatch)
+                );
+            }
+        }
+    };
+}
+
+#[cfg(feature = "sign")]
+#[test]
+fn restores_a_standard_key_from_its_top_leaves() {
+    restores_from_top_leaves!(bonsai, [bonsai::KeyMode::Regular], [1; 40], [3; 20]);
+}
+
+#[cfg(all(feature = "lite", feature = "sign"))]
+#[test]
+fn restores_a_lite_key_from_its_top_leaves() {
+    let modes = [bonsai::KeyMode::Regular, bonsai::KeyMode::Custody];
+    restores_from_top_leaves!(lite, modes, [1; 36], [3; 18]);
+}
+
 #[cfg(feature = "lite")]
 #[test]
 fn both_ledger_emulator_records_use_the_same_verifier() {
