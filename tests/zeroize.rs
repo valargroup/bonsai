@@ -22,6 +22,18 @@ const SK_PRF: [u8; 20] =
     *b"\xe3\x65\x96\x10\x52\x7b\x0f\xb9\xf6\x98\xa4\x66\x19\xc0\xda\xc0\x07\x2c\x08\x6c";
 const SECRETS: [[u8; 20]; 4] = [K1, K2, SK_SEED, SK_PRF];
 
+/// The same for Bonsai Lite: the halves of the 36-byte secret that counts up from zero, then
+/// the two seeds each mode derives from it, regular first.
+#[cfg(feature = "lite")]
+const LITE_SECRETS: [[u8; 18]; 6] = [
+    counting(0x00),
+    counting(0x12),
+    *b"\xee\x22\x8a\xec\x2f\x79\x15\xd7\xe3\xaa\x68\x05\x22\xb7\xa7\xd8\x37\x74",
+    *b"\x5a\x24\x3a\xaa\x05\x71\xca\xa4\x62\xda\x44\x39\x32\x10\xc6\xfc\xaa\xe5",
+    *b"\xd0\x6b\x20\xf5\x80\x74\x4a\x55\x5d\x50\x8e\x43\x4a\x6c\x47\x3d\x37\x6e",
+    *b"\x55\xff\xbb\x57\xc1\x0e\xa0\xa0\xd7\x6b\x0e\x8e\x97\xff\xf3\x28\x10\xcf",
+];
+
 const fn counting<const L: usize>(start: u8) -> [u8; L] {
     let mut bytes = [0; L];
     let mut i = 0;
@@ -53,11 +65,20 @@ unsafe impl GlobalAlloc for Watch {
             // contain pointers and are excluded by the alignment check.
             let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
             let signature_buffer = block.len() == SIGNATURE_BYTES;
+            #[cfg(feature = "lite")]
+            let signature_buffer =
+                signature_buffer || block.len() == zpq_blake2_160::lite::SIGNATURE_BYTES;
+            let holds_secret = block
+                .windows(20)
+                .any(|window| SECRETS.iter().any(|s| s == window));
+            #[cfg(feature = "lite")]
+            let holds_secret = holds_secret
+                || block
+                    .windows(18)
+                    .any(|window| LITE_SECRETS.iter().any(|s| s == window));
             let counts = [
-                block.len() == 20 && block.iter().all(|&byte| byte == 0),
-                block
-                    .windows(20)
-                    .any(|window| SECRETS.iter().any(|s| s == window)),
+                matches!(block.len(), 18 | 20) && block.iter().all(|&byte| byte == 0),
+                holds_secret,
                 signature_buffer,
                 signature_buffer && block.iter().any(|&byte| byte != 0),
             ];
@@ -190,4 +211,30 @@ fn from_seed_traced_wipes_the_secret_on_return_and_unwind() {
         secret, [0; 40],
         "from_seed_traced must wipe the caller's secret on unwind"
     );
+}
+
+#[cfg(feature = "lite")]
+#[test]
+fn lite_wipes_both_seed_boxes_and_the_signature_buffer() {
+    use zpq_blake2_160::lite;
+    // The unit tests pin the derived seeds to the signer. Stale seeds here would let this test
+    // pass without checking them.
+    let pinned = include_str!("../src/lite/tests.rs");
+    for derived in &LITE_SECRETS[2..] {
+        let hex: String = derived.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(pinned.contains(&hex), "{hex}");
+    }
+    for secret in LITE_SECRETS {
+        assert_eq!(watch(|| drop(black_box(Box::new(secret)))), [0, 1, 0, 0]);
+    }
+    for mode in [KeyMode::Regular, KeyMode::Custody] {
+        let mut secret = counting(0x00);
+        let counts = watch(|| {
+            let key = lite::SigningKey::from_seed(mode, &mut secret, counting(0x47 + mode as u8));
+            black_box(key.sign(b"wipe", b"test").unwrap());
+            drop(key);
+        });
+        assert_eq!(secret, [0; 36]);
+        assert_eq!(counts, [2, 0, 1, 0]);
+    }
 }
