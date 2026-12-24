@@ -1,4 +1,4 @@
-"""Independent checks of the Rust v2 test records, using public example seeds."""
+"""Independent checks of the Rust Bonsai Lite test records, using public example seeds."""
 
 from hashlib import blake2b, blake2s
 from pathlib import Path
@@ -7,7 +7,7 @@ import unittest
 
 from verify import N, address, verify_and_pack, verify_signature
 
-VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "v2"
+VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "lite"
 
 
 def derive_test_seeds(mode):

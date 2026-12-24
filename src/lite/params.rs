@@ -1,4 +1,4 @@
-//! Version 2. The full tree and wire format are shared by both signing modes.
+//! Bonsai Lite. The full tree and wire format are shared by both signing modes.
 pub use super::layout::*;
 
 /// Bytes per tree node.
