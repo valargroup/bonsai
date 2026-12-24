@@ -1,9 +1,9 @@
 import Refinement.Hash
 
 /-!
-# Refinement of `src/wots.rs`
+# Refinement of one-time signature verification
 
-One lemma per function of the model of `src/wots.rs`: chains, the digit hash and its digits, the
+One lemma per function of `src/common/wots.rs` and `src/digits.rs`: chains, the digit hash and its digits, the
 digit sum, and the one-time public key recovered from a signature.
 -/
 
@@ -50,13 +50,13 @@ theorem chain_loop_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes
 
 
 /-- `WOTS_CHAINS` evaluates to 53 without overflow. -/
-theorem wots_chains : params.WOTS_CHAINS = ok 53#usize := by
+theorem wots_chains : layout.WOTS_CHAINS = ok 53#usize := by
   apply eq_ok_of_spec
   simp only [global_simps]
   step*
 
 /-- `WOTS_MAX_DIGIT` evaluates to 7 without overflow. -/
-theorem wots_max_digit : params.WOTS_MAX_DIGIT = ok 7#u32 := by
+theorem wots_max_digit : layout.WOTS_MAX_DIGIT = ok 7#u32 := by
   apply eq_ok_of_spec
   simp only [global_simps]
   step*
@@ -65,7 +65,7 @@ theorem wots_max_digit : params.WOTS_MAX_DIGIT = ok 7#u32 := by
 
 /-- The personalization of the digit hash in the Rust code is the specification's. -/
 theorem digit_personalization :
-    ofArray params.WOTS_PERSONALIZATION = digitPersonalization.toArray := by
+    ofArray layout.WOTS_PERSONALIZATION = digitPersonalization.toArray := by
   simp only [global_simps]
   rfl
 
@@ -76,10 +76,10 @@ signed node and `high`. -/
 theorem DigitSearch.new_spec (seed : Std.Array U8 20#usize) (key : hash.Position) (p : Position)
     (hk : PosRel key p) (message : Std.Array U8 20#usize) (high : Slice U8)
     (h : high.length = 2) :
-    wots.DigitSearch.new seed key message high ⦃ g =>
+    digits.DigitSearch.new seed key message high ⦃ g =>
       g.person = digitPersonalization.toArray ∧
       g.input = ofArray seed ++ p.digitHash.encode ++ ofArray message ++ ofSlice high ⦄ := by
-  unfold wots.DigitSearch.new
+  unfold digits.DigitSearch.new
   step*
   · simp [s11_post]
   · have hs : seed.val.length = 20 := by simp
@@ -101,38 +101,38 @@ theorem DigitSearch.new_spec (seed : Std.Array U8 20#usize) (key : hash.Position
 /-- `DigitSearch::digest` is BLAKE2s-256, with the personalization of the state, of its bytes
 followed by `low`, for `low` of 1 to 64 bytes. -/
 @[step]
-theorem DigitSearch.digest_spec (self : wots.DigitSearch) (low : Slice U8)
+theorem DigitSearch.digest_spec (self : digits.DigitSearch) (low : Slice U8)
     (h0 : 0 < low.length) (h : low.length ≤ 64) :
-    wots.DigitSearch.digest self low ⦃ r =>
+    digits.DigitSearch.digest self low ⦃ r =>
       ofArray r = (BonsaiSpec.Concrete.Blake2.blake2s 32 #[] self.person
         (self.input ++ ofSlice low)).toArray ⦄ := by
-  unfold wots.DigitSearch.digest
+  unfold digits.DigitSearch.digest
   exact Blake2s.finalize_into_spec self low h0 h _
 
-/-- The closure of `wots::digits` reads the three bits of one digit. -/
+/-- The closure of `digits::digits` reads the three bits of one digit. -/
 theorem digits_closure_spec (c : Std.Array U8 32#usize) (i : Usize) (hi : i.val < 53) :
-    wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c i
+    digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c i
       ⦃ v g => v.val = bits (ofArray c) (1 + 3 * i.val) 3 ∧ g = c ⦄ := by
-  unfold wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  unfold digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
   simp only [global_simps]
   step*
   simp_all [Nat.mul_comm]
 
-/-- `wots::digits` returns whether the leading bit of the digit hash G is zero, and the 53 digits
+/-- `digits::digits` returns whether the leading bit of the digit hash G is zero, and the 53 digits
 of G, for a counter whose four bytes are `be32 c`. -/
 @[step]
 theorem digits_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S)
     (key : hash.Position) (p : Position) (hk : PosRel key p)
     (message : Std.Array U8 20#usize) (counter : Slice U8) (c : UInt32)
     (hc : ofSlice counter = be32 c) :
-    wots.digits hashes key message counter ⦃ clear ds =>
+    digits.digits hashes key message counter ⦃ clear ds =>
       clear = isLeadingBitZero (Id.run (digitHash Hashes.blake2 S p (node message) c)) ∧
       ∀ i < 53, ds.val[i]!.val =
         digit (Id.run (digitHash Hashes.blake2 S p (node message) c)) i ⦄ := by
   have hlen : counter.length = 4 := by
     have := congrArg Array.size hc
     simpa [be32] using this
-  unfold wots.digits
+  unfold digits.digits
   simp only [global_simps]
   step as ⟨s, s_post, s_len⟩
   step as ⟨group, group_person, group_input⟩

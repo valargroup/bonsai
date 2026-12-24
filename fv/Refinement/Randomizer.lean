@@ -4,7 +4,7 @@ import Refinement.SignCore
 /-!
 # Refinement of the randomizer search
 
-`SigningKey::randomizer` in `src/sign.rs` hashes SK.prf, the public seed and the message with
+`SigningKey::randomizer` in `src/common/sign.rs` hashes SK.prf, the public seed and the message with
 its context with a keyed BLAKE2b (`KeyedBlake2b`), then tries the counters from zero: each
 counter gives a randomizer and a message digest, until `SigningKey::accepts` accepts the
 position of the digest. This file proves that it computes `findRandomizer` of the specification.
@@ -40,9 +40,9 @@ def orBits (shift : Nat) : Nat → Nat → Nat → Nat
 layer, shifted by `shift`. -/
 theorem pruned_bits_inner_spec (mask : U32) (layer shift bit : Usize) (hl : layer.val < 3)
     (hb : bit.val ≤ height ⟨layer.val, hl⟩) (hs : shift.val + height ⟨layer.val, hl⟩ ≤ 32) :
-    params.PRUNED_POSITION_BITS_loop0_loop0 mask layer shift bit ⦃ r =>
+    layout.PRUNED_POSITION_BITS_loop0_loop0 mask layer shift bit ⦃ r =>
       r.val = orBits shift.val (height ⟨layer.val, hl⟩ - bit.val) bit.val mask.val ⦄ := by
-  unfold params.PRUNED_POSITION_BITS_loop0_loop0
+  unfold layout.PRUNED_POSITION_BITS_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : U32 × Usize) => height ⟨layer.val, hl⟩ - q.2.val)
     (inv := fun (q : U32 × Usize) => q.2.val ≤ height ⟨layer.val, hl⟩ ∧
@@ -50,7 +50,7 @@ theorem pruned_bits_inner_spec (mask : U32) (layer shift bit : Usize) (hl : laye
         orBits shift.val (height ⟨layer.val, hl⟩ - bit.val) bit.val mask.val)
   · rintro ⟨mask', bit'⟩ ⟨hb', heq⟩
     simp only at hb' heq ⊢
-    unfold params.PRUNED_POSITION_BITS_loop0_loop0.body
+    unfold layout.PRUNED_POSITION_BITS_loop0_loop0.body
     rw [heights_eq]
     step with heights_index_spec layer hl as ⟨i, i_post⟩
     by_cases hlt : bit' < i
@@ -83,16 +83,16 @@ def prunedAt : Nat → Nat × Nat
   | _ => (32, 0xFE008080)
 
 /-- `PRUNED_POSITION_BITS` evaluates to `0xFE008080`. -/
-theorem pruned_position_bits : params.PRUNED_POSITION_BITS = ok 4261445760#u32 := by
+theorem pruned_position_bits : layout.PRUNED_POSITION_BITS = ok 4261445760#u32 := by
   apply eq_ok_of_spec
-  unfold params.PRUNED_POSITION_BITS params.PRUNED_POSITION_BITS_loop0
+  unfold layout.PRUNED_POSITION_BITS layout.PRUNED_POSITION_BITS_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : U32 × Usize × Usize) => 3 - q.2.1.val)
     (inv := fun (q : U32 × Usize × Usize) => q.2.1.val ≤ 3 ∧
       q.2.2.val = (prunedAt q.2.1.val).1 ∧ q.1.val = (prunedAt q.2.1.val).2)
   · rintro ⟨mask, layer, shift⟩ ⟨hl, hs, hm⟩
     simp only at hl hs hm ⊢
-    unfold params.PRUNED_POSITION_BITS_loop0.body
+    unfold layout.PRUNED_POSITION_BITS_loop0.body
     simp only [lift, bind_ok]
     have hlen : (Std.Array.to_slice params.HEIGHTS).len = 3#usize := by
       apply UScalar.eq_of_val_eq
@@ -172,18 +172,18 @@ theorem accepts_spec (signer : sign.SigningKey) (digest : hash.MessageDigest)
         simp only [toBitVec_u32] at this
         exact (UScalar.eq_equiv_bv_eq _ _).mpr this
       simp [hz, this]
-  unfold sign.SigningKey.accepts sign.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq
+  unfold sign.SigningKey.accepts mode.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq
   simp only [hg, ↓reduceIte, bind_ok, pruned_position_bits, lift]
   cases hm : signer.mode with
   | Custody => simp [modeOf, acceptsPosition]
   | Regular =>
-    simp [sign.KeyMode.read_discriminant, modeOf, acceptsPosition, ← hlive]
+    simp [mode.KeyMode.read_discriminant, modeOf, acceptsPosition, ← hlive]
 
 /-! ## The keyed hash of the randomizer -/
 
 /-- The Rust personalization of the randomizer is the specification's. -/
 theorem randomizer_personalization :
-    ofArray params.RANDOMIZER_PERSONALIZATION = randomizerPersonalization.toArray := by
+    ofArray layout.RANDOMIZER_PERSONALIZATION = randomizerPersonalization.toArray := by
   simp only [global_simps]
   rfl
 
@@ -191,7 +191,7 @@ theorem randomizer_personalization :
 context: what `SigningKey::randomizer` clones for each counter. -/
 def randomizerMac (signer : sign.SigningKey) (mwc : hash.MessageWithContext) :
     backend.KeyedBlake2b :=
-  keyedState (ofArray signer.sk_prf) (ofArray params.RANDOMIZER_PERSONALIZATION)
+  keyedState (ofArray signer.sk_prf) (ofArray layout.RANDOMIZER_PERSONALIZATION)
     (ofList (signer.public_key.val.take 20) ++ mwcBytes mwc)
 
 /-- `update_parts` writes the header, the context and the message to a keyed hash. -/
@@ -208,7 +208,7 @@ theorem update_parts_spec (key person bytes : Bytes) (mwc : hash.MessageWithCont
 theorem randomizer_eq (signer : sign.SigningKey) (sk : SecretKey) (h : SkRel signer sk)
     (mwc : hash.MessageWithContext) (c : U32) (r : Std.Array U8 20#usize)
     (hr : r.val = (toArray (BonsaiSpec.Concrete.Blake2.blake2b 64 (ofArray signer.sk_prf)
-      (ofArray params.RANDOMIZER_PERSONALIZATION)
+      (ofArray layout.RANDOMIZER_PERSONALIZATION)
       (ofList (signer.public_key.val.take 20) ++ mwcBytes mwc ++
         ofArray (core.num.U32.to_be_bytes c))) rfl : Std.Array U8 64#usize).val.take 20) :
     node r = Id.run (Hashes.blake2.randomizer sk.skPrf sk.S (mwcBytes mwc) (u32 c)) := by
@@ -271,8 +271,9 @@ theorem randomizer_body_spec (signer : sign.SigningKey) (sk : SecretKey) (h : Sk
   step as ⟨a4, a4_post⟩
   step as ⟨s2, s2_post⟩
   simp only [randomizerMac, KeyedBlake2b.update_eq, bind_ok]
+  simp only [zeroizing_new, zeroizing_deref_mut, zeroizing_deref, bind_ok]
   step with KeyedBlake2b.finalize_into_spec (ofArray signer.sk_prf)
-      (ofArray params.RANDOMIZER_PERSONALIZATION)
+      (ofArray layout.RANDOMIZER_PERSONALIZATION)
       (ofList (signer.public_key.val.take 20) ++ mwcBytes mwc ++ ofSlice s2) (by simp)
       (by simp [s2_post])
     as ⟨mac', tag1, tag1_post⟩
@@ -321,7 +322,7 @@ theorem randomizer_body_spec (signer : sign.SigningKey) (sk : SecretKey) (h : Sk
       exact o_post.2.2.2
 
 /-- After the last counter the loop of `SigningKey::randomizer` panics. -/
-theorem randomizer_body_exhausted (km : sign.KeyMode) (a a1 : Std.Array U8 20#usize)
+theorem randomizer_body_exhausted (km : mode.KeyMode) (a a1 : Std.Array U8 20#usize)
     (a2 : Std.Array U8 40#usize) (hs : hash.Hashes)
     (v : alloc.vec.Vec (alloc.vec.Vec (Std.Array U8 20#usize))) (a3 : Std.Array U8 2#usize)
     (s s1 : Slice U8) (mac : backend.KeyedBlake2b) (iter : core.ops.range.RangeInclusive U32)
@@ -336,7 +337,7 @@ theorem randomizer_body_exhausted (km : sign.KeyMode) (a a1 : Std.Array U8 20#us
   simp
 
 /-- The loop of `SigningKey::randomizer` runs one iteration, then continues or ends. -/
-theorem randomizer_loop_unfold (km : sign.KeyMode) (a a1 : Std.Array U8 20#usize)
+theorem randomizer_loop_unfold (km : mode.KeyMode) (a a1 : Std.Array U8 20#usize)
     (a2 : Std.Array U8 40#usize) (hs : hash.Hashes)
     (v : alloc.vec.Vec (alloc.vec.Vec (Std.Array U8 20#usize))) (a3 : Std.Array U8 2#usize)
     (s s1 : Slice U8) (mac : backend.KeyedBlake2b) (iter : core.ops.range.RangeInclusive U32) :
@@ -435,8 +436,8 @@ theorem randomizer_unfold (signer : sign.SigningKey) (mwc : hash.MessageWithCont
       (by simp [global_simps]))
   have h20 : s2.length = 20 := by simpa [global_simps] using hs2l
   have hmac : backend.KeyedBlake2b.personalized signer.sk_prf.to_slice
-      params.RANDOMIZER_PERSONALIZATION.to_slice s2 =
-      ok (keyedState (ofArray signer.sk_prf) (ofArray params.RANDOMIZER_PERSONALIZATION)
+      layout.RANDOMIZER_PERSONALIZATION.to_slice s2 =
+      ok (keyedState (ofArray signer.sk_prf) (ofArray layout.RANDOMIZER_PERSONALIZATION)
         (ofSlice s2)) := by
     rw [KeyedBlake2b.personalized_eq _ _ _ (by simp) (by omega) (by simp), ofSlice_to_slice,
       ofSlice_to_slice]

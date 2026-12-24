@@ -6,7 +6,7 @@ import Refinement.SignFors
 /-!
 # The three layers of a signature
 
-The loop of `SigningKey::sign_choosing` in `src/sign.rs` appends one layer of the signature per
+The loop of `SigningKey::sign_choosing` in `src/common/sign.rs` appends one layer of the signature per
 iteration: the one-time signature of the node below under the smallest qualifying counter
 (`SigningKey::wots_sign`), then the authentication path of its one-time key, from the levels of a
 tree that it rebuilds (`SigningKey::tree`) or, in the top layer, from the levels that the key
@@ -77,7 +77,8 @@ theorem wots_sign_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel
     (hwb : ofList w = nodesBytes
       (fun j => Id.run (otsChainValue Hashes.blake2 k p j (dv j))) iter.count.val)
     (hout : 20 * (53 - iter.count.val) ≤ out.length) :
-    sign.SigningKey.wots_sign_loop iter back signer key out ⦃ out' back' =>
+    sign.SigningKey.wots_sign_loop iter back signer.mode signer.sk_seed signer.sk_prf
+      signer.public_key signer.hashes signer.top key out ⦃ out' back' =>
       out'.length = out.length - 20 * (53 - iter.count.val) ∧
       ∃ w', Writer back' w' out'.length ∧ ofList w' = nodesBytes
         (fun j => Id.run (otsChainValue Hashes.blake2 k p j (dv j))) 53 ⦄ := by
@@ -152,9 +153,9 @@ theorem wots_sign_spec {T0 : Type}
       ∃ w, w.length = 1064 ∧ Writer back w out1.length ∧
         ofList w = be32 c ++ concatNodes (Vector.ofFn fun i : Fin 53 =>
           (otsChainValue Hashes.blake2 k p i ds[i]).run).toArray ⦄ := by
-  unfold sign.SigningKey.wots_sign
-  simp only [core.ops.range.RangeInclusive.new, bind_ok]
-  apply WP.spec_bind (counter_search_spec inst sum_ok honestRule hacc signer k.S
+  unfold sign.SigningKey.wots_sign digits.find_counter
+  simp only [core.ops.range.RangeInclusive.new, bind_ok, Std.bind_assoc]
+  apply WP.spec_bind (counter_search_spec inst sum_ok honestRule hacc signer.hashes k.S
     hsk.hashes.pk_seed key p hk message)
   rintro ⟨o, it⟩ ⟨hsome, hnone⟩
   rw [otsCounter_eq] at hc
@@ -168,11 +169,12 @@ theorem wots_sign_spec {T0 : Type}
     rw [hc] at hc'
     obtain ⟨rfl, rfl⟩ : c = c' ∧ ds = digitsOf (digestOf k.S p (node message) c') := by
       simpa using hc'
-    simp only [uncurry, core.option.Option.expect, Result.ofOption, bind_ok, stopwatch_lap, lift]
+    simp only [uncurry, core.option.Option.expect, Result.ofOption, bind_ok]
+    step with digits_from_words_spec words as ⟨a, ha⟩
+    simp only [bind_ok, stopwatch_lap, lift]
     have hc4 : counter.to_slice.length = 4 := by simp
     step with append_spec out counter.to_slice (by rw [hc4]; omega)
       as ⟨out1, append_back, hout1, hw1⟩
-    step with digits_from_words_spec words as ⟨a, ha⟩
     simp only [Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter, bind_ok,
       core.iter.traits.iterator.Iterator.enumerate.trait_default,
       core.iter.traits.iterator.Iterator.enumerate.default]
@@ -215,7 +217,7 @@ theorem wots_sign_fail {T0 : Type}
     (hc : (otsCounter Hashes.blake2 k.S p (node message)).run = none) :
     sign.SigningKey.wots_sign inst signer key message sum_ok out stopwatch = fail .panic := by
   obtain ⟨⟨o, it⟩, hfm, hsome, hnone⟩ := exists_ok_of_spec (counter_search_spec inst sum_ok
-    honestRule hacc signer k.S hsk.hashes.pk_seed key p hk message)
+    honestRule hacc signer.hashes k.S hsk.hashes.pk_seed key p hk message)
   rw [otsCounter_eq] at hc
   cases o with
   | some x =>
@@ -224,7 +226,7 @@ theorem wots_sign_fail {T0 : Type}
     rw [hc] at hc'
     cases hc'
   | none =>
-    unfold sign.SigningKey.wots_sign
+    unfold sign.SigningKey.wots_sign digits.find_counter
     simp [core.ops.range.RangeInclusive.new, hfm, core.option.Option.expect]
 
 /-! ## The authentication path -/
