@@ -1,52 +1,53 @@
-# Bonsai v2
+# Bonsai Lite
 
-Version 2 is the two-layer profile previously benchmarked as W375. It is opt-in
-and pending independent review. The crate name, signing budgets, and formal
-results for [v1](spec.md) do not give v2 a security level or a signing budget.
+Bonsai Lite is the experimental two-layer profile previously benchmarked as W375.
+It is opt-in and pending independent review. The signing budgets and formal
+results for [standard Bonsai](spec.md) do not establish a security level or
+signing budget for Bonsai Lite.
 Use public test inputs for evaluation. The reference signer has no side-channel
 or fault-injection hardening.
 
 ## Selection and recovery
 
-Enable the `v2` Cargo feature. Both versions can then be used by the same wallet.
-The crate root and the `v1` module always select standard Bonsai. With default
+Enable the `lite` Cargo feature and use the `lite` module for Bonsai Lite.
+The crate root and the `verify` command always select standard Bonsai. With default
 features disabled, verification uses no allocator. Add `sign` for signing with
 an allocator, or `std` for the standard library and parallel custody setup.
 The optional `trace` feature counts each profile separately.
 
 ```rust
-use zpq_blake2_160::{v2, KeyMode};
+use zpq_blake2_160::lite::{self, KeyMode};
 
 // Public test inputs only.
 let mut input = [7; 36];
-let key = v2::SigningKey::from_seed(KeyMode::Regular, &mut input, [8; 18]);
+let key = lite::SigningKey::from_seed(KeyMode::Regular, &mut input, [8; 18]);
 let signature = key.sign(b"message", b"wallet").unwrap();
-assert!(v2::verify(&key.public_key(), b"message", b"wallet", &signature));
+assert!(lite::verify(&key.public_key(), b"message", b"wallet", &signature));
 ```
 
-The wallet chooses the version and mode at creation and retains both with the
+The wallet chooses the profile and mode at creation and retains both with the
 derivation revision, key index and seed recovery information. The revision here
-is the v2 parameter block below. Use a fresh uniform secret input and public
-seed per key, or a wallet derivation that separates versions, revisions,
+is the Bonsai Lite parameter block below. Use a fresh uniform secret input and public
+seed per key, or a wallet derivation that separates profiles, revisions,
 modes and indices. The constructor wipes the supplied secret in place. For
 recovery, regenerate the original inputs and call the same constructor. Check
 the recovered public key against the expected key before use. A mode change
 creates a different key.
 
 The application must select a verifier from the protocol it implements. Raw
-keys and signatures have no version or mode tag. Both v2 signing modes use
-`v2::verify`. An application must track usage across restores and devices. The
+keys and signatures have no profile or mode tag. Both Bonsai Lite signing modes use
+`lite::verify`. An application must track usage across restores and devices. The
 library does not keep a persistent usage counter.
 
 ## Parameters and encoding
 
-The [v1 specification](spec.md) defines the address layout, tree hashes,
+The [Bonsai specification](spec.md) defines the address layout, tree hashes,
 message framing, randomizer, FORS, chain construction, pruning and serialization.
 Use those algorithms with the following replacements. Integers are big-endian.
 Read bits most significant first. Truncate hashes to the first 18 bytes for
 node outputs. The full BLAKE2 digest sizes and personalizations stay unchanged.
 
-| Parameter | v2 |
+| Parameter | Bonsai Lite |
 | --- | --- |
 | Node and public seed | 18 bytes each |
 | Secret input | 36 bytes |
@@ -62,10 +63,10 @@ node outputs. The full BLAKE2 digest sizes and personalizations stay unchanged.
 
 ### Seed derivation
 
-Use the v1 parameter-block encoding. The first fourteen 32-bit words, in
+Use the standard Bonsai parameter-block encoding. The first fourteen 32-bit words, in
 order, are `18, 18, 10, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4`. Both modes
 commit to the same block, including the regular live heights. Append the
-same six length-prefixed labels as v1. The labels in order are `ZPQMSGv1`,
+same six length-prefixed labels as standard Bonsai. The labels in order are `ZPQMSGv1`,
 `ZPQDGSv1`, `ZPQRNDv1`, `ZPQWOTv1`, `ZPQPRNv1`, and `BLAKE2s-256`.
 Pad the first three and the fifth to 16 bytes with trailing zero bytes.
 Encode each padded or unpadded length as a 32-bit word.
@@ -77,14 +78,14 @@ is 0 and custody is 1. Roles 0 and 1 produce the tree seed and randomizer
 seed respectively. The public seed is passed through unchanged.
 
 The benchmark prototype used a test-only derivation. Its existing public keys
-and signatures verify with v2. Its seed inputs do not reproduce those keys
+and signatures verify with Bonsai Lite. Its seed inputs do not reproduce those keys
 through this constructor.
 
 ### Messages and positions
 
 Frame a message as a zero byte, a one-byte context length, the context, then
 the message. Accept context lengths from 0 through 255. The two-stage message
-digest uses the same personalizations as v1. The first 180 bits select the
+digest uses the same personalizations as standard Bonsai. The first 180 bits select the
 18 FORS leaves. Bits 180 through 199 select the position, with 11 high bits
 for the top leaf and 9 low bits for the bottom leaf. Bits 200 through 205
 must be zero. Ignore the remainder.
@@ -101,7 +102,7 @@ For each layer, derive the digits with personalized BLAKE2s-256 over the
 public seed, 22-byte chain address with chain and step zero, signed node
 and counter. This takes 62 input bytes. Read the first 144 bits as individual
 digits. Sign with the smallest counter yielding exactly 91 ones. The
-verifier checks the sum. As in v1, `is_canonical` additionally checks
+verifier checks the sum. As in standard Bonsai, `is_canonical` additionally checks
 counter minimality and is separate from ordinary verification.
 
 | Byte range, end excluded | Contents |
@@ -118,30 +119,31 @@ counter minimality and is separate from ordinary verification.
 Run these commands at the repository root.
 
 ```sh
-cargo test --locked --features v2,trace
-cargo test --locked --no-default-features --features v2
-(cd experiments/w375 && python3 -m unittest test_v2)
+cargo test --locked --features lite,trace
+cargo test --locked --no-default-features --features lite
+(cd experiments/w375 && python3 -m unittest test_lite)
 ```
 
-[The four public vectors](../vectors/v2/) contain the public key, message
+[The four public vectors](../vectors/lite/) contain the public key, message
 and signature, concatenated. Secret input bytes count from 0 through 35.
 Public seed bytes count from 36 through 53 for regular mode and 54 through
-71 for custody. The ordinary records sign `Bonsai v2`, a zero byte and
-`message` in context `wallet`. The Hinoki records sign 32 copies of byte
+71 for custody. The ordinary records retain the original test message
+(`Bonsai v2`, a zero byte and `message`) in context `wallet`. This text is
+part of the signed input. The Hinoki records sign 32 copies of byte
 `0x5a` in context `ZcashT`. The independent Python check reconstructs the
 first randomizer and FORS opening from seed inputs and verifies both kinds
 of record. To intentionally regenerate vectors use
-`BONSAI_V2_BLESS=1 cargo test --features v2 --test v2_vectors`.
+`BONSAI_LITE_BLESS=1 cargo test --features lite --test lite_vectors`.
 
-[The two original Ledger emulator records](../tests/fixtures/v2/) come
+[The two original Ledger emulator records](../tests/fixtures/lite/) come
 from the [pinned companion benchmark](https://github.com/valargroup/ledger-bonsai-hinoki/tree/6c4e4fd66630a7944dea321710b0d2e02cea21cd/w375/fixtures).
-They stay fixed across vector regeneration. To replay fresh v2 records,
+They stay fixed across vector regeneration. To replay fresh Bonsai Lite records,
 build that companion revision following its instructions. Set `COMPANION`
 to its checkout and `BUILD` to its prepared build directory.
 
 ```sh
 for mode in regular custody; do
-  python3 "$COMPANION/w375/replay.py" "$BUILD" --record "vectors/v2/$mode-hinoki.bin"
+  python3 "$COMPANION/w375/replay.py" "$BUILD" --record "vectors/lite/$mode-hinoki.bin"
 done
 ```
 

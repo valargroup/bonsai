@@ -1,14 +1,14 @@
-//! Reproducible, public test inputs. Set BONSAI_V2_BLESS=1 to regenerate the four records.
-#![cfg(all(feature = "v2", feature = "sign"))]
+//! Reproducible, public test inputs. Set BONSAI_LITE_BLESS=1 to regenerate the four records.
+#![cfg(all(feature = "lite", feature = "sign"))]
 
 use std::path::Path;
-use zpq_blake2_160::{v2, Error, KeyMode};
+use zpq_blake2_160::lite::{self, Error, KeyMode};
 
 fn record(name: &str, bytes: &[u8]) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("vectors/v2")
+        .join("vectors/lite")
         .join(name);
-    if std::env::var("BONSAI_V2_BLESS").as_deref() == Ok("1") {
+    if std::env::var("BONSAI_LITE_BLESS").as_deref() == Ok("1") {
         std::fs::write(&path, bytes).unwrap();
     }
     let expected = std::fs::read(&path).unwrap();
@@ -20,10 +20,10 @@ fn record(name: &str, bytes: &[u8]) {
     );
 }
 
-fn restore(mode: KeyMode) -> v2::SigningKey {
+fn restore(mode: KeyMode) -> lite::SigningKey {
     let mut secret = core::array::from_fn(|i| i as u8);
     let seed = core::array::from_fn(|i| i as u8 + 36 + 18 * mode as u8);
-    let key = v2::SigningKey::from_seed(mode, &mut secret, seed);
+    let key = lite::SigningKey::from_seed(mode, &mut secret, seed);
     assert_eq!(key.mode(), mode);
     assert_eq!(secret, [0; 36]);
     key
@@ -41,15 +41,15 @@ fn both_modes_restore_and_sign_ordinary_messages_and_the_hinoki_fixture() {
             ("message", b"Bonsai v2\0message", b"wallet"),
         ] {
             let sig = key.sign(msg, context).unwrap();
-            assert!(v2::verify(&pk, msg, context, &sig));
-            assert!(v2::is_canonical(&pk, msg, context, &sig));
+            assert!(lite::verify(&pk, msg, context, &sig));
+            assert!(lite::is_canonical(&pk, msg, context, &sig));
             assert!(restored.sign(msg, context).unwrap() == sig);
             let bytes = [pk.as_slice(), msg, &sig].concat();
             record(&format!("{label}-{name}.bin"), &bytes);
         }
         for context in [b"".as_slice(), &[0xab; 255]] {
             let sig = key.sign(b"", context).unwrap();
-            assert!(v2::verify(&pk, b"", context, &sig));
+            assert!(lite::verify(&pk, b"", context, &sig));
         }
         assert_eq!(key.sign(b"", &[0; 256]).unwrap_err(), Error::ContextTooLong);
     }
