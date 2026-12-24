@@ -147,6 +147,19 @@ fn both_ledger_emulator_records_use_the_same_verifier() {
 
 #[cfg(feature = "lite")]
 #[test]
+fn lite_rejects_an_otherwise_valid_signature_with_nonzero_grind() {
+    let (pk, rest) =
+        include_bytes!("../vectors/lite/regular-hinoki.bin").split_at(lite::PUBLIC_KEY_BYTES);
+    let (msg, valid) = rest.split_at(32);
+    // Same signer and inputs, with the first eligible position for grind 1 instead of 0.
+    // Changing just the randomizer in a finished signature would also invalidate its proofs.
+    let invalid: &[u8; lite::SIGNATURE_BYTES] = include_bytes!("fixtures/lite/nonzero-grind.sig");
+    assert!(lite::verify(pk, msg, b"ZcashT", valid));
+    assert!(!lite::verify(pk, msg, b"ZcashT", invalid));
+}
+
+#[cfg(feature = "lite")]
+#[test]
 fn the_cli_accepts_only_standard_bonsai_even_with_lite_enabled() {
     use std::{fs, path::Path, process::Command};
 

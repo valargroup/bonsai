@@ -2,10 +2,7 @@
 use super::hash::{Hashes, Kind, Node, Position};
 use super::params::{N, WOTS_COUNTER_BYTES, WOTS_PERSONALIZATION};
 use super::wots::Digits;
-use blake2::{
-    digest::block_api::{Buffer, VariableOutputCore},
-    Blake2sVarCore,
-};
+use crate::blake2_core::Blake2s;
 
 const PREFIX: usize = 2 * N + 22;
 const _: () = assert!(PREFIX + WOTS_COUNTER_BYTES <= 64);
@@ -24,11 +21,13 @@ impl DigitHash {
     fn digest(&self, counter: &[u8]) -> [u8; 32] {
         #[cfg(feature = "trace")]
         super::trace::count_digits();
-        let mut state = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
-        let mut block = Buffer::<Blake2sVarCore>::new(&self.0);
-        block.digest_blocks(counter, |_| unreachable!("one final block"));
+        // The prefix and the counter are the whole input: one block, which is also the last.
+        let len = PREFIX + counter.len();
+        let mut block = [0; 64];
+        block[..PREFIX].copy_from_slice(&self.0);
+        block[PREFIX..len].copy_from_slice(counter);
         let mut out = [0; 32];
-        state.finalize_variable_core(&mut block, (&mut out).into());
+        Blake2s::personalized(WOTS_PERSONALIZATION).finalize_into(&block[..len], &mut out);
         out
     }
 }

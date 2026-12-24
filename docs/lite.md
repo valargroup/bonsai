@@ -1,9 +1,15 @@
 # Bonsai Lite
 
 Bonsai Lite is the experimental two-layer profile previously benchmarked as W375.
-It is opt-in and pending independent review. The signing budgets and formal
-results for [standard Bonsai](spec.md) do not establish a security level or
-signing budget for Bonsai Lite.
+It is opt-in and pending independent review.
+
+Its security argument follows that of [standard Bonsai](spec.md) closely: it is
+the same construction (FORS, constant-sum one-time signatures, a pruned hypertree
+and the same hash roles) with the parameters below substituted. The argument for
+these parameters, with Bonsai Lite's security level and per-mode signing budget,
+will be proven separately. Until then no budget is established, and standard
+Bonsai's budgets and formal results do not carry over.
+
 Use public test inputs for evaluation. The reference signer has no side-channel
 or fault-injection hardening.
 
