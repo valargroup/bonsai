@@ -18,8 +18,9 @@ built height, each a keyed BLAKE2b tag under SK.prf, with their parents.
   specification's.
 - `tree_spec`: `SigningKey::tree` returns the levels `TreeLevels` of the tree at the position:
   the root of `xmssRoot` alone in the top level, and below it the nodes of the specification
-  (`LowerLevels`). `tree_loop_spec` is its loop over the heights of the derived siblings, and
-  `treeSpine_eq_xmssRoot` gives the root.
+  (`LowerLevels`). `live_and_full_heights_spec` gives the built height and the full height,
+  `fold_pruned_siblings_loop_spec` is the loop of `SigningKey::fold_pruned_siblings` over the
+  heights of the derived siblings, and `treeSpine_eq_xmssRoot` gives the root.
 - `treeLevels_unique`: the levels are determined by the seeds and the position.
 -/
 
@@ -475,13 +476,12 @@ def LowerLevels (k : Seeds) (p : Position) (built h : Nat)
     node a = treeSpine k p built j ∧
     node b = Id.run (derivedSibling Hashes.blake2 k.S k.skPrf p j)
 
-/-- The loop of `SigningKey::tree` over the heights above the built leaves, from a state whose
-top level is the leftmost node at height `iter.start`: it ends with the leftmost node at height
-`iter.end` as the top level, and it keeps the levels below. -/
-theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
-    (hpk : ofList (signer.public_key.val.take 20) = k.S.toArray)
-    (layer : Usize) (tree leaf : U32) (p : Position)
-    (hk : PosRel { layer := layer, tree := tree, leaf := leaf } p) (built : Nat)
+/-- The loop of `SigningKey::fold_pruned_siblings` over the heights above the built leaves, from a
+state whose top level is the leftmost node at height `iter.start`: it ends with the leftmost node
+at height `iter.end` as the top level, and it keeps the levels below. -/
+theorem fold_pruned_siblings_loop_spec (signer : sign.SigningKey) (k : Seeds)
+    (hsk : KeyRel signer k) (hpk : ofList (signer.public_key.val.take 20) = k.S.toArray)
+    (key : hash.Position) (p : Position) (hk : PosRel key p) (built : Nat)
     (iter : core.ops.range.Range Usize)
     (levels : alloc.vec.Vec (alloc.vec.Vec (Std.Array U8 20#usize)))
     (hfull : iter.end.val ≤ 16) (hb : built ≤ iter.start.val)
@@ -489,12 +489,11 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
     (htop : ∃ x, (levels.val[iter.start.val]!).val = [x] ∧
       node x = treeSpine k p built iter.start.val)
     (hlow : LowerLevels k p built iter.start.val levels.val) :
-    sign.SigningKey.tree_loop iter signer.sk_prf signer.public_key signer.hashes layer tree leaf
-      levels ⦃ r =>
+    sign.SigningKey.fold_pruned_siblings_loop iter signer key levels ⦃ r =>
       r.val.length = iter.end.val + 1 ∧ (∃ x, (r.val[iter.end.val]!).val = [x] ∧
         node x = treeSpine k p built iter.end.val) ∧
       LowerLevels k p built iter.end.val r.val ⦄ := by
-  unfold sign.SigningKey.tree_loop
+  unfold sign.SigningKey.fold_pruned_siblings_loop
   apply loop.spec_decr_nat
     (measure := fun (q : core.ops.range.Range Usize ×
       alloc.vec.Vec (alloc.vec.Vec (Std.Array U8 20#usize))) => iter.end.val - q.1.start.val)
@@ -506,7 +505,7 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
       LowerLevels k p built q.1.start.val q.2.val)
   · rintro ⟨it, levels⟩ ⟨hend, hb, hs, hlen, ⟨x, hx, hnode⟩, hlow⟩
     simp only at hend hb hs hlen hx hnode hlow ⊢
-    unfold sign.SigningKey.tree_loop.body
+    unfold sign.SigningKey.fold_pruned_siblings_loop.body
     have hS := hsk.hashes
     step as ⟨o, iter1, o_post, o_post1⟩
     have hie : it.end.val = iter.end.val := by rw [hend]
@@ -528,8 +527,7 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
           ofSlice_to_slice]
       rw [hmac]
       simp only [bind_ok]
-      step with Position.tree_node_spec { layer := layer, tree := tree, leaf := leaf } p hk
-        as ⟨a2, a2_post⟩
+      step with Position.tree_node_spec key p hk as ⟨a2, a2_post⟩
       simp only [KeyedBlake2b.update_eq, bind_ok]
       step as ⟨last, last_post⟩
       step as ⟨pair, index_mut_back, pair_post, back_post⟩
@@ -567,8 +565,7 @@ theorem tree_loop_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel sign
       step as ⟨pair1, pair1_post⟩
       have hpair1 : pair1.val = [x, a3] := by rw [pair1_post, hpair]; rfl
       step as ⟨i6, i6_post⟩
-      step with Position.tree_node_spec { layer := layer, tree := tree, leaf := leaf } p hk
-        as ⟨a4, a4_post⟩
+      step with Position.tree_node_spec key p hk as ⟨a4, a4_post⟩
       step as ⟨a5, a5_post⟩
       step as ⟨a6, a6_post⟩
       step with Hashes.h_spec signer.hashes k.S hS a4 _ a4_post as ⟨parent, parent_post⟩
@@ -617,6 +614,29 @@ theorem live_heights_index_spec (layer : Usize) (h : layer.val < 3) :
     Array.index_usize params.LIVE_HEIGHTS layer ⦃ r => r.val = liveHeight ⟨layer.val, h⟩ ⦄ := by
   simp only [global_simps]
   rcases usize_cases3 layer h with rfl | rfl | rfl <;> step* <;> simp_all
+
+/-- `SigningKey::live_and_full_heights` returns the built height and the full height of the layer.
+The built height is the live height for a regular key and the full height for a custody key. -/
+theorem live_and_full_heights_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
+    (key : hash.Position) (h : key.layer.val < 3) :
+    sign.SigningKey.live_and_full_heights signer key ⦃ r =>
+      r.1.val = builtHeight k.mode ⟨key.layer.val, h⟩ ∧ r.2.val = height ⟨key.layer.val, h⟩ ⦄ := by
+  unfold sign.SigningKey.live_and_full_heights
+  rw [heights_eq]
+  step with heights_index_spec key.layer h as ⟨full, full_post⟩
+  have hm := hsk.mode
+  cases hmode : signer.mode with
+  | Regular =>
+    simp only
+    step with live_heights_index_spec key.layer h as ⟨live, live_post⟩
+    refine ⟨?_, full_post⟩
+    rw [live_post, ← hm, hmode]
+    rfl
+  | Custody =>
+    simp only [WP.spec_ok]
+    refine ⟨?_, full_post⟩
+    rw [full_post, ← hm, hmode]
+    rfl
 
 /-- A lap of the stopwatch without a clock measures nothing. -/
 @[simp] theorem stopwatch_lap (stopwatch : trace.NoClock) :
@@ -671,32 +691,16 @@ theorem tree_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
   have hk := posRel_positionOf key h
   have hS := hsk.hashes
   unfold sign.SigningKey.tree
-  rw [heights_eq]
-  step with heights_index_spec key.layer h as ⟨full, full_post⟩
-  -- The built height: the live height for a regular key and the full height for a custody key.
-  apply WP.spec_bind (Pₘ := fun (r : mode.KeyMode × Usize) =>
-    r.1 = signer.mode ∧ r.2.val = builtHeight k.mode ⟨key.layer.val, h⟩)
-  · have hm := hsk.mode
-    cases hmode : signer.mode with
-    | Regular =>
-      simp only
-      step with live_heights_index_spec key.layer h as ⟨live1, live1_post⟩
-      rw [live1_post, ← hm, hmode]
-      rfl
-    | Custody =>
-      simp only [WP.spec_ok]
-      refine ⟨trivial, ?_⟩
-      rw [full_post, ← hm, hmode]
-      rfl
-  rintro ⟨km, live⟩ ⟨hkm, hlv'⟩
-  subst hkm
+  apply WP.spec_bind (live_and_full_heights_spec signer k hsk key h)
+  rintro ⟨live, full⟩ ⟨hlv', full_post'⟩
   have hlv : live.val = builtHeight k.mode ⟨key.layer.val, h⟩ := hlv'
+  have full_post : full.val = height ⟨key.layer.val, h⟩ := full_post'
   have hbf : builtHeight k.mode ⟨key.layer.val, h⟩ ≤ height ⟨key.layer.val, h⟩ :=
     builtHeight_le _ _
   have hf16 : height ⟨key.layer.val, h⟩ ≤ 16 := by
     generalize (⟨key.layer.val, h⟩ : Fin 3) = l
     fin_cases l <;> decide
-  simp only [stopwatch_lap, bind_ok]
+  simp only [stopwatch_lap, bind_ok, sign.SigningKey.fold_pruned_siblings]
   step with leaves_spec signer k hsk key (positionOf key h) hk live workers (by omega)
     as ⟨leaves, hleaves_len, hleaves⟩
   step with merkle_levels_spec
@@ -716,7 +720,7 @@ theorem tree_spec (signer : sign.SigningKey) (k : Seeds) (hsk : KeyRel signer k)
     rw [treeSpine, PrunedExtraction.spine_of_le _ _ _ _ (by omega)]
     refine Eq.trans h0 (node_congr _ _ _ _ _ fun j _ hj => ?_)
     exact hleaves j (by simpa using hj)
-  step with tree_loop_spec signer k hsk hpk key.layer key.tree key.leaf (positionOf key h) hk
+  step with fold_pruned_siblings_loop_spec signer k hsk hpk key (positionOf key h) hk
     (builtHeight k.mode ⟨key.layer.val, h⟩) { start := live, «end» := full } levels
     (by show full.val ≤ 16; omega) (by show _ ≤ live.val; omega)
     (by show live.val ≤ full.val; omega) hll ⟨x, hx, hxn⟩ ⟨fun j hj => by

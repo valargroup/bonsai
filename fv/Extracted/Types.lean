@@ -175,14 +175,15 @@ structure hash.MessageWithContext where
 def hash.message_digest.closure := Array Std.U8 64#usize
 
 /-- [zpq_blake2_160::mode::Error]
-    Source: 'src/common/mode.rs', lines 4:0-7:1
+    Source: 'src/common/mode.rs', lines 4:0-10:1
     Visibility: public -/
 @[discriminant isize]
 inductive mode.Error where
 | ContextTooLong : mode.Error
+| TopLeavesMismatch : mode.Error
 
 /-- [zpq_blake2_160::mode::KeyMode]
-    Source: 'src/common/mode.rs', lines 22:0-27:1
+    Source: 'src/common/mode.rs', lines 28:0-33:1
     Visibility: public -/
 @[discriminant u8]
 inductive mode.KeyMode where
@@ -233,16 +234,16 @@ structure trace.SignTrace where
   paths_ns : trace.Nanos
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}]
-    Source: 'src/common/sign.rs', lines 485:19-492:9 -/
+    Source: 'src/common/sign.rs', lines 559:19-566:9 -/
 @[reducible]
 def sign.SigningKey.leaves.closure := Unit
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}]
-    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
+    Source: 'src/common/sign.rs', lines 474:33-474:87 -/
 def sign.SigningKey.wots_public_key.closure := sign.SigningKey × hash.Position
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}]
-    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
+    Source: 'src/common/sign.rs', lines 512:61-512:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure := hash.Position
 
@@ -277,11 +278,11 @@ def digits.digits_from_words.closure := Array Std.U32 5#usize
 def digits.digits_from_words.closure.closure := Array Std.U32 5#usize
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}]
-    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
+    Source: 'src/common/sign.rs', lines 327:16-327:54 -/
 def sign.SigningKey.sign_choosing.closure (T0 : Type _) := T0 × Std.Usize
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}]
-    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
+    Source: 'src/common/sign.rs', lines 231:12-231:65 -/
 @[reducible]
 def sign.SigningKey.sign.closure := Unit
 
