@@ -84,8 +84,9 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`BonsaiSpec/Security/`](BonsaiSpec/Security) | The random-oracle declaration, the EU-CMA experiment, the hash-function notions, the compression model, the assumptions and the security statements |
 | [`BonsaiProof/`](BonsaiProof) | The proofs, one folder per layer: `Generic/` and `Numerics/` (no scheme), `Scheme/` (lemmas about the specification), `StandardModel/` (T6), `ROM/` (T8, T9) and `Compression/` (T10) |
 | [`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean) | The release theorems, each at its full type with a one-line proof |
-| [`Extracted/`](Extracted) | The Lean model of the Rust verifier and signer: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
+| [`Extracted/`](Extracted) | The Lean model of standard Bonsai verification, key generation and signing: `Types.lean` and `Funs.lean`, which Aeneas generates, and `TypesExternal.lean` and `FunsExternal.lean`, which define by hand the items that it leaves opaque |
 | [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean` and `Readers.lean`, which read Rust bytes and signing keys as values of the specification |
+| [`Refinement/Statements.lean`](Refinement/Statements.lean) | The shared key invariant, signing relation and postconditions of serial key generation |
 | [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
 | [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
 | [`Vectors.lean`](Vectors.lean) | Writes `vectors/kat.json` from the specification, or checks the file against it |
@@ -100,7 +101,7 @@ A reader who wants to trust the development reads four things. If they are right
 
 1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must be the scheme of [`docs/spec.md`](../docs/spec.md). In `Security/`, `Statements.lean` gives the form of every claim, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, and `Assumptions.lean` collects what the statements assume.
 2. **[`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean)**: each release theorem at its full type. Its proof only names the theorem of `BonsaiProof/` that carries it.
-3. **[`Refinement/Theorems.lean`](Refinement/Theorems.lean)**: each refinement statement, with the Lean model of a Rust function on one side and the specification with BLAKE2 on the other, and [`Refinement/Readers.lean`](Refinement/Readers.lean), which gives the key of the specification that a Rust signing key holds.
+3. **The refinement statements and handwritten models.** Read [`Theorems.lean`](Refinement/Theorems.lean) with [`Statements.lean`](Refinement/Statements.lean), [`Readers.lean`](Refinement/Readers.lean) and [`Bytes.lean`](Refinement/Bytes.lean). Compare [`TypesExternal.lean`](Extracted/TypesExternal.lean) and [`FunsExternal.lean`](Extracted/FunsExternal.lean) against the Rust they model. The [scope and assumptions](#refinement-of-the-rust-code) below explain where extraction stops.
 4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` declares an axiom.
 
 `REVIEWED` holds the hashes of the files of items 1 to 3 at their last review, and CI fails when one of them changes without a new sign-off.
@@ -123,27 +124,41 @@ The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q /
 
 ## Refinement of the Rust code
 
-[`Refinement/Theorems.lean`](Refinement/Theorems.lean) relates the Rust code to the specification with BLAKE2. Each statement is about the Lean model of the Rust code that Aeneas generates from the crate with the feature `sign` alone, for 32-bit and 64-bit `usize`. The model of a function returns `ok v`, fails where the Rust code panics, or diverges, so a theorem that gives the result `ok v` rules out a panic and divergence.
+Suppose you create a key, sign the message `b"pay 10"` with context `b"invoice"`, and send someone the signature and the 40 bytes from `key.public_key()`. If they pass those bytes, the same message and the same context to `verify`, will it return `true`?
 
-| Theorem | Rust | Statement |
+**The serial model guarantees acceptance whenever signing succeeds.** That holds for every message and context. So when might you get no signature? Try a 256-byte context and the signer returns `ContextTooLong`. If a counter search tries all 2³² candidates without finding a match, the signer panics. The proof tells us what happens in each case. It says nothing about how likely exhaustion is.
+
+### Following a key from creation to verification
+
+Start in [`SigningKey::from_seed`](../src/common/sign.rs). Its one line calls `SigningKey::build` with two callbacks, one to choose the worker count and one to start a clock. **The proof starts inside `build`**, assumes both callbacks return, and covers the serial path for standard Bonsai in both regular and custody modes. A reviewer still needs to check the wrapper and its choice of callbacks.
+
+Why prove anything about the inside of a key? The signer saves work by reusing a tree built during setup. Checking the root returned by `public_key()` alone would miss a wrong node in that cache. [`KeyBuilt`](Refinement/Statements.lean) describes the cached tree, prepared hash state and public seed the signer needs. The standalone signing proof assumes these agree. The key generation proof establishes that agreement from the original 40-byte secret, 20-byte public seed and mode.
+
+Here is how to read the [released theorems](Refinement/Theorems.lean). Each row refers to the Lean model of the Rust calls in the middle column. The first three compare individual operations with the Lean specification instantiated with BLAKE2. The last two put them together.
+
+| Released theorem | Rust | What Lean checks |
 | --- | --- | --- |
-| `verify_refines` | `verify` | For all four byte slices, `verify` returns the verdict of the specification's `verify`, without a panic. |
-| `sign_refines` | `SigningKey::sign` | For every key that satisfies `KeyBuilt`, every message and every context, `sign` returns `Ok` with the encoding of the specification's signature under `secretKeyOf key`, `Err(ContextTooLong)` for a context of more than 255 bytes, and panics when a counter search exhausts its 2^32 counters, where the specification fails with `counterExhausted`. |
+| `key_gen_refines` | `SigningKey::build` → `key.public_key()` | The mode, derived seeds and root match the specification. The key satisfies `KeyBuilt`. The accessor returns the 20-byte public seed `S` followed by the 20-byte root `PK.root`. |
+| `sign_refines` | `key.sign(message, context)` | Given `KeyBuilt`, all 7,812 signature bytes match the specification on success. An overlong context gives an error and counter exhaustion gives a panic. |
+| `verify_refines` | [`verify(pk, message, context, signature)`](../src/common/verify.rs) | For any four byte slices, including malformed inputs, verification returns the specification's verdict without a modeled panic or divergence. |
+| `key_gen_sign_refines` | `SigningKey::build` → `key.sign(…)` | The signing result agrees with the specification starting from the original inputs. The caller no longer has to assume `KeyBuilt`. |
+| `key_gen_sign_verify` | `SigningKey::build` → `key.public_key()`, `key.sign(…)` → `verify(…)` | Whenever signing succeeds, verification accepts those signature and public key bytes for the same message and context. |
 
-So the Rust verifier accepts exactly the signatures that the specification accepts.
+Why keep the individual results if we have the last row? Imagine a verifier that always returns `true`. It would pass the round trip. It would fail `verify_refines` as soon as the specification rejects an input. The last row uses [functional completeness](BonsaiProof/Scheme/Functional.lean) to connect the operations. The separate [security theorems](#release-theorems) address how hard it is to forge a signature.
 
-The code that builds the bytes each BLAKE2 call takes is in the model, so these bytes are proven, not trusted. The theorems speak about the Rust code if these trusted parts are correct:
+### Where the proof stops
 
-- Charon and Aeneas translate the Rust code faithfully, including the items of `core` and `zeroize` that `scripts/extract.sh` translates from their source, and the Aeneas Lean library models the functions of `core` and `alloc` that the model calls.
-- `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` define the items that the translation leaves opaque: the BLAKE2 states of [`src/blake2_core.rs`](../src/blake2_core.rs), the only module that calls the `blake2` crate, and the functions of `core` and `alloc` that the Aeneas library lacks. `Refinement/Bytes.lean` reads Rust byte slices and arrays as bytes. These files are not in `REVIEWED`: to check one is to compare it with the Rust code that it stands for.
-- The `blake2` crate computes RFC 7693 BLAKE2. The Rust compiler and the Lean kernel are correct.
+**Which Rust did we check?** [The extraction script](scripts/extract.sh) selects `--no-default-features --features sign` for standard Bonsai. The proofs cover both 32-bit and 64-bit `usize`. Even if the worker callback returns three, the extracted code fills the leaves on one thread. The default `std` custody path can share that work across threads. To see the difference, the Rust test `uneven_parallel_chunks_match_serial_leaves` gives three workers eight leaves. They should start at leaves 0, 3 and 6 and handle three, three and two leaves respectively. Starting every worker at zero breaks the test while leaving the serial proof untouched. A passing test covers one split. It leaves other offsets, worker counts and schedules to check.
 
-Not covered:
+**What if the hash implementation changes?** Lean checks which bytes Rust feeds to BLAKE2. For example, [`parameter_block_spec`](Refinement/KeyGen.lean) checks the 171-byte [published Rust literal](../src/params.rs) against the specification and the model of the computed block. A [Rust compile-time assertion](../src/common/layout.rs) connects that literal to the actual computed block. The proof assumes that [the hash backend](../src/blake2_core.rs) computes the modeled BLAKE2 operations. Replacing its internals with AVX2 could leave every proof unchanged.
 
-- Key generation: `sign_refines` takes the key as given, and `KeyBuilt` states what it assumes.
-- The wipes that implicit drops run, such as those of `Zeroizing` and of the BLAKE2 states: the model has no implicit drops.
-- `is_canonical` and the feature `trace`.
-- The code of the `blake2` crate, time, memory use and side channels.
+**How far is that from the executable?** [Charon](https://github.com/AeneasVerif/charon) reads Rust's intermediate representation (MIR) and [Aeneas](https://github.com/AeneasVerif/aeneas) translates it to Lean. The extraction script qualifies two names in `build` so Lean can tell the `mode` module apart from the argument of the same name. We rely on that translation, the [handwritten library models](Extracted/FunsExternal.lean), the [byte conversions](Refinement/Bytes.lean) and the Lean kernel.
+
+Explicit SIMD in an extracted function can change the translation or prevent it from succeeding. A target-specific path disabled during extraction stays invisible. LLVM can also vectorize code later. Applying the result to a binary requires trusting the compiler. We have no comparison of the machine code before and after optimization.
+
+**What happens to the secret?** The model assumes `drop(input)` returns normally. The theorem places no condition on the caller's buffer afterwards. A build that left the secret in memory could still satisfy the stated result. [Rust tests](../tests/zeroize.rs) check selected wipes. Neither explicit nor implicit erasure is proved.
+
+**What about a restored key?** The combined results start from fresh key generation. Exporting leaves with `top_leaves` and restoring a key with `from_seed_and_top_leaves` require separate checks. Bonsai Lite, `trace`, `is_canonical`, seed generation, resource exhaustion, timing and side channels are also outside these statements.
 
 ## Checks
 
