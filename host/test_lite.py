@@ -5,9 +5,9 @@ from pathlib import Path
 import struct
 import unittest
 
-from verify import N, address, verify_and_pack, verify_signature
+from verify_lite import N, address, verify_signature
 
-VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "lite"
+VECTORS = Path(__file__).resolve().parents[1] / "vectors" / "lite"
 
 
 def derive_test_seeds(mode):
@@ -41,9 +41,9 @@ def first_opening(mode, public_key, message, context):
         inner = blake2b(randomizer + public_key + framed, person=b"ZPQMSGv1").digest()
         outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
         index = int.from_bytes(outer[22:25], "big") & 0xFFFFF
-        if outer[25] >> 2 or (mode == 0 and index & 0x80180):
-            continue
         tree, leaf = divmod(index, 512)
+        if outer[25] >> 2 or (mode == 0 and (tree >= 1024 or leaf >= 128)):
+            continue
         selected = int.from_bytes(outer[:2], "big") >> 6
         addr = address(0, tree, 6, leaf, 0, selected)
         opening = blake2s(seed.ljust(64, b"\0") + addr + tree_seed).digest()[:N]
@@ -51,7 +51,7 @@ def first_opening(mode, public_key, message, context):
     raise AssertionError("Test record exceeded the expected counter range")
 
 
-class VersionTwoTest(unittest.TestCase):
+class BonsaiLiteTest(unittest.TestCase):
     def test_rust_records(self):
         for mode, label in enumerate(("regular", "custody")):
             for name, message, context in (
@@ -61,7 +61,7 @@ class VersionTwoTest(unittest.TestCase):
                 with self.subTest(mode=label, message=name):
                     record = (VECTORS / f"{label}-{name}.bin").read_bytes()
                     public_key = record[:2 * N]
-                    start = 36 + mode * 18
+                    start = (2 + mode) * N
                     self.assertEqual(public_key[:N], bytes(range(start, start + N)))
                     self.assertEqual(record[2 * N:2 * N + len(message)], message)
                     signature = record[2 * N + len(message):]
@@ -69,11 +69,21 @@ class VersionTwoTest(unittest.TestCase):
                         signature[:2 * N], first_opening(mode, public_key, message, context)
                     )
                     verify_signature(public_key, message, context, signature)
-                    with self.assertRaises(ValueError):
-                        verify_signature(public_key, message, context + b"x", signature)
-                    if name == "hinoki":
-                        verify_and_pack(record, expect_pruned=True if mode == 0 else None)
-                        changed = bytearray(record)
-                        changed[2 * N] ^= 1
-                        with self.assertRaisesRegex(ValueError, "Wrong transaction digest"):
-                            verify_and_pack(changed)
+                    self.check_rejections(public_key, message, context, signature)
+
+    def check_rejections(self, key, message, context, signature):
+        def changed(data, offset):
+            copy = bytearray(data)
+            copy[offset] ^= 1
+            return bytes(copy)
+
+        for field, inputs in (
+            ("root", (changed(key, N), message, context, signature)),
+            ("message", (key, changed(message, 0), context, signature)),
+            ("context", (key, message, context + b"x", signature)),
+            ("truncated signature", (key, message, context, signature[:-1])),
+            ("FORS opening", (key, message, context, changed(signature, N))),
+            ("top path", (key, message, context, changed(signature, -1))),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_signature(*inputs)
