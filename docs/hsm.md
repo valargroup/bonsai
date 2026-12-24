@@ -45,7 +45,7 @@ At a sustained one signature per second, 2^21 lasts about 24 days and 2^28 about
 
 ## Memory and time
 
-A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the seven right siblings above them from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key. The heap figures below are the reference signer's.
+A custody key builds all 65,536 leaves of the top tree at setup. A regular key builds 512 and derives the seven right siblings above them from SK.prf ([specification, section 1.4](spec.md#14-pruned-regular-keys)). The prepared top tree must stay in memory while the key signs. The HSM can keep it for as long as the key is loaded, or rebuild it from K, S and the mode each time it loads the key. A device for which that rebuild is too slow can store the top-tree leaves, which are public, and pass them to `SigningKey::from_seed_and_top_leaves` with K, the mode and the public key. For a regular key that's 10,240 bytes of storage. The restore skips building the leaves, more than 99% of setup, and checks one leaf against K and the rebuilt root against the public key. The HSM must authenticate the stored public key itself, because those checks don't stop someone who can change its storage. It saves time, not memory: the restored key holds the same prepared tree, and the restore copies the leaves into it. The heap figures below are the reference signer's.
 
 | | Regular | Custody |
 | --- | ---: | ---: |
@@ -69,8 +69,8 @@ For scale, a Ledger Nano S Plus sets up a regular key in 9.6 s and signs in 8.4 
 
 The library is `no_std` and forbids unsafe code.
 
-- **Signer.** `zpq-blake2-160 = { version = "=0.4.0", default-features = false, features = ["sign"] }` needs `alloc` and a global allocator, but no standard library. Without the standard library, custody setup runs on one thread.
-- **Verifier only.** `zpq-blake2-160 = { version = "=0.4.0", default-features = false }` needs no allocator.
+- **Signer.** `zpq-blake2-160 = { version = "=0.5.0-alpha.1", default-features = false, features = ["sign"] }` needs `alloc` and a global allocator, but no standard library. Without the standard library, custody setup runs on one thread.
+- **Verifier only.** `zpq-blake2-160 = { version = "=0.5.0-alpha.1", default-features = false }` needs no allocator.
 
 CI builds both, and the signer with tracing, for `thumbv7em-none-eabihf` (Cortex-M4F).
 

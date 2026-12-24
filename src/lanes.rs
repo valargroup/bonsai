@@ -7,8 +7,9 @@
 //! per SIMD lane, and gives the digests the `blake2` crate gives, byte for byte.
 //!
 //! The kernel runs on the native backends of `commonware-simd`: AVX-512 and AVX2 on x86-64, NEON
-//! and SVE2 on AArch64. [`available`] reports whether this CPU has one. Callers keep the scalar
-//! path when it does not, because the emulated backends are slower than the `blake2` crate.
+//! and SVE2 on AArch64. [`available`] reports whether this CPU has one whose digests pass a
+//! self-test against the `blake2` crate. Callers keep the scalar path when it does not, because
+//! the emulated backends are slower than the `blake2` crate.
 //!
 //! Signing passes secret values through these lanes. The word buffers are wiped after each call.
 //! As with the `blake2` crate, vector registers and spilled stack slots are not.
@@ -48,10 +49,34 @@ const SIGMA: [[usize; 16]; 10] = [
 /// `W` words of each lane, transposed: `words[w][lane]` is word `w` of lane `lane`.
 type Words<const W: usize> = [[u32; LANES]; W];
 
-/// Whether this CPU has a native backend for the kernel. Detected once.
+/// Whether this CPU has a native backend for the kernel that passes [`self_test`]. Both are
+/// checked once, on the first call. Later calls read the stored answer.
 pub(crate) fn available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *AVAILABLE.get_or_init(detect)
+    *AVAILABLE.get_or_init(|| detect() && self_test())
+}
+
+/// Whether the kernel `dispatch` selects on this CPU gives the digests of the `blake2` crate on
+/// one fixed batch: a personalized prefix block, then a full group of lanes with a last block
+/// that ends inside a word. A backend that is wrong on this CPU then costs speed only: callers
+/// keep the scalar path, and no key, signature or verdict depends on it.
+fn self_test() -> bool {
+    const LEN: usize = 42;
+    let personalization = *b"lanetest";
+    let block: [u8; 64] = core::array::from_fn(|i| i as u8);
+    let inputs: [[u8; 64]; LANES] =
+        core::array::from_fn(|lane| core::array::from_fn(|i| (17 * lane + 3 * i + 1) as u8));
+    let mut prefix = Prefix::new(&personalization);
+    prefix.absorb(&block);
+    let mut digests = [[0; 32]; LANES];
+    prefix.finalize_many(&inputs, LEN, &mut digests);
+    let mut reference = crate::blake2_core::Blake2s::personalized(&personalization);
+    reference.compress(&block);
+    inputs.iter().zip(&digests).all(|(input, digest)| {
+        let mut expected = [0; 32];
+        reference.finalize_into(&input[..LEN], &mut expected);
+        expected == *digest
+    })
 }
 
 /// The backends `dispatch` tries before it falls back to scalar emulation.
@@ -232,7 +257,7 @@ fn transpose_in(blocks: &mut Words<16>, lane: usize, block: &[u8; 64], len: usiz
 mod tests {
     use super::{available, Compress, Prefix, LANES};
     use blake2::{
-        digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
+        digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
         Blake2sVarCore,
     };
     use commonware_simd::{
@@ -331,6 +356,14 @@ mod tests {
         matches_blake2(|op| commonware_simd::dispatch(op));
         // Report the backend in the test log, so a run on a CPU without one is visible.
         std::println!("native backend available: {}", available());
+    }
+
+    /// The self-test passes on the kernel this CPU dispatches to, so `available` reports the
+    /// native backend whenever there is one.
+    #[test]
+    fn the_self_test_passes_and_does_not_hide_a_native_backend() {
+        assert!(super::self_test());
+        assert_eq!(available(), super::detect());
     }
 
     /// `absorb` and `finalize_many` dispatch to the same kernel the backend tests check.

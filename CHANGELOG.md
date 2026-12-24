@@ -10,6 +10,21 @@
 - With `simd`, signing searches one-time counters in SIMD lanes and still emits the smallest qualifying counter.
 - With `simd`, verification hashes FORS proofs and one-time chains in SIMD lanes. This is consensus code: review it before a node enables the feature.
 
+## 0.5.0-alpha.1 (2026-12-24)
+
+Standard Bonsai keeps the key derivation, signature format and test vectors of 0.4.0.
+Existing callers continue to use standard Bonsai even when the `lite` feature is enabled.
+
+### New features
+
+- The optional `lite` feature adds experimental [Bonsai Lite](docs/lite.md) signing and verification under `lite::`. The `verify` command still uses standard Bonsai. Use public test inputs for Lite. Its signing budget has yet to be established.
+- Both profiles let a signer save public top-tree leaves with `SigningKey::top_leaves` and reload a key faster with `SigningKey::from_seed_and_top_leaves`. Restore checks the leaf count, the first leaf against the secret and the rebuilt root against the supplied public key. A mismatch returns `Error::TopLeavesMismatch`. The signer must authenticate the stored public key before signing.
+
+### Other changes
+
+- Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps.
+- The [Lean proofs](fv/README.md#refinement-of-the-rust-code) relate the standard Rust verifier and signer to the specification. They assume a correctly prepared signing key. Key generation, restoration and Bonsai Lite are outside these proofs.
+
 ## 0.4.0 (2026-12-14)
 
 This release uses the same scheme, signing API and test vectors as 0.4.0-rc.3.
