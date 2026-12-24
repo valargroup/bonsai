@@ -14,9 +14,9 @@ use super::params::{
 };
 use super::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
 use super::{fors, wots};
+use crate::blake2_core::Blake2b;
 use crate::{Error, KeyMode};
 use alloc::{boxed::Box, vec, vec::Vec};
-use blake2::{Blake2b512, Digest};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Every level of a Merkle tree, leaves first, root last.
@@ -33,7 +33,10 @@ pub(crate) fn derive_secrets(
     key: &[u8; 2 * N],
     mode: KeyMode,
 ) -> (Zeroizing<Node>, Zeroizing<Node>) {
-    let parameters = Blake2b512::digest(PARAMETER_BLOCK);
+    let mut parameters = [0; 64];
+    let mut hash = Blake2b::new(0, &[]);
+    hash.update(&PARAMETER_BLOCK);
+    hash.finalize_into(&mut parameters);
     let derive = |role: u8| {
         let mut mac = KeyedBlake2b::new(&key[..], &[mode as u8, role]);
         mac.update(&parameters);
@@ -659,6 +662,15 @@ fn root(levels: &Levels) -> &Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the std dispatch even on a single-CPU runner. Eight leaves split 3, 3, 2.
+    #[cfg(feature = "std")]
+    #[test]
+    fn uneven_parallel_chunks_match_serial_leaves() {
+        let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
+        let top = Position::new(TOP_LAYER, 0);
+        assert_eq!(key.leaves(top, 3, 3), key.leaves(top, 3, 1));
+    }
 
     #[test]
     fn signature_fields_must_fit_in_the_remaining_space() {

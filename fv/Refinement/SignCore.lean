@@ -3,7 +3,7 @@ import Refinement.Core
 /-!
 # The functions of `core` that the signer adds, and the signature buffer
 
-Lemmas about the functions of `core` that the signer of `src/sign.rs` calls, in the instances
+Lemmas about the functions of `core` that the signer of `src/common/sign.rs` calls, in the instances
 that it uses, and about `sign::append`, which writes each field of a signature.
 
 - `then_some_eq`, `bitand_ref_eq` and `as_ref_eq`: `bool::then_some`, `&u32 & u32` and

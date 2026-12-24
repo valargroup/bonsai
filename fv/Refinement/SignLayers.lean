@@ -308,10 +308,6 @@ theorem treeLevels_congr (k : Seeds) (p p' : Position) (hl : p.layer = p'.layer)
   subst hl ht
   exact h
 
-/-- The key `signer` holds the levels of the top tree for the seeds `k`: tree 0 of layer 2. -/
-def TopLevels (signer : sign.SigningKey) (k : Seeds) : Prop :=
-  TreeLevels k { layer := 2, tree := 0, leaf := 0 } signer.top.val
-
 /-- `TOP_LAYER` evaluates to 2. -/
 theorem top_layer : sign.TOP_LAYER = ok 2#usize := by
   apply eq_ok_of_spec

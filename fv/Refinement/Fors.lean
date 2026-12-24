@@ -1,9 +1,9 @@
 import Refinement.Wots
 
 /-!
-# Refinement of `src/fors.rs`
+# Refinement of `src/common/fors.rs`
 
-One lemma per function of the model of `src/fors.rs`: the first leaf of a tree, the address closure,
+One lemma per function of the model of `src/common/fors.rs`: the first leaf of a tree, the address closure,
 the compression of the roots, and the FORS public key recovered from a signature.
 -/
 

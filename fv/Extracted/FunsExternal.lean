@@ -1,10 +1,12 @@
 -- Hand-written: the functions that fv/scripts/extract.sh leaves without a body. They are the
--- methods of `src/blake2_core.rs`, which call the `blake2` crate, and functions of `core` and
--- `alloc` that the Aeneas library does not model. The template FunsExternal_Template.lean, which
--- extract.sh writes to target/aeneas/, has the declarations they replace.
+-- methods of `src/blake2_core.rs`, which call the `blake2` crate, functions of `core` and
+-- `alloc` that the Aeneas library does not model, and two items of key generation. The template
+-- FunsExternal_Template.lean, which extract.sh writes to target/aeneas/, has the declarations
+-- they replace.
 import Aeneas
 import Extracted.Types
 import BonsaiSpec.Concrete.Blake2
+import BonsaiSpec.Scheme.Params
 import Refinement.Bytes
 
 /-!
@@ -14,11 +16,16 @@ import Refinement.Bytes
 calls and that Aeneas does not translate. The template of `fv/scripts/extract.sh` also declares
 four methods of iterator impls of `core` that no generated definition calls, since
 `-filter-trait-methods` drops them from the impls: the `fold` of `array::IntoIter`,
-`RangeInclusive` and `slice::Iter`, and the `find_map` of `slice::Iter`. Each definition is a
-statement about Rust code that no proof checks: together with `Extracted/TypesExternal.lean` and
-`Refinement/Bytes.lean` this file is the trusted part of the model.
+`RangeInclusive` and `slice::Iter`, and the `find_map` of `slice::Iter`. It declares as well the
+`Drop` impls of `SigningKey` and `SecretInput`, which no generated definition calls either: the
+model has no implicit drops, and the one explicit drop is `core::mem::drop` below.
 
-Each definition states the following about its Rust function, for all arguments:
+Compare these definitions and `Extracted/TypesExternal.lean` with the Rust they model.
+The check on the parameter bytes is described below. The Lean kernel checks uses of these
+definitions but cannot establish their correspondence to opaque Rust code.
+
+For the values observed by the refinement statements, the model assumes the following.
+The state of the borrowed secret after `drop(input)` is unobserved and deliberately unspecified.
 
 - if the definition returns `ok v`, the Rust function returns `v`;
 - if the Rust function panics, the definition fails.
@@ -33,7 +40,8 @@ fails for a slice whose elements together are more than the largest `usize`, whi
 holds. A refinement theorem shows that the model of a Rust function returns `ok`, so every call it
 makes returns `ok`, and the Rust function makes the same calls with the same results.
 
-The last section defines the functions of `core` and `alloc` that the signer adds.
+The last two sections define the functions of `core` and `alloc` that the signer adds, and the
+parameter block and the one drop of key generation.
 
 ## The BLAKE2 boundary
 
@@ -46,7 +54,7 @@ these bytes is Rust code that the model translates: the seed block of `Hashes::n
 of `Hashes::f_into` and `Hashes::h`, the input of `Hashes::t` and of `PersonalizedBlake2b512`, the
 truncation to 20 bytes, the first block of the digit hash in `DigitSearch::new`, and for the
 signer the key block, the checks on the key and the prefix, and the input of `KeyedBlake2b` in
-`src/backend.rs`.
+`src/common/backend.rs`.
 
 A BLAKE2 state of the model is its parameters and the bytes it has taken
 (`Extracted/TypesExternal.lean`). A method that finalizes a state is defined as the one-shot hash,
@@ -79,15 +87,6 @@ modes agree.
 -/
 
 namespace zpq_blake2_160
-
--- The reviewed key reader and signing statement use the names from before Rust moved
--- both types into mode. Re-export the generated declarations without defining new types.
-namespace sign
-export mode (KeyMode)
-namespace Error
-export mode.Error (ContextTooLong)
-end Error
-end sign
 
 open Aeneas Aeneas.Std Result ControlFlow
 open Refinement.Bytes
@@ -423,5 +422,24 @@ written back. -/
 def alloc.vec.Vec.as_mut_slice {T : Type _} (_A : Type _) (self : alloc.vec.Vec T) :
     Result ((Slice T) × (Slice T → alloc.vec.Vec T)) :=
   ok (alloc.vec.Vec.deref_mut self)
+
+/-! ## Key generation
+
+`SigningKey::build` adds two items: the constant `PARAMETER_BLOCK`, which Rust evaluates at
+compile time with loops that Aeneas does not translate, and the call `drop(input)`. -/
+
+set_option maxRecDepth 100000 in
+/-- The standard profile's computed block is opaque. Rust checks it byte for byte against
+`PUBLISHED_PARAMETER_BLOCK` in `src/common/layout.rs`. To avoid another handwritten copy,
+use the specification bytes here. `parameter_block_spec` checks this definition against
+the independently extracted Rust literal from `src/params.rs`. -/
+def layout.PARAMETER_BLOCK : Result (Array Std.U8 171#usize) :=
+  ok (toArray ⟨BonsaiSpec.Scheme.parameterBlock, by decide⟩ rfl)
+
+/-- The explicit `drop(input)` in `SigningKey::build` is assumed to return normally.
+Aeneas threads the final borrowed buffer through the result. Its value is a placeholder:
+the Rust function never reads it again and the refinement statements ignore it. -/
+def core.mem.drop (input : sign.SecretInput) : Result sign.SecretInput :=
+  ok input
 
 end zpq_blake2_160

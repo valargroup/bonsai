@@ -220,12 +220,7 @@ theorem sign_eq {T0 : Type} (inst : core.ops.function.Fn T0 (Usize × Bool × U3
       inst.call sum_ok (layer, clear, sum) = sign.honest_counter layer clear sum)
     (key : sign.SigningKey) (message context : Slice U8) (mwc : hash.MessageWithContext)
     (stopwatch : trace.NoClock) (timing : trace.SignTrace)
-    (hnew : hash.Hashes.new key.hashes.pk_seed = ok key.hashes)
-    (hseed : nodeAt (ofArray key.public_key) 0 = node key.hashes.pk_seed)
-    (htree : ∃ workers stopwatch0 timings stopwatch1,
-      sign.SigningKey.tree { key with top := alloc.vec.Vec.new _ }
-        { layer := 2#usize, tree := 0#u32, leaf := 0#u32 } workers stopwatch0 =
-        ok ((key.top, timings), stopwatch1))
+    (built : KeyBuilt key)
     (hmwc : hash.MessageWithContext.new context message = ok (some mwc)) :
     match BonsaiSpec.Concrete.sign (secretKeyOf key) (ofSlice context) (ofSlice message) with
     | .ok σ =>
@@ -241,6 +236,7 @@ theorem sign_eq {T0 : Type} (inst : core.ops.function.Fn T0 (Usize × Bool × U3
     intro layer clear sum
     rw [hcall, honest_counter_spec]
     exact (WP.spec_ok _).mpr rfl
+  obtain ⟨hnew, hseed, htop⟩ := built
   have hsk := keyRel_seedsOf key hnew
   have hrel : SkRel key (secretKeyOf key) := by
     refine ⟨hsk, ?_⟩
@@ -250,14 +246,6 @@ theorem sign_eq {T0 : Type} (inst : core.ops.function.Fn T0 (Usize × Bool × U3
     show (nodeAt (ofArray key.public_key) 0).toArray = _
     rw [hseed]
     rfl
-  have htop : TopLevels key (seedsOf key) := by
-    obtain ⟨workers, sw0, tt, sw1, ht⟩ := htree
-    have hsk' : KeyRel { key with top := alloc.vec.Vec.new _ } (seedsOf key) :=
-      keyRel_seedsOf { key with top := alloc.vec.Vec.new _ } hnew
-    have h := tree_spec { key with top := alloc.vec.Vec.new _ } (seedsOf key) hsk' hpk
-      { layer := 2#usize, tree := 0#u32, leaf := 0#u32 } (by decide) workers sw0
-    rw [ht, WP.spec_ok] at h
-    exact h
   obtain ⟨hsome, hnone⟩ := randomizer_spec key (secretKeyOf key) hrel mwc
   rw [sign_run (secretKeyOf key) _ _ _ (mwc_new_spec context message mwc hmwc)]
   cases hfr : (findRandomizer Hashes.blake2 (secretKeyOf key) (mwcBytes mwc)).run with
@@ -334,30 +322,16 @@ theorem signingKey_sign_accepted (key : sign.SigningKey) (message context : Slic
 
 /-- `SigningKey::sign` returns the encoding of the specification's signature, returns
 `Err(ContextTooLong)` when the specification refuses the context, and panics when the
-specification's counter search is exhausted: the statement `SignRefines` of
-`Refinement/Theorems.lean`, written out. -/
-theorem signingKey_sign_eq (key : sign.SigningKey) (message context : Slice U8)
-    (hnew : hash.Hashes.new key.hashes.pk_seed = ok key.hashes)
-    (hseed : nodeAt (ofArray key.public_key) 0 = node key.hashes.pk_seed)
-    (htree : ∃ workers stopwatch0 timings stopwatch1,
-      sign.SigningKey.tree { key with top := alloc.vec.Vec.new _ }
-        { layer := 2#usize, tree := 0#u32, leaf := 0#u32 } workers stopwatch0 =
-        ok ((key.top, timings), stopwatch1)) :
-    match BonsaiSpec.Concrete.sign (secretKeyOf key) (ofSlice context) (ofSlice message) with
-    | .ok σ =>
-      ∃ signature,
-        sign.SigningKey.sign key message context = ok (.Ok signature) ∧
-        ofArray signature = σ.encode
-    | .error .contextTooLong =>
-      sign.SigningKey.sign key message context = ok (.Err mode.Error.ContextTooLong)
-    | .error .counterExhausted =>
-      sign.SigningKey.sign key message context = fail .panic := by
+specification's counter search is exhausted. -/
+theorem signingKey_sign_eq (key : sign.SigningKey) (built : KeyBuilt key) :
+    SignsAs key (secretKeyOf key) := by
+  intro message context
   by_cases hc : context.length ≤ 255
   · obtain ⟨mwc, hmwc⟩ : ∃ mwc, hash.MessageWithContext.new context message = ok (some mwc) := by
       simp [MessageWithContext.new_eq, hc]
     obtain ⟨timing, hsign⟩ := signingKey_sign_accepted key message context mwc hmwc
     have h := sign_eq sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnTupleUsizeBoolU32Bool ()
-      sign_closure_call key message context mwc () timing hnew hseed htree hmwc
+      sign_closure_call key message context mwc () timing built hmwc
     rw [hsign]
     cases hspec : BonsaiSpec.Concrete.sign (secretKeyOf key) (ofSlice context) (ofSlice message)
       with

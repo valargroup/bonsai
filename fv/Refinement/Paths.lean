@@ -4,7 +4,7 @@ import Refinement.SignCore
 /-!
 # Authentication paths
 
-The authentication paths of the specification node by node, and the functions of `src/sign.rs`
+The authentication paths of the specification node by node, and the functions of `src/common/sign.rs`
 that read a path and a root from the levels of a tree.
 
 - `subtree_snd` and `prunedSubtree_snd`: entry `j` of the path that `subtree` and

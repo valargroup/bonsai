@@ -25,11 +25,13 @@ SKIP_DIRS = {".lake"}
 # The directories whose files a reviewer signs off in REVIEWED: the specification and the
 # security statements.
 REVIEWED_DIRS = ("BonsaiSpec",)
-# The files outside these directories that a reviewer signs off in REVIEWED: the released theorems,
-# each stated at its full type, the refinement statements of the Rust code with their released
-# theorems, and the readers of the signing key that the statement of the signer uses.
+# Review the statements, byte and key readers, and the handwritten definitions on which
+# the generated code depends. The generated files are checked by extract.sh instead.
 REVIEWED_FILES = (
-    "BonsaiProof/Theorems.lean", "Refinement/Readers.lean", "Refinement/Theorems.lean",
+    "BonsaiProof/Theorems.lean",
+    "Extracted/TypesExternal.lean", "Extracted/FunsExternal.lean",
+    "Refinement/Bytes.lean", "Refinement/Readers.lean",
+    "Refinement/Statements.lean", "Refinement/Theorems.lean",
 )
 # The standard-model modules, as module names or prefixes of module names: they treat the hash
 # as a function and must not reach the oracle declaration. They are the specification, the
