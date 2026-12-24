@@ -2,22 +2,24 @@
 //!
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
-use crate::hash::{
+use super::hash::{
     fold_path, inner_hash, message_digest, message_hash, Hashes, MessageWithContext,
     PersonalizedBlake2b512, Position, Reader,
 };
-use crate::params::{
+use super::params::{
     DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, MAX_CONTEXT_BYTES,
     MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS,
     PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
     WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
-use crate::sign::derive_secrets;
-use crate::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
-use blake2::{digest::Mac, Blake2bMac512};
-use blake2::{Blake2b512, Blake2s256, Digest};
+use super::sign::derive_secrets;
+use super::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
+use blake2::{
+    digest::{KeyInit, Mac},
+    Blake2b512, Blake2bMac512, Blake2s256, Digest,
+};
 use core::cell::Cell;
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeSet,
     env, format, fs,
@@ -527,7 +529,7 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
+        Blake2bMac512::new_with_salt_and_personal(Some(sk_prf), &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
             .unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -612,7 +614,7 @@ fn build_custody_cases() -> Vec<Case> {
         &mut secret,
         inputs.pk_seed,
         || 1,
-        crate::trace::Stopwatch::off,
+        super::trace::Stopwatch::off,
     );
     assert_eq!(serial.public_key(), public_key);
     assert_eq!(
@@ -1130,15 +1132,15 @@ fn tracing_changes_nothing_and_counts_every_hash() {
         ticks
     };
     let inputs = counting_inputs();
-    crate::trace::reset();
+    super::trace::reset();
     let (traced, keygen) = SigningKey::from_seed_traced(
         KeyMode::Regular,
         &mut { inputs.secret },
         inputs.pk_seed,
         &mut clock,
     );
-    let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
-    assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
+    let one_time_key = WOTS_CHAINS as u32 * (1 + super::params::WOTS_MAX_DIGIT);
+    assert!(super::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(inputs).public_key());
     assert_eq!(
         (
@@ -1151,9 +1153,9 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     );
 
     let message = fixture_message(1);
-    crate::trace::reset();
+    super::trace::reset();
     let (signature, sign) = traced.sign_traced(&message, &[], &mut clock).unwrap();
-    let counts = crate::trace::counts();
+    let counts = super::trace::counts();
     assert!(Ok(signature) == traced.sign(&message, &[]));
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
@@ -1363,8 +1365,8 @@ fn message_hashes_follow_the_specified_layout() {
     let personalizations = [
         MESSAGE_PERSONALIZATION,
         DIGEST_PERSONALIZATION,
-        RANDOMIZER_PERSONALIZATION,
-        PRUNED_NODE_PERSONALIZATION,
+        &RANDOMIZER_PERSONALIZATION,
+        &PRUNED_NODE_PERSONALIZATION,
     ];
     assert_eq!(BTreeSet::from(personalizations).len(), 4);
 }
@@ -1379,10 +1381,11 @@ fn direct_digit_search_matches_the_reference_digits() {
         for counter in (0..3_000u32).chain([65_535, 65_536, 65_537, u32::MAX]) {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
-            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
+            let search =
+                super::digits::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
             let (direct_clear, sum, words) = search.try_counter(counter[2..].try_into().unwrap());
             assert_eq!(
-                (direct_clear, sum, wots::digits_from_words(&words)),
+                (direct_clear, sum, super::digits::digits_from_words(&words)),
                 (clear, wots::digit_sum(&digits), digits)
             );
         }
@@ -1414,13 +1417,13 @@ fn signing_continues_when_the_low_counter_bytes_roll_over() {
 
 #[test]
 fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
-    use crate::backend::KeyedBlake2b;
+    use super::backend::KeyedBlake2b;
     let mut key = [0; 40];
     key[..20].fill(0xa7);
     for key in [&key[..20], &key[..]] {
         for len in [1, 123, 124, 125, 127, 128, 129, 256, 300] {
             let message = vec![0x42; len];
-            for personalization in [&b""[..], RANDOMIZER_PERSONALIZATION] {
+            for personalization in [&b""[..], &RANDOMIZER_PERSONALIZATION] {
                 let mut prefix = KeyedBlake2b::personalized(key, personalization, &message[..1]);
                 prefix.update(&[]);
                 prefix.update(&message[1..]);
@@ -1428,7 +1431,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
                     let mut attempt = prefix.clone();
                     attempt.update(&counter.to_be_bytes());
                     let mut reference =
-                        Blake2bMac512::new_with_salt_and_personal(key, &[], personalization)
+                        Blake2bMac512::new_with_salt_and_personal(Some(key), &[], personalization)
                             .unwrap();
                     reference.update(&message);
                     reference.update(&counter.to_be_bytes());
@@ -1443,7 +1446,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
 
 #[test]
 fn key_length_and_digest_length_are_bound_by_initialization() {
-    use crate::backend::KeyedBlake2b;
+    use super::backend::KeyedBlake2b;
     // Python hashlib.blake2b with the same padded key bytes and two key lengths.
     let mut key = [0; 40];
     key[..20].fill(0xa7);
@@ -1489,6 +1492,9 @@ fn cached_seed_matches_full_blake2_inputs() {
         .chain_update(value)
         .finalize();
     assert_eq!(hashes.f(address, &value), f[..N]);
+    let mut digest = zeroize::Zeroizing::new([0; 32]);
+    hashes.f_into(address, &value, &mut digest);
+    assert_eq!(digest[..], f[..]);
     let right = [0xb9; N];
     for address in [address, Position::new(0, 42).fors_node(1, 3)] {
         let h = Blake2s256::new()

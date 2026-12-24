@@ -1,0 +1,175 @@
+name: FV
+
+# The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
+# Lean build, the check that the Lean specification reproduces vectors/kat.json, and the check
+# that the Lean model of the Rust verifier and of the Rust signer in fv/Extracted/ is the one that
+# Aeneas generates from the crate. It runs when fv/, vectors/kat.json, the crate (src/, Cargo.*)
+# or this workflow changes. The filter applies to the whole workflow: the extraction job needs
+# src/ and Cargo.*, and a change to them alone also runs the other jobs, whose builds then come
+# from the caches.
+on:
+  push:
+    branches: [main]
+    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
+  pull_request:
+    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fv-${{ github.ref }}
+  # Runs on main save the caches that later runs start from, so a newer push waits for the
+  # running one instead of cancelling it.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  checks:
+    name: Source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Reviewed hashes of BonsaiSpec/, BonsaiProof/Theorems.lean and Refinement/Theorems.lean, no
+      # sorry, no axiom, and no import of the oracle declaration from the standard-model modules.
+      - run: python3 -I fv/scripts/ci_checks.py
+
+  build:
+    name: Lean build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: fv
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # elan is pinned to a release and checked against its sha256; bump the two together.
+      # elan then installs the toolchain named in fv/lean-toolchain. Installing it directly, rather
+      # than through leanprover/lean-action, keeps every action this workflow runs pinned by hash.
+      - name: Install elan
+        working-directory: ${{ runner.temp }}
+        env:
+          ELAN_VERSION: v4.2.4
+          ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 --retry-all-errors -o elan.tar.gz \
+            "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ELAN_SHA256}  elan.tar.gz" | sha256sum -c -
+          tar -xzf elan.tar.gz elan-init
+          ./elan-init -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # Two caches, as in VCVio's CI.
+      # - Dependencies (.lake/packages, including the Mathlib and VCVio builds). The key covers
+      #   the toolchain, the manifest and the set of external modules fv/ imports (the imports
+      #   with no file in fv/), so it changes when a module first imports a new part of VCVio or
+      #   Mathlib, and the dependency builds that import needs are saved with it.
+      # - Our own build (.lake/build), keyed by commit and restored from the latest one.
+      # Setup files are left out: they record paths of the machine that wrote them.
+      - name: Compute the dependency key
+        id: deps
+        run: |
+          set -euo pipefail
+          external="$(grep -rhoE '^import [A-Za-z0-9_.]+' --include='*.lean' --exclude-dir=.lake . \
+            | sed 's/^import //' | sort -u \
+            | while read -r module; do [ -f "${module//.//}.lean" ] || echo "$module"; done \
+            | sha256sum | cut -c1-16 || true)"
+          echo "imports=${external}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            fv/.lake/packages
+            !fv/.lake/packages/**/*.setup.json
+          key: fv-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ steps.deps.outputs.imports }}
+          restore-keys: |
+            fv-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-
+
+      - name: Restore build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            fv/.lake/build
+            !fv/.lake/build/**/*.setup.json
+          key: fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-
+
+      # Prebuilt Mathlib from Mathlib's own cache server. VCVio and the Aeneas Lean library have
+      # no such server; their modules build once and then come from the dependency cache.
+      - name: Fetch dependencies and the Mathlib cache
+        run: lake exe cache get
+
+      # All libraries: the specification, the proofs, and the refinement of the Rust verifier and
+      # of the Rust signer (the model in Extracted/ and the proofs in Refinement/), with the
+      # release checks of Audit.lean.
+      - name: Build
+        run: lake build --wfail
+
+      # Regenerates vectors/kat.json from the specification and compares it byte for byte.
+      - name: Check the test vectors
+        run: lake exe vectors --check ../vectors/kat.json
+
+      - name: Save dependency cache
+        if: github.ref == 'refs/heads/main' && steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            fv/.lake/packages
+            !fv/.lake/packages/**/*.setup.json
+          key: fv-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ steps.deps.outputs.imports }}
+
+      - name: Save build cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            fv/.lake/build
+            !fv/.lake/build/**/*.setup.json
+          key: fv-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('fv/lean-toolchain', 'fv/lake-manifest.json') }}-${{ github.sha }}
+
+  # The model of the Rust verifier and of the Rust signer (fv/README.md, "Refinement of the Rust
+  # code"): the generated files of fv/Extracted/ must be what Aeneas writes for the crate. The build
+  # job builds the model and the refinement proofs over it.
+  extraction:
+    name: Rust verifier model
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The Aeneas release bundle (aeneas, charon, charon-driver), checked against its sha256.
+      # Bump the two together with the pins of fv/scripts/extract.sh and fv/lakefile.toml.
+      - name: Install Aeneas and Charon
+        working-directory: ${{ runner.temp }}
+        env:
+          AENEAS_RELEASE: nightly-2026.12.08-0a8562f
+          AENEAS_SHA256: 4919afe70ce37a8ca386b5426a2f4913b03db985ddf08a2a58f99a1573ea156f
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 --retry-all-errors -o aeneas.tar.gz \
+            "https://github.com/AeneasVerif/aeneas/releases/download/${AENEAS_RELEASE}/aeneas-linux-x86_64.tar.gz"
+          echo "${AENEAS_SHA256}  aeneas.tar.gz" | sha256sum -c -
+          mkdir aeneas-bin
+          tar -xzf aeneas.tar.gz -C aeneas-bin
+          echo "AENEAS_BIN=$PWD/aeneas-bin" >> "$GITHUB_ENV"
+
+      # The toolchain of the bundle's rust-toolchain file, which Charon builds the crate with.
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install nightly-2026-11-25 --profile minimal \
+            -c rustc-dev,llvm-tools,rust-src
+
+      - name: Check that fv/Extracted/ matches src/
+        run: fv/scripts/extract.sh --check

@@ -6,6 +6,21 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 **Security status.** The BLAKE2s parent hash, personalized message digest, randomizer, derived siblings and WOTS digit hash, and revised parameter block require review.
 
+## Selecting a profile
+
+The crate root and the `verify` command always use standard Bonsai.
+To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
+`lite::SigningKey` or `lite::verify`. Enabling the feature leaves existing callers unchanged.
+
+| Profile | Public key | Signature | Signing modes |
+| --- | ---: | ---: | --- |
+| [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 9,134 bytes | Regular and custody |
+
+Keep the profile, derivation revision and signing mode with the wallet's recovery
+information. The security notes and signing budgets for standard Bonsai apply
+only to that profile. Use public test inputs for Bonsai Lite.
+
 ## Use
 
 Verify a checked-in signature from the repository root with Rust 1.87 or later:
@@ -14,7 +29,19 @@ Verify a checked-in signature from the repository root with Rust 1.87 or later:
 cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vectors/130.sig
 ```
 
-The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. For this example, pin `zpq-blake2-160 = "=0.4.0"` in Cargo.toml. It signs with a public test key:
+The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. Pin the alpha in the `[dependencies]` section of Cargo.toml.
+
+```toml
+zpq-blake2-160 = "=0.5.0-alpha.1"
+```
+
+To try Bonsai Lite, use this dependency entry instead.
+
+```toml
+zpq-blake2-160 = { version = "=0.5.0-alpha.1", features = ["lite"] }
+```
+
+The following example signs with a public test key using standard Bonsai in either build.
 
 ```rust
 use zpq_blake2_160::{KeyMode, SigningKey};
@@ -30,13 +57,14 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context"
 
 ## Compatibility
 
-0.4.0 can restore keys and verify signatures from 0.4.0-rc.2 and 0.4.0-rc.3. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
+Standard Bonsai in 0.5.0-alpha.1 can restore keys and verify signatures from 0.4.0, 0.4.0-rc.2 and 0.4.0-rc.3. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
 
 ## Tests
 
 ```sh
 cargo test --locked
-(cd host && python3 -m unittest test_vectors test_fors_keys)
+cargo test --locked --features lite
+python3 -m unittest discover -s host
 ```
 
 ## Documentation
