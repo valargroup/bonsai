@@ -7,7 +7,8 @@ import unittest
 
 from verify_lite import N, address, verify_signature
 
-VECTORS = Path(__file__).resolve().parents[1] / "vectors" / "lite"
+ROOT = Path(__file__).resolve().parents[1]
+VECTORS = ROOT / "vectors" / "lite"
 
 
 def derive_test_seeds(mode):
@@ -29,8 +30,8 @@ def derive_test_seeds(mode):
     )
 
 
-def first_opening(mode, public_key, message, context):
-    """Recover the first eligible randomizer and first FORS opening from the test seed."""
+def first_opening(mode, public_key, message, context, *, grind=0):
+    """Recover the first randomizer and FORS opening for the requested grind value."""
     seed = public_key[:N]
     tree_seed, prf = derive_test_seeds(mode)
     framed = bytes([0, len(context)]) + context + message
@@ -42,7 +43,7 @@ def first_opening(mode, public_key, message, context):
         outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
         index = int.from_bytes(outer[22:25], "big") & 0xFFFFF
         tree, leaf = divmod(index, 512)
-        if outer[25] >> 2 or (mode == 0 and (tree >= 1024 or leaf >= 128)):
+        if (outer[25] >> 2) != grind or (mode == 0 and (tree >= 1024 or leaf >= 128)):
             continue
         selected = int.from_bytes(outer[:2], "big") >> 6
         addr = address(0, tree, 6, leaf, 0, selected)
@@ -70,6 +71,18 @@ class BonsaiLiteTest(unittest.TestCase):
                     )
                     verify_signature(public_key, message, context, signature)
                     self.check_rejections(public_key, message, context, signature)
+
+    def test_nonzero_grind(self):
+        record = (VECTORS / "regular-hinoki.bin").read_bytes()
+        public_key = record[:2 * N]
+        message = record[2 * N:2 * N + 32]
+        fixture = ROOT / "tests/fixtures/lite/nonzero-grind.sig"
+        signature = fixture.read_bytes()
+        self.assertEqual(
+            signature[:2 * N], first_opening(0, public_key, message, b"ZcashT", grind=1)
+        )
+        with self.assertRaisesRegex(ValueError, "Invalid forced bits"):
+            verify_signature(public_key, message, b"ZcashT", signature)
 
     def check_rejections(self, key, message, context, signature):
         def changed(data, offset):
