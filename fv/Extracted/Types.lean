@@ -116,7 +116,7 @@ def zeroize.Zeroizing (Z : Type _) := Z
 def backend.KeyedBlake2b := blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::Reader]
-    Source: 'src/common/hash.rs', lines 315:0-315:43 -/
+    Source: 'src/common/hash.rs', lines 324:0-324:43 -/
 @[reducible]
 def hash.Reader := Slice Std.U8
 
@@ -128,7 +128,7 @@ structure hash.Hashes where
   long : blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::MessageDigest]
-    Source: 'src/common/hash.rs', lines 187:0-193:1 -/
+    Source: 'src/common/hash.rs', lines 196:0-202:1 -/
 structure hash.MessageDigest where
   fors_leaves : Array Std.U32 18#usize
   grind : Std.U32
@@ -159,24 +159,24 @@ inductive hash.Kind where
 def fors.public_key_from_signature.closure := hash.Position
 
 /-- [zpq_blake2_160::hash::bits::{closure}]
-    Source: 'src/common/hash.rs', lines 181:35-183:5 -/
+    Source: 'src/common/hash.rs', lines 190:35-192:5 -/
 @[reducible]
 def hash.bits.closure := Slice Std.U8
 
 /-- [zpq_blake2_160::hash::PersonalizedBlake2b512]
-    Source: 'src/common/hash.rs', lines 197:0-197:50 -/
+    Source: 'src/common/hash.rs', lines 206:0-206:50 -/
 @[reducible]
 def hash.PersonalizedBlake2b512 := blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::MessageWithContext]
-    Source: 'src/common/hash.rs', lines 221:0-226:1 -/
+    Source: 'src/common/hash.rs', lines 230:0-235:1 -/
 structure hash.MessageWithContext where
   header : Array Std.U8 2#usize
   context : Slice Std.U8
   message : Slice Std.U8
 
 /-- [zpq_blake2_160::hash::message_digest::{closure}]
-    Source: 'src/common/hash.rs', lines 286:42-286:95 -/
+    Source: 'src/common/hash.rs', lines 295:42-295:95 -/
 @[reducible]
 def hash.message_digest.closure := Array Std.U8 64#usize
 
@@ -244,16 +244,16 @@ structure trace.KeygenTrace where
   top : trace.TreeTrace
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}]
-    Source: 'src/common/sign.rs', lines 621:19-636:9 -/
+    Source: 'src/common/sign.rs', lines 685:19-700:9 -/
 @[reducible]
 def sign.SigningKey.leaves.closure := Unit
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}]
-    Source: 'src/common/sign.rs', lines 477:33-477:87 -/
+    Source: 'src/common/sign.rs', lines 541:33-541:87 -/
 def sign.SigningKey.wots_public_key.closure := sign.SigningKey × hash.Position
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}]
-    Source: 'src/common/sign.rs', lines 574:61-574:87 -/
+    Source: 'src/common/sign.rs', lines 638:61-638:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure := hash.Position
 

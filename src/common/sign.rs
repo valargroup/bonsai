@@ -389,6 +389,10 @@ impl SigningKey {
 
     /// Appends eighteen FORS proofs and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
+        #[cfg(feature = "simd")]
+        if crate::lanes::available() {
+            return self.fors_sign_in_lanes(digest, out);
+        }
         let key = Position::new(0, digest.index);
         let mut roots = [[0; N]; FORS_TREES];
         for tree in 0..FORS_TREES {
@@ -400,6 +404,66 @@ impl SigningKey {
             roots[tree] = tree_root;
         }
         fors::compress_roots(&self.hashes, key, &roots)
+    }
+
+    /// [`Self::fors_sign`] from every level of all eighteen trees, built in SIMD lanes. It
+    /// appends the same secrets and sibling paths in the same order.
+    #[cfg(feature = "simd")]
+    fn fors_sign_in_lanes(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
+        let key = Position::new(0, digest.index);
+        let levels = self.fors_levels(key);
+        let mut roots = [[0; N]; FORS_TREES];
+        for (tree, root_slot) in roots.iter_mut().enumerate() {
+            let first = fors::first_leaf(tree);
+            let chosen = first + digest.fors_leaves[tree];
+            append(
+                out,
+                &self.fors_secret(key, first, digest.fors_leaves[tree])[..],
+            );
+            for (height, nodes) in levels[..FORS_HEIGHT].iter().enumerate() {
+                append(out, &nodes[((chosen >> height) ^ 1) as usize]);
+            }
+            *root_slot = levels[FORS_HEIGHT][tree];
+        }
+        fors::compress_roots(&self.hashes, key, &roots)
+    }
+
+    /// Every level of all eighteen FORS trees of the FORS key at `key`, leaves first. Level `h`
+    /// holds the nodes at height `h` of every tree, in the order [`Position::fors_node`] numbers
+    /// them, so the children of node `i` are nodes `2i` and `2i + 1` of the level below. Leaves
+    /// and parents run in SIMD lanes through the same hashes at the same addresses as
+    /// [`Self::fors_tree`]. The lane buffers hold leaf secrets and are wiped on drop.
+    #[cfg(feature = "simd")]
+    fn fors_levels(&self, key: Position) -> Levels {
+        use super::hash::{truncate, write_input};
+        use crate::lanes::LANES;
+        let mut leaves = vec![[0; N]; FORS_TREES << FORS_HEIGHT];
+        let mut inputs = Zeroizing::new([[0; 64]; LANES]);
+        let mut digests = Zeroizing::new([[0; 32]; LANES]);
+        for (group, nodes) in leaves.chunks_mut(LANES).enumerate() {
+            let (inputs, digests) = (&mut inputs[..nodes.len()], &mut digests[..nodes.len()]);
+            let index = |lane: usize| (group * LANES + lane) as u32;
+            for (lane, input) in inputs.iter_mut().enumerate() {
+                let address = key.address(Kind::ForsSecret, [key.leaf, 0, index(lane)]);
+                write_input(input, &address, &[&self.sk_seed[..]]);
+            }
+            self.hashes.f_many(inputs, digests);
+            for (lane, (input, secret)) in inputs.iter_mut().zip(&*digests).enumerate() {
+                write_input(input, &key.fors_node(0, index(lane)), &[&secret[..]]);
+            }
+            self.hashes.f_many(inputs, digests);
+            for (node, digest) in nodes.iter_mut().zip(&*digests) {
+                *node = truncate(digest);
+            }
+        }
+        let mut levels = vec![leaves];
+        for height in 1..=FORS_HEIGHT as u32 {
+            let below = &levels[levels.len() - 1];
+            let parents =
+                parents_in_lanes(&self.hashes, below, |index| key.fors_node(height, index));
+            levels.push(parents);
+        }
+        levels
     }
 
     /// Keep both the full digest and its secret prefix in buffers that wipe on drop.
@@ -711,6 +775,34 @@ fn merkle_levels(
     levels
 }
 
+/// The parents of the nodes in `below`, pair by pair, hashed in SIMD lanes. `address_at(i)`
+/// addresses parent `i`.
+#[cfg(feature = "simd")]
+fn parents_in_lanes(
+    hashes: &Hashes,
+    below: &[Node],
+    address_at: impl Fn(u32) -> Address,
+) -> Vec<Node> {
+    use super::hash::{truncate, write_input};
+    use crate::lanes::LANES;
+    let mut parents = vec![[0; N]; below.len() / 2];
+    let mut inputs = [[0; 64]; LANES];
+    let mut digests = [[0; 32]; LANES];
+    for (group, nodes) in parents.chunks_mut(LANES).enumerate() {
+        let (inputs, digests) = (&mut inputs[..nodes.len()], &mut digests[..nodes.len()]);
+        for (lane, input) in inputs.iter_mut().enumerate() {
+            let index = group * LANES + lane;
+            let children = [&below[2 * index][..], &below[2 * index + 1][..]];
+            write_input(input, &address_at(index as u32), &children);
+        }
+        hashes.h_many(inputs, digests);
+        for (node, digest) in nodes.iter_mut().zip(&*digests) {
+            *node = truncate(digest);
+        }
+    }
+    parents
+}
+
 /// The sibling of the ancestor of `leaf` at `height` (`leaf` itself at height 0).
 fn sibling(levels: &Levels, height: usize, leaf: u32) -> &Node {
     &levels[height][((leaf >> height) ^ 1) as usize]
@@ -800,6 +892,27 @@ mod tests {
                     "layer {layer}, leaf {}",
                     leaf.leaf
                 );
+            }
+        }
+    }
+
+    /// The FORS levels built in lanes give the root and sibling path of the streamed scalar
+    /// tree, for every tree and for leaves at both ends and in between.
+    #[cfg(feature = "simd")]
+    #[test]
+    fn lane_built_fors_levels_match_the_streamed_trees() {
+        let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
+        let position = Position::new(0, 0x1234_5678);
+        let levels = key.fors_levels(position);
+        for tree in 0..FORS_TREES {
+            let first = fors::first_leaf(tree);
+            for chosen in [0, 1, 0x2a5, (1 << FORS_HEIGHT) - 1] {
+                let (tree_root, path) = key.fors_tree(position, first, chosen);
+                assert_eq!(tree_root, levels[FORS_HEIGHT][tree], "tree {tree}");
+                for (height, sibling) in path.iter().enumerate() {
+                    let index = ((first + chosen) >> height) ^ 1;
+                    assert_eq!(*sibling, levels[height][index as usize], "tree {tree}");
+                }
             }
         }
     }
