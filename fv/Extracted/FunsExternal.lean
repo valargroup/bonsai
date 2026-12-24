@@ -80,6 +80,15 @@ modes agree.
 
 namespace zpq_blake2_160
 
+-- The reviewed key reader and signing statement use the names from before Rust moved
+-- both types into mode. Re-export the generated declarations without defining new types.
+namespace sign
+export mode (KeyMode)
+namespace Error
+export mode.Error (ContextTooLong)
+end Error
+end sign
+
 open Aeneas Aeneas.Std Result ControlFlow
 open Refinement.Bytes
 open BonsaiSpec.Concrete.Blake2 (blake2s blake2b)

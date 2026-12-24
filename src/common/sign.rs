@@ -3,17 +3,18 @@
 //! Signing is deterministic: the same key, message and context always give the same signature.
 //! The signer retains its prepared top tree and rebuilds the selected lower trees. It wipes its
 //! seeds on drop but is not hardened against side channels or fault injection.
-use crate::backend::KeyedBlake2b;
-use crate::hash::{
+use super::backend::KeyedBlake2b;
+use super::hash::{
     message_digest, Address, Hashes, Kind, MessageDigest, MessageWithContext, Node, Position,
 };
-use crate::params::{
+use super::params::{
     FORS_HEIGHT, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, N, PARAMETER_BLOCK,
     PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS, PUBLIC_KEY_BYTES,
     RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_CHAINS, WOTS_DIGIT_SUM, WOTS_MAX_DIGIT,
 };
-use crate::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
-use crate::{fors, wots};
+use super::trace::{KeygenTrace, Nanos, SignTrace, Stopwatch, TreeTrace};
+use super::{fors, wots};
+use crate::{Error, KeyMode};
 use alloc::{boxed::Box, vec, vec::Vec};
 use blake2::{Blake2b512, Digest};
 use zeroize::{Zeroize, Zeroizing};
@@ -23,33 +24,7 @@ type Levels = Vec<Vec<Node>>;
 
 const TOP_LAYER: usize = HEIGHTS.len() - 1;
 
-/// Why signing failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Error {
-    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
-    ContextTooLong,
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::ContextTooLong => f.write_str("signing context longer than 255 bytes"),
-        }
-    }
-}
-
-impl core::error::Error for Error {}
-
-/// Selects the top tree built during key generation. Both modes share a verifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum KeyMode {
-    Regular = 0,
-    Custody = 1,
-}
-
-/// Derives SK.seed (role 0) and SK.prf (role 1) from the entire 40-byte secret. Mode, role and
+/// Derives SK.seed (role 0) and SK.prf (role 1) from the entire secret. Mode, role and
 /// the parameter hash separate their outputs.
 ///
 /// The keyed BLAKE2b states and tags and both returned secrets are wiped when they go out of
@@ -100,7 +75,7 @@ impl Drop for SecretInput<'_> {
 }
 
 impl SigningKey {
-    /// Derives both `SK.seed` and `SK.prf` from the full 40-byte `secret` and the selected mode.
+    /// Derives both `SK.seed` and `SK.prf` from the full `secret` and the selected mode.
     /// Use this secret exclusively for Bonsai seed derivation. Generate it uniformly at random
     /// or derive it with a keyed pseudorandom function on a Bonsai-specific path.
     /// Retain the mode for recovery. Choose a fresh uniform public seed `pk_seed` for each
@@ -108,7 +83,7 @@ impl SigningKey {
     /// Use separate paths across modes and scheme revisions. Key derivation uses
     /// `pk_seed` unchanged, even when the signing secrets change.
     ///
-    /// Regular setup builds 512 leaves. Custody setup distributes the full top
+    /// Regular setup builds the live top subtree. Custody setup distributes the full top
     /// tree across available CPUs when built with the default standard-library support.
     ///
     /// The constructor wipes `secret` in place on return or unwind. The key wipes both derived
@@ -183,11 +158,11 @@ impl SigningKey {
     /// separates uses of one key, such as protocols or message types. Pass an empty one when
     /// there is no need. A context longer than 255 bytes is an error.
     ///
-    /// The caller enforces the lifetime budget across all copies and restores of this key: 2^21
-    /// signatures in regular mode or 2^28 in custody mode.
+    /// The caller enforces the lifetime budget across all copies and restores of this key.
     // The closure calls `honest_counter` rather than passing the function: the Aeneas model of
     // the crate starts from `sign`, and Aeneas does not translate a function passed as a value.
     #[allow(clippy::redundant_closure)]
+    #[doc = super::params::profile_doc!(budget)]
     pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<[u8; SIGNATURE_BYTES], Error> {
         let message_with_context =
             MessageWithContext::new(context, message).ok_or(Error::ContextTooLong)?;
@@ -331,7 +306,7 @@ impl SigningKey {
         for counter in 0..=u32::MAX {
             let mut attempt = mac.clone();
             attempt.update(&counter.to_be_bytes());
-            let mut tag = [0; 64];
+            let mut tag = Zeroizing::new([0; 64]);
             attempt.finalize_into(&mut tag);
             let mut randomizer = [0; N];
             randomizer.copy_from_slice(&tag[..N]);
@@ -455,20 +430,10 @@ impl SigningKey {
         out: &mut &mut [u8],
         stopwatch: &mut Stopwatch,
     ) -> (Nanos, u32) {
-        let (counter, words) = (0..=u16::MAX)
-            .find_map(|high| {
-                let high = high.to_be_bytes();
-                let search = wots::DigitSearch::new(&self.hashes.pk_seed, key, message, &high);
-                (0..=u16::MAX).find_map(|low| {
-                    let low = low.to_be_bytes();
-                    let (clear, sum, words) = search.try_counter(&low);
-                    sum_ok(clear, sum).then_some(([high[0], high[1], low[0], low[1]], words))
-                })
-            })
-            .expect("one-time counter exhausted");
+        let (counter, digits) = super::digits::find_counter(&self.hashes, key, message, sum_ok);
         let search_ns = stopwatch.lap();
         append(out, &counter);
-        for (chain, digit) in wots::digits_from_words(&words).into_iter().enumerate() {
+        for (chain, digit) in digits.into_iter().enumerate() {
             append(out, &self.secret_chain(key, chain, digit)[..]);
         }
         (search_ns, u32::from_be_bytes(counter).saturating_add(1))
@@ -500,7 +465,7 @@ impl SigningKey {
             mac.update(&key.tree_node(h as u32, 1));
             let last = levels.len() - 1;
             let pair = &mut levels[last];
-            let mut tag = [0; 64];
+            let mut tag = Zeroizing::new([0; 64]);
             mac.finalize_into(&mut tag);
             pair.push(tag[..N].try_into().unwrap());
             let parent = self
@@ -550,7 +515,7 @@ fn update_parts(mac: &mut KeyedBlake2b, message_with_context: &MessageWithContex
     mac.update(message);
 }
 
-/// The rule an honest signer applies in every layer: the leading bit clear and the digits at
+/// The rule an honest signer applies in every layer: the required prefix and the digits at
 /// the required sum.
 fn honest_counter(_layer: usize, clear: bool, sum: u32) -> bool {
     clear && sum == WOTS_DIGIT_SUM

@@ -1,9 +1,9 @@
 //! Hash functions, hash addresses and the Merkle path fold shared by signing and verification.
-use crate::blake2_core::{Blake2b, Blake2s};
-use crate::params::{
+use super::params::{
     DIGEST_PERSONALIZATION, FORS_HEIGHT, FORS_TREES, GRIND_BITS, HEIGHTS, MESSAGE_PERSONALIZATION,
     N, PERSONALIZATION_BYTES, PUBLIC_KEY_BYTES, TOTAL_HEIGHT,
 };
+use crate::blake2_core::{Blake2b, Blake2s};
 
 pub(crate) type Node = [u8; N];
 pub(crate) type Address = [u8; 22];
@@ -104,11 +104,11 @@ impl Hashes {
     /// can wipe the digest, including the bytes beyond the node.
     pub(crate) fn f_into(&self, address: Address, value: &Node, digest: &mut [u8; 32]) {
         #[cfg(feature = "trace")]
-        crate::trace::count_f();
+        super::trace::count_f();
         #[cfg(feature = "sign")]
-        let mut last = zeroize::Zeroizing::new([0; 42]);
+        let mut last = zeroize::Zeroizing::new([0; 22 + N]);
         #[cfg(not(feature = "sign"))]
-        let mut last = [0; 42];
+        let mut last = [0; 22 + N];
         last[..22].copy_from_slice(&address);
         last[22..].copy_from_slice(value);
         self.short.finalize_into(&last[..], digest);
@@ -117,11 +117,11 @@ impl Hashes {
     /// H hashes the address and both children in one final BLAKE2s block.
     pub(crate) fn h(&self, address: Address, left: &Node, right: &Node) -> Node {
         #[cfg(feature = "trace")]
-        crate::trace::count_h();
-        let mut last = [0; 62];
+        super::trace::count_h();
+        let mut last = [0; 22 + 2 * N];
         last[..22].copy_from_slice(&address);
-        last[22..42].copy_from_slice(left);
-        last[42..].copy_from_slice(right);
+        last[22..22 + N].copy_from_slice(left);
+        last[22 + N..].copy_from_slice(right);
         let mut digest = [0; 32];
         self.short.finalize_into(&last, &mut digest);
         truncate(&digest)
@@ -130,7 +130,7 @@ impl Hashes {
     /// T compresses the FORS roots or WOTS chain ends with BLAKE2b-512.
     pub(crate) fn t(&self, address: Address, nodes: &[Node]) -> Node {
         #[cfg(feature = "trace")]
-        crate::trace::count_t(address.len() + nodes.len() * N);
+        super::trace::count_t(address.len() + nodes.len() * N);
         let mut long = self.long.clone();
         long.update(&address);
         long.update(nodes.as_flattened());
@@ -158,7 +158,7 @@ pub(crate) struct MessageDigest {
     pub fors_leaves: [u32; FORS_TREES],
     /// A signature is valid only if these bits are zero.
     pub grind: u32,
-    /// Index of the FORS key among the `2^32` bottom leaves.
+    /// Index of the FORS key among the bottom leaves.
     pub index: u32,
 }
 
@@ -196,7 +196,7 @@ pub(crate) struct MessageWithContext<'a> {
 }
 
 impl<'a> MessageWithContext<'a> {
-    /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](crate::params::MAX_CONTEXT_BYTES).
+    /// `None` if the context is longer than [`MAX_CONTEXT_BYTES`](super::params::MAX_CONTEXT_BYTES).
     pub(crate) fn new(context: &'a [u8], message: &'a [u8]) -> Option<Self> {
         Some(Self {
             header: [0, u8::try_from(context.len()).ok()?],
@@ -229,7 +229,7 @@ pub(crate) fn inner_hash(
 }
 
 /// The message digest D: BLAKE2b-512, personalized for the second stage, over the randomizer, the
-/// public seed and the first stage. Its input is always 104 bytes, one block.
+/// public seed and the first stage. Its input is always one block.
 pub(crate) fn message_hash(
     randomizer: &Node,
     public_key: &[u8; PUBLIC_KEY_BYTES],
@@ -249,7 +249,7 @@ pub(crate) fn message_digest(
     message_with_context: MessageWithContext,
 ) -> MessageDigest {
     #[cfg(feature = "trace")]
-    crate::trace::count_message_digest();
+    super::trace::count_message_digest();
     let digest = message_hash(randomizer, public_key, message_with_context);
     let fors_bits = FORS_TREES * FORS_HEIGHT;
     MessageDigest {

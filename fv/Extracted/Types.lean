@@ -105,38 +105,38 @@ structure zeroize.DefaultIsZeroes (Self : Type _) where
 def zeroize.Zeroizing (Z : Type _) := Z
 
 /-- [zpq_blake2_160::backend::KeyedBlake2b]
-    Source: 'src/backend.rs', lines 9:0-9:40 -/
+    Source: 'src/common/backend.rs', lines 9:0-9:40 -/
 @[reducible]
 def backend.KeyedBlake2b := blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::Reader]
-    Source: 'src/hash.rs', lines 285:0-285:43 -/
+    Source: 'src/common/hash.rs', lines 285:0-285:43 -/
 @[reducible]
 def hash.Reader := Slice Std.U8
 
 /-- [zpq_blake2_160::hash::Hashes]
-    Source: 'src/hash.rs', lines 70:0-74:1 -/
+    Source: 'src/common/hash.rs', lines 70:0-74:1 -/
 structure hash.Hashes where
   pk_seed : Array Std.U8 20#usize
   short : blake2_core.Blake2s
   long : blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::MessageDigest]
-    Source: 'src/hash.rs', lines 157:0-163:1 -/
+    Source: 'src/common/hash.rs', lines 157:0-163:1 -/
 structure hash.MessageDigest where
   fors_leaves : Array Std.U32 18#usize
   grind : Std.U32
   index : Std.U32
 
 /-- [zpq_blake2_160::hash::Position]
-    Source: 'src/hash.rs', lines 29:0-33:1 -/
+    Source: 'src/common/hash.rs', lines 29:0-33:1 -/
 structure hash.Position where
   layer : Std.Usize
   tree : Std.U32
   leaf : Std.U32
 
 /-- [zpq_blake2_160::hash::Kind]
-    Source: 'src/hash.rs', lines 15:0-25:1 -/
+    Source: 'src/common/hash.rs', lines 15:0-25:1 -/
 @[discriminant isize]
 inductive hash.Kind where
 | WotsChain : hash.Kind
@@ -148,52 +148,52 @@ inductive hash.Kind where
 | ForsSecret : hash.Kind
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{closure}]
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 @[reducible]
 def fors.public_key_from_signature.closure := hash.Position
 
 /-- [zpq_blake2_160::hash::bits::{closure}]
-    Source: 'src/hash.rs', lines 151:35-153:5 -/
+    Source: 'src/common/hash.rs', lines 151:35-153:5 -/
 @[reducible]
 def hash.bits.closure := Slice Std.U8
 
 /-- [zpq_blake2_160::hash::PersonalizedBlake2b512]
-    Source: 'src/hash.rs', lines 167:0-167:50 -/
+    Source: 'src/common/hash.rs', lines 167:0-167:50 -/
 @[reducible]
 def hash.PersonalizedBlake2b512 := blake2_core.Blake2b
 
 /-- [zpq_blake2_160::hash::MessageWithContext]
-    Source: 'src/hash.rs', lines 191:0-196:1 -/
+    Source: 'src/common/hash.rs', lines 191:0-196:1 -/
 structure hash.MessageWithContext where
   header : Array Std.U8 2#usize
   context : Slice Std.U8
   message : Slice Std.U8
 
 /-- [zpq_blake2_160::hash::message_digest::{closure}]
-    Source: 'src/hash.rs', lines 256:42-256:95 -/
+    Source: 'src/common/hash.rs', lines 256:42-256:95 -/
 @[reducible]
 def hash.message_digest.closure := Array Std.U8 64#usize
 
-/-- [zpq_blake2_160::sign::Error]
-    Source: 'src/sign.rs', lines 29:0-32:1
+/-- [zpq_blake2_160::mode::Error]
+    Source: 'src/common/mode.rs', lines 4:0-7:1
     Visibility: public -/
 @[discriminant isize]
-inductive sign.Error where
-| ContextTooLong : sign.Error
+inductive mode.Error where
+| ContextTooLong : mode.Error
 
-/-- [zpq_blake2_160::sign::KeyMode]
-    Source: 'src/sign.rs', lines 47:0-50:1
+/-- [zpq_blake2_160::mode::KeyMode]
+    Source: 'src/common/mode.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant u8]
-inductive sign.KeyMode where
-| Regular : sign.KeyMode
-| Custody : sign.KeyMode
+inductive mode.KeyMode where
+| Regular : mode.KeyMode
+| Custody : mode.KeyMode
 
 /-- [zpq_blake2_160::sign::SigningKey]
-    Source: 'src/sign.rs', lines 83:0-90:1
+    Source: 'src/common/sign.rs', lines 58:0-65:1
     Visibility: public -/
 structure sign.SigningKey where
-  mode : sign.KeyMode
+  mode : mode.KeyMode
   sk_seed : Array Std.U8 20#usize
   sk_prf : Array Std.U8 20#usize
   public_key : Array Std.U8 40#usize
@@ -201,18 +201,18 @@ structure sign.SigningKey where
   top : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize))
 
 /-- [zpq_blake2_160::trace::NoClock]
-    Source: 'src/trace.rs', lines 205:0-205:26 -/
+    Source: 'src/common/trace.rs', lines 201:0-201:26 -/
 @[reducible]
 def trace.NoClock := Unit
 
 /-- [zpq_blake2_160::trace::Nanos]
-    Source: 'src/trace.rs', lines 105:0-105:17
+    Source: 'src/common/trace.rs', lines 102:0-102:17
     Visibility: public -/
 @[reducible]
 def trace.Nanos := Unit
 
 /-- [zpq_blake2_160::trace::TreeTrace]
-    Source: 'src/trace.rs', lines 114:0-121:1
+    Source: 'src/common/trace.rs', lines 111:0-118:1
     Visibility: public -/
 structure trace.TreeTrace where
   leaves_ns : trace.Nanos
@@ -220,7 +220,7 @@ structure trace.TreeTrace where
   pruned_ns : trace.Nanos
 
 /-- [zpq_blake2_160::trace::SignTrace]
-    Source: 'src/trace.rs', lines 134:0-151:1
+    Source: 'src/common/trace.rs', lines 131:0-148:1
     Visibility: public -/
 structure trace.SignTrace where
   randomizer_ns : trace.Nanos
@@ -233,65 +233,65 @@ structure trace.SignTrace where
   paths_ns : trace.Nanos
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}]
-    Source: 'src/sign.rs', lines 520:19-527:9 -/
+    Source: 'src/common/sign.rs', lines 485:19-492:9 -/
 @[reducible]
 def sign.SigningKey.leaves.closure := Unit
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}]
-    Source: 'src/sign.rs', lines 440:33-440:87 -/
+    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
 def sign.SigningKey.wots_public_key.closure := sign.SigningKey × hash.Position
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}]
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure := hash.Position
 
-/-- [zpq_blake2_160::wots::digits_from_words::{closure}]
-    Source: 'src/wots.rs', lines 115:25-120:5 -/
+/-- [zpq_blake2_160::digits::find_counter::{closure}]
+    Source: 'src/digits.rs', lines 121:18-129:9 -/
+def digits.find_counter.closure (T0 : Type _) :=
+  hash.Hashes × hash.Position × Array Std.U8 20#usize × T0
+
+/-- [zpq_blake2_160::digits::DigitSearch]
+    Source: 'src/digits.rs', lines 40:0-40:39 -/
 @[reducible]
-def wots.digits_from_words.closure := Array Std.U32 5#usize
+def digits.DigitSearch := blake2_core.Blake2s
 
-/-- [zpq_blake2_160::wots::digits_from_words::{closure}::{closure}]
-    Source: 'src/wots.rs', lines 117:49-119:9 -/
+/-- [zpq_blake2_160::digits::find_counter::{closure}::{closure}]
+    Source: 'src/digits.rs', lines 124:36-128:13 -/
+def digits.find_counter.closure.closure (T0 : Type _) :=
+  digits.DigitSearch × T0 × Array Std.U8 2#usize
+
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{closure}]
+    Source: 'src/digits.rs', lines 66:41-68:9 -/
 @[reducible]
-def wots.digits_from_words.closure.closure := Array Std.U32 5#usize
+def digits.DigitSearch.try_counter.closure := Array Std.U8 32#usize
 
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}]
-    Source: 'src/sign.rs', lines 459:22-467:13 -/
-def sign.SigningKey.wots_sign.closure (T0 : Type _) :=
-  sign.SigningKey × hash.Position × Array Std.U8 20#usize × T0
-
-/-- [zpq_blake2_160::wots::DigitSearch]
-    Source: 'src/wots.rs', lines 50:0-50:39 -/
+/-- [zpq_blake2_160::digits::digits_from_words::{closure}]
+    Source: 'src/digits.rs', lines 105:25-110:5 -/
 @[reducible]
-def wots.DigitSearch := blake2_core.Blake2s
+def digits.digits_from_words.closure := Array Std.U32 5#usize
 
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{closure}]
-    Source: 'src/sign.rs', lines 462:40-466:17 -/
-def sign.SigningKey.wots_sign.closure.closure (T0 : Type _) :=
-  wots.DigitSearch × T0 × Array Std.U8 2#usize
-
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{closure}]
-    Source: 'src/wots.rs', lines 76:41-78:9 -/
+/-- [zpq_blake2_160::digits::digits_from_words::{closure}::{closure}]
+    Source: 'src/digits.rs', lines 107:49-109:9 -/
 @[reducible]
-def wots.DigitSearch.try_counter.closure := Array Std.U8 32#usize
+def digits.digits_from_words.closure.closure := Array Std.U32 5#usize
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}]
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 def sign.SigningKey.sign_choosing.closure (T0 : Type _) := T0 × Std.Usize
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}]
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 @[reducible]
 def sign.SigningKey.sign.closure := Unit
 
-/-- [zpq_blake2_160::wots::digits::{closure}]
-    Source: 'src/wots.rs', lines 28:38-34:5 -/
+/-- [zpq_blake2_160::digits::digits::{closure}]
+    Source: 'src/digits.rs', lines 22:38-28:5 -/
 @[reducible]
-def wots.digits.closure := Array Std.U8 32#usize
+def digits.digits.closure := Array Std.U8 32#usize
 
 /-- [zpq_blake2_160::verify::verify_sized::{closure}]
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 @[reducible]
 def verify.verify_sized.closure := hash.Position
 

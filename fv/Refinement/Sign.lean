@@ -4,7 +4,7 @@ import Refinement.SignLayers
 # Refinement of the signer
 
 `signingKey_sign_eq` proves the statement `SignRefines` of `Refinement/Theorems.lean`: for every
-built key and every message and context, `SigningKey::sign` in `src/sign.rs` returns the encoding
+built key and every message and context, `SigningKey::sign` in `src/common/sign.rs` returns the encoding
 of the signature of `BonsaiSpec.Concrete.sign`, returns `Err(ContextTooLong)` when the
 specification refuses the context, and panics when the specification ends with an exhausted
 counter search.
@@ -36,7 +36,7 @@ open zpq_blake2_160
 /-! ## The signature after the randomizer -/
 
 /-- `SIGNATURE_BYTES` evaluates to 7,812 without overflow. -/
-theorem signature_bytes : params.SIGNATURE_BYTES = ok 7812#usize := by
+theorem signature_bytes : layout.SIGNATURE_BYTES = ok 7812#usize := by
   apply eq_ok_of_spec
   simp only [global_simps]
   step*
@@ -307,7 +307,7 @@ theorem sign_closure_call (layer : Usize) (clear : Bool) (sum : U32) :
 /-- `SigningKey::sign` with a context of more than 255 bytes returns `Err(ContextTooLong)`. -/
 theorem signingKey_sign_contextTooLong (key : sign.SigningKey) (message context : Slice U8)
     (h : 255 < context.length) :
-    sign.SigningKey.sign key message context = ok (.Err sign.Error.ContextTooLong) := by
+    sign.SigningKey.sign key message context = ok (.Err mode.Error.ContextTooLong) := by
   have h' : ¬ context.length ≤ 255 := by omega
   simp [sign.SigningKey.sign, MessageWithContext.new_eq, h', core.option.Option.ok_or,
     core.result.Result.Insts.CoreOpsTry.branch,
@@ -349,7 +349,7 @@ theorem signingKey_sign_eq (key : sign.SigningKey) (message context : Slice U8)
         sign.SigningKey.sign key message context = ok (.Ok signature) ∧
         ofArray signature = σ.encode
     | .error .contextTooLong =>
-      sign.SigningKey.sign key message context = ok (.Err sign.Error.ContextTooLong)
+      sign.SigningKey.sign key message context = ok (.Err mode.Error.ContextTooLong)
     | .error .counterExhausted =>
       sign.SigningKey.sign key message context = fail .panic := by
   by_cases hc : context.length ≤ 255

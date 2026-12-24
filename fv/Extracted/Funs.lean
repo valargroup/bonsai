@@ -233,15 +233,20 @@ def zeroize.Zeroizing.Insts.CoreOpsDerefDerefMut.deref_mut
   ok (self, back)
 
 /-- [zpq_blake2_160::backend::{impl core::clone::Clone for zpq_blake2_160::backend::KeyedBlake2b}::clone]:
-    Source: 'src/backend.rs', lines 8:9-8:14
+    Source: 'src/common/backend.rs', lines 8:9-8:14
     Visibility: public -/
 def backend.KeyedBlake2b.Insts.CoreCloneClone.clone
   (self : backend.KeyedBlake2b) : Result backend.KeyedBlake2b := do
   let bb ← blake2_core.Blake2b.Insts.CoreCloneClone.clone self
   ok bb
 
+/-- [zpq_blake2_160::params::N]
+    Source: 'src/params.rs', lines 20:0-20:24
+    Visibility: public -/
+@[global_simps, irreducible] def params.N : Std.Usize := 20#usize
+
 /-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::update]:
-    Source: 'src/backend.rs', lines 35:4-37:5 -/
+    Source: 'src/common/backend.rs', lines 36:4-38:5 -/
 def backend.KeyedBlake2b.update
   (self : backend.KeyedBlake2b) (input : Slice Std.U8) :
   Result backend.KeyedBlake2b
@@ -250,20 +255,22 @@ def backend.KeyedBlake2b.update
   ok bb
 
 /-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::personalized]:
-    Source: 'src/backend.rs', lines 21:4-33:5 -/
+    Source: 'src/common/backend.rs', lines 21:4-34:5 -/
 def backend.KeyedBlake2b.personalized
   (key : Slice Std.U8) (personalization : Slice Std.U8)
   («prefix» : Slice Std.U8) :
   Result backend.KeyedBlake2b
   := do
   let i := Slice.len key
-  let b ← match i.val with
-            | 20 => ok true
-            | 40 => ok true
-            | _ => ok false
-  massert b
-  let b1 ← core.slice.Slice.is_empty «prefix»
-  massert (¬ b1)
+  if i = params.N
+  then ok ()
+  else
+    do
+    let i1 := Slice.len key
+    let i2 ← 2#usize * params.N
+    massert (i1 = i2)
+  let b ← core.slice.Slice.is_empty «prefix»
+  massert (¬ b)
   let i1 := Slice.len key
   let state ← blake2_core.Blake2b.new i1 personalization
   let a := Array.repeat 128#usize 0#u8
@@ -283,7 +290,7 @@ def backend.KeyedBlake2b.personalized
   backend.KeyedBlake2b.update state1 «prefix»
 
 /-- [zpq_blake2_160::backend::{zpq_blake2_160::backend::KeyedBlake2b}::finalize_into]:
-    Source: 'src/backend.rs', lines 40:4-42:5 -/
+    Source: 'src/common/backend.rs', lines 41:4-43:5 -/
 def backend.KeyedBlake2b.finalize_into
   (self : backend.KeyedBlake2b) (tag : Array Std.U8 64#usize) :
   Result (backend.KeyedBlake2b × (Array Std.U8 64#usize))
@@ -292,22 +299,17 @@ def backend.KeyedBlake2b.finalize_into
   ok (bb, tag1)
 
 /-- [zpq_blake2_160::params::FORS_HEIGHT]
-    Source: 'src/params.rs', lines 9:0-9:34
+    Source: 'src/params.rs', lines 25:0-25:34
     Visibility: public -/
 @[global_simps, irreducible] def params.FORS_HEIGHT : Std.Usize := 10#usize
 
 /-- [zpq_blake2_160::params::FORS_TREES]
-    Source: 'src/params.rs', lines 7:0-7:33
+    Source: 'src/params.rs', lines 23:0-23:33
     Visibility: public -/
 @[global_simps, irreducible] def params.FORS_TREES : Std.Usize := 18#usize
 
-/-- [zpq_blake2_160::params::N]
-    Source: 'src/params.rs', lines 4:0-4:24
-    Visibility: public -/
-@[global_simps, irreducible] def params.N : Std.Usize := 20#usize
-
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Reader<'a>}::take]:
-    Source: 'src/hash.rs', lines 288:4-292:5 -/
+    Source: 'src/common/hash.rs', lines 288:4-292:5 -/
 def hash.Reader.take
   (self : hash.Reader) (len : Std.Usize) :
   Result ((Slice Std.U8) × hash.Reader)
@@ -316,7 +318,7 @@ def hash.Reader.take
   ok (head, rest)
 
 /-- [zpq_blake2_160::hash::truncate]:
-    Source: 'src/hash.rs', lines 143:0-147:1 -/
+    Source: 'src/common/hash.rs', lines 143:0-147:1 -/
 def hash.truncate
   (digest : Slice Std.U8) : Result (Array Std.U8 20#usize) := do
   let node := Array.repeat 20#usize 0#u8
@@ -328,7 +330,7 @@ def hash.truncate
   ok (to_slice_mut_back s2)
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Reader<'a>}::node]:
-    Source: 'src/hash.rs', lines 294:4-296:5 -/
+    Source: 'src/common/hash.rs', lines 294:4-296:5 -/
 def hash.Reader.node
   (self : hash.Reader) : Result ((Array Std.U8 20#usize) × hash.Reader) := do
   let (s, self1) ← hash.Reader.take self params.N
@@ -336,7 +338,7 @@ def hash.Reader.node
   ok (a, self1)
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Hashes}::h]:
-    Source: 'src/hash.rs', lines 118:4-128:5 -/
+    Source: 'src/common/hash.rs', lines 118:4-128:5 -/
 def hash.Hashes.h
   (self : hash.Hashes) (address : Array Std.U8 22#usize)
   (left : Array Std.U8 20#usize) (right : Array Std.U8 20#usize) :
@@ -350,17 +352,18 @@ def hash.Hashes.h
   let s1 ← lift (Array.to_slice address)
   let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
   let last1 := index_mut_back s2
+  let i ← 22#usize + params.N
   let (s3, index_mut_back1) ←
     core.array.Array.index_mut (core.ops.index.IndexMutSlice
       (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) last1
-      { start := 22#usize, «end» := 42#usize }
+      { start := 22#usize, «end» := i }
   let s4 ← lift (Array.to_slice left)
   let s5 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s3 s4
   let last2 := index_mut_back1 s5
   let (s6, index_mut_back2) ←
     core.array.Array.index_mut (core.ops.index.IndexMutSlice
       (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)) last2
-      { start := 42#usize }
+      { start := i }
   let s7 ← lift (Array.to_slice right)
   let s8 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s6 s7
   let digest := Array.repeat 32#usize 0#u8
@@ -371,7 +374,7 @@ def hash.Hashes.h
   hash.truncate s10
 
 /-- [zpq_blake2_160::hash::fold_path]: loop body 0:
-    Source: 'src/hash.rs', lines 271:4-280:5 -/
+    Source: 'src/common/hash.rs', lines 271:4-280:5 -/
 @[rust_loop_body]
 def hash.fold_path_loop.body
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -413,7 +416,7 @@ def hash.fold_path_loop.body
     ok (cont (iter1, node1, index1))
 
 /-- [zpq_blake2_160::hash::fold_path]: loop 0:
-    Source: 'src/hash.rs', lines 271:4-280:5 -/
+    Source: 'src/common/hash.rs', lines 271:4-280:5 -/
 @[rust_loop]
 def hash.fold_path_loop
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -430,7 +433,7 @@ def hash.fold_path_loop
     (iter, node, index)
 
 /-- [zpq_blake2_160::hash::fold_path]:
-    Source: 'src/hash.rs', lines 264:0-282:1 -/
+    Source: 'src/common/hash.rs', lines 264:0-282:1 -/
 def hash.fold_path
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
   core.ops.function.Fn T0 (Std.U32 × Std.U32) (Array Std.U8 22#usize))
@@ -449,7 +452,7 @@ def hash.fold_path
     node index address_at
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Hashes}::f_into]:
-    Source: 'src/hash.rs', lines 105:4-115:5 -/
+    Source: 'src/common/hash.rs', lines 105:4-115:5 -/
 def hash.Hashes.f_into
   (self : hash.Hashes) (address : Array Std.U8 22#usize)
   (value : Array Std.U8 20#usize) (digest : Array Std.U8 32#usize) :
@@ -484,7 +487,7 @@ def hash.Hashes.f_into
   blake2_core.Blake2s.finalize_into self.short s6 digest
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Hashes}::f]:
-    Source: 'src/hash.rs', lines 94:4-101:5 -/
+    Source: 'src/common/hash.rs', lines 94:4-101:5 -/
 def hash.Hashes.f
   (self : hash.Hashes) (address : Array Std.U8 22#usize)
   (value : Array Std.U8 20#usize) :
@@ -503,7 +506,7 @@ def hash.Hashes.f
   hash.truncate s
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Position}::address]:
-    Source: 'src/hash.rs', lines 47:4-56:5 -/
+    Source: 'src/common/hash.rs', lines 47:4-56:5 -/
 def hash.Position.address
   (self : hash.Position) (kind : hash.Kind) (words : Array Std.U32 3#usize) :
   Result (Array Std.U8 22#usize)
@@ -552,7 +555,7 @@ def hash.Position.address
   ok (index_mut_back3 s11)
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Position}::fors_node]:
-    Source: 'src/hash.rs', lines 64:4-66:5 -/
+    Source: 'src/common/hash.rs', lines 64:4-66:5 -/
 def hash.Position.fors_node
   (self : hash.Position) (height : Std.U32) (index : Std.U32) :
   Result (Array Std.U8 22#usize)
@@ -561,14 +564,14 @@ def hash.Position.fors_node
     (Array.make 3#usize [ self.leaf, height, index ])
 
 /-- [zpq_blake2_160::params::HEIGHTS]
-    Source: 'src/params.rs', lines 14:0-14:43
+    Source: 'src/params.rs', lines 30:0-30:43
     Visibility: public -/
 @[global_simps, irreducible]
 def params.HEIGHTS : Array Std.Usize 3#usize :=
   Array.make 3#usize [ 8#usize, 8#usize, 16#usize ]
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Position}::new]:
-    Source: 'src/hash.rs', lines 37:4-44:5 -/
+    Source: 'src/common/hash.rs', lines 37:4-44:5 -/
 def hash.Position.new
   (layer : Std.Usize) (index : Std.U32) : Result hash.Position := do
   let height ← Array.index_usize params.HEIGHTS layer
@@ -579,7 +582,7 @@ def hash.Position.new
   ok { layer, tree := i, leaf := i3 }
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Hashes}::t]:
-    Source: 'src/hash.rs', lines 131:4-140:5 -/
+    Source: 'src/common/hash.rs', lines 131:4-140:5 -/
 def hash.Hashes.t
   (self : hash.Hashes) (address : Array Std.U8 22#usize)
   (nodes : Slice (Array Std.U8 20#usize)) :
@@ -596,7 +599,7 @@ def hash.Hashes.t
   hash.truncate s2
 
 /-- [zpq_blake2_160::fors::compress_roots]:
-    Source: 'src/fors.rs', lines 29:0-31:1 -/
+    Source: 'src/common/fors.rs', lines 29:0-31:1 -/
 def fors.compress_roots
   (hashes : hash.Hashes) (key : hash.Position)
   (roots : Array (Array Std.U8 20#usize) 18#usize) :
@@ -609,13 +612,13 @@ def fors.compress_roots
   hash.Hashes.t hashes a s
 
 /-- [zpq_blake2_160::fors::first_leaf]:
-    Source: 'src/fors.rs', lines 25:0-27:1 -/
+    Source: 'src/common/fors.rs', lines 25:0-27:1 -/
 def fors.first_leaf (tree : Std.Usize) : Result Std.U32 := do
   let i ← lift (UScalar.cast .U32 tree)
   i <<< params.FORS_HEIGHT
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call]:
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822.call
   (c : fors.public_key_from_signature.closure)
@@ -626,7 +629,7 @@ def
   hash.Position.fors_node c height index
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_mut]:
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822.call_mut
   (state : fors.public_key_from_signature.closure)
@@ -639,7 +642,7 @@ def
   ok (a, state)
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_once]:
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822.call_once
   (c : fors.public_key_from_signature.closure) (p : (Std.U32 × Std.U32)) :
@@ -651,7 +654,7 @@ def
   ok a
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
@@ -662,7 +665,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822
@@ -675,7 +678,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::fors::public_key_from_signature::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::fors::public_key_from_signature::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: 'src/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
 @[reducible]
 def
   fors.public_key_from_signature.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822
@@ -688,7 +691,7 @@ def
 }
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]: loop body 0:
-    Source: 'src/fors.rs', lines 13:4-20:5 -/
+    Source: 'src/common/fors.rs', lines 13:4-20:5 -/
 @[rust_loop_body]
 def fors.public_key_from_signature_loop.body
   (hashes : hash.Hashes) (a : Array Std.U32 18#usize) (key : hash.Position)
@@ -719,7 +722,7 @@ def fors.public_key_from_signature_loop.body
     ok (cont (iter1, signature2, a4))
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]: loop 0:
-    Source: 'src/fors.rs', lines 13:4-20:5 -/
+    Source: 'src/common/fors.rs', lines 13:4-20:5 -/
 @[rust_loop]
 def fors.public_key_from_signature_loop
   (iter : core.ops.range.Range Std.Usize) (hashes : hash.Hashes)
@@ -734,7 +737,7 @@ def fors.public_key_from_signature_loop
     (iter, signature, roots)
 
 /-- [zpq_blake2_160::fors::public_key_from_signature]:
-    Source: 'src/fors.rs', lines 6:0-22:1 -/
+    Source: 'src/common/fors.rs', lines 6:0-22:1 -/
 def fors.public_key_from_signature
   (hashes : hash.Hashes) (digest : hash.MessageDigest)
   (signature : hash.Reader) :
@@ -751,7 +754,7 @@ def fors.public_key_from_signature
   ok (a1, s)
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Position}::tree_node]:
-    Source: 'src/hash.rs', lines 59:4-61:5 -/
+    Source: 'src/common/hash.rs', lines 59:4-61:5 -/
 def hash.Position.tree_node
   (self : hash.Position) (height : Std.U32) (index : Std.U32) :
   Result (Array Std.U8 22#usize)
@@ -760,7 +763,7 @@ def hash.Position.tree_node
     (Array.make 3#usize [ 0#u32, height, index ])
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::Hashes}::new]:
-    Source: 'src/hash.rs', lines 77:4-91:5 -/
+    Source: 'src/common/hash.rs', lines 77:4-91:5 -/
 def hash.Hashes.new
   (pk_seed : Array Std.U8 20#usize) : Result hash.Hashes := do
   let padded := Array.repeat 128#usize 0#u8
@@ -786,7 +789,7 @@ def hash.Hashes.new
   ok { pk_seed, short := short1, long := long1 }
 
 /-- [zpq_blake2_160::hash::bits::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::hash::bits::{closure}<'_0, '_1>}::call_mut]:
-    Source: 'src/hash.rs', lines 151:35-153:5 -/
+    Source: 'src/common/hash.rs', lines 151:35-153:5 -/
 def hash.bits.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
   (c : hash.bits.closure) (tupled_args : (Std.U32 × Std.Usize)) :
   Result (Std.U32 × hash.bits.closure)
@@ -804,7 +807,7 @@ def hash.bits.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
   ok (i8, c)
 
 /-- [zpq_blake2_160::hash::bits::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::hash::bits::{closure}<'_0, '_1>}::call_once]:
-    Source: 'src/hash.rs', lines 151:35-153:5 -/
+    Source: 'src/common/hash.rs', lines 151:35-153:5 -/
 def hash.bits.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
   (c : hash.bits.closure) (p : (Std.U32 × Std.Usize)) : Result Std.U32 := do
   let (i, _) ←
@@ -812,7 +815,7 @@ def hash.bits.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
   ok i
 
 /-- Trait implementation: [zpq_blake2_160::hash::bits::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::hash::bits::{closure}<'_0, '_1>}]
-    Source: 'src/hash.rs', lines 151:35-153:5 -/
+    Source: 'src/common/hash.rs', lines 151:35-153:5 -/
 @[reducible]
 def hash.bits.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32 :
   core.ops.function.FnOnce hash.bits.closure (Std.U32 × Std.Usize) Std.U32
@@ -822,7 +825,7 @@ def hash.bits.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32 :
 }
 
 /-- Trait implementation: [zpq_blake2_160::hash::bits::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::hash::bits::{closure}<'_0, '_1>}]
-    Source: 'src/hash.rs', lines 151:35-153:5 -/
+    Source: 'src/common/hash.rs', lines 151:35-153:5 -/
 @[reducible]
 def hash.bits.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32 :
   core.ops.function.FnMut hash.bits.closure (Std.U32 × Std.Usize) Std.U32 := {
@@ -832,7 +835,7 @@ def hash.bits.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32 :
 }
 
 /-- [zpq_blake2_160::hash::bits]:
-    Source: 'src/hash.rs', lines 150:0-154:1 -/
+    Source: 'src/common/hash.rs', lines 150:0-154:1 -/
 def hash.bits
   (data : Slice Std.U8) (start : Std.Usize) (count : Std.Usize) :
   Result Std.U32
@@ -844,7 +847,7 @@ def hash.bits
     { start, «end» := i } 0#u32 data
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::PersonalizedBlake2b512}::new]:
-    Source: 'src/hash.rs', lines 170:4-172:5 -/
+    Source: 'src/common/hash.rs', lines 170:4-172:5 -/
 def hash.PersonalizedBlake2b512.new
   (personalization : Array Std.U8 16#usize) :
   Result hash.PersonalizedBlake2b512
@@ -854,7 +857,7 @@ def hash.PersonalizedBlake2b512.new
   ok bb
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::PersonalizedBlake2b512}::chain_update]:
-    Source: 'src/hash.rs', lines 174:4-177:5 -/
+    Source: 'src/common/hash.rs', lines 174:4-177:5 -/
 def hash.PersonalizedBlake2b512.chain_update
   (self : hash.PersonalizedBlake2b512) (input : Slice Std.U8) :
   Result hash.PersonalizedBlake2b512
@@ -863,7 +866,7 @@ def hash.PersonalizedBlake2b512.chain_update
   ok bb
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::PersonalizedBlake2b512}::finalize]:
-    Source: 'src/hash.rs', lines 179:4-183:5 -/
+    Source: 'src/common/hash.rs', lines 179:4-183:5 -/
 def hash.PersonalizedBlake2b512.finalize
   (self : hash.PersonalizedBlake2b512) : Result (Array Std.U8 64#usize) := do
   let out := Array.repeat 64#usize 0#u8
@@ -871,7 +874,7 @@ def hash.PersonalizedBlake2b512.finalize
   ok out1
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::MessageWithContext<'a>}::new]:
-    Source: 'src/hash.rs', lines 200:4-206:5 -/
+    Source: 'src/common/hash.rs', lines 200:4-206:5 -/
 def hash.MessageWithContext.new
   (context : Slice Std.U8) (message : Slice Std.U8) :
   Result (Option hash.MessageWithContext)
@@ -889,7 +892,7 @@ def hash.MessageWithContext.new
       hash.MessageWithContext residual
 
 /-- [zpq_blake2_160::hash::{zpq_blake2_160::hash::MessageWithContext<'a>}::parts_in_order]:
-    Source: 'src/hash.rs', lines 209:4-211:5 -/
+    Source: 'src/common/hash.rs', lines 209:4-211:5 -/
 def hash.MessageWithContext.parts_in_order
   (self : hash.MessageWithContext) :
   Result (Array (Slice Std.U8) 3#usize)
@@ -897,17 +900,17 @@ def hash.MessageWithContext.parts_in_order
   let s ← lift (Array.to_slice self.header)
   ok (Array.make 3#usize [ s, self.context, self.message ])
 
-/-- [zpq_blake2_160::params::MESSAGE_PERSONALIZATION]
-    Source: 'src/params.rs', lines 67:0-68:32 -/
+/-- [zpq_blake2_160::layout::MESSAGE_PERSONALIZATION]
+    Source: 'src/common/layout.rs', lines 47:0-48:32 -/
 @[global_simps, irreducible]
-def params.MESSAGE_PERSONALIZATION : Array Std.U8 16#usize :=
+def layout.MESSAGE_PERSONALIZATION : Array Std.U8 16#usize :=
   Array.make 16#usize [
     90#u8, 80#u8, 81#u8, 77#u8, 83#u8, 71#u8, 118#u8, 49#u8, 0#u8, 0#u8, 0#u8,
     0#u8, 0#u8, 0#u8, 0#u8, 0#u8
     ]
 
 /-- [zpq_blake2_160::hash::inner_hash]:
-    Source: 'src/hash.rs', lines 216:0-229:1 -/
+    Source: 'src/common/hash.rs', lines 216:0-229:1 -/
 def hash.inner_hash
   (randomizer : Array Std.U8 20#usize) (public_key : Array Std.U8 40#usize)
   (message_with_context : hash.MessageWithContext) :
@@ -917,7 +920,7 @@ def hash.inner_hash
   let header ← Array.index_usize a 0#usize
   let context ← Array.index_usize a 1#usize
   let message ← Array.index_usize a 2#usize
-  let pbb ← hash.PersonalizedBlake2b512.new params.MESSAGE_PERSONALIZATION
+  let pbb ← hash.PersonalizedBlake2b512.new layout.MESSAGE_PERSONALIZATION
   let s ← lift (Array.to_slice randomizer)
   let pbb1 ← hash.PersonalizedBlake2b512.chain_update pbb s
   let s1 ← lift (Array.to_slice public_key)
@@ -927,23 +930,23 @@ def hash.inner_hash
   let pbb5 ← hash.PersonalizedBlake2b512.chain_update pbb4 message
   hash.PersonalizedBlake2b512.finalize pbb5
 
-/-- [zpq_blake2_160::params::DIGEST_PERSONALIZATION]
-    Source: 'src/params.rs', lines 70:0-70:100 -/
+/-- [zpq_blake2_160::layout::DIGEST_PERSONALIZATION]
+    Source: 'src/common/layout.rs', lines 50:0-50:100 -/
 @[global_simps, irreducible]
-def params.DIGEST_PERSONALIZATION : Array Std.U8 16#usize :=
+def layout.DIGEST_PERSONALIZATION : Array Std.U8 16#usize :=
   Array.make 16#usize [
     90#u8, 80#u8, 81#u8, 68#u8, 71#u8, 83#u8, 118#u8, 49#u8, 0#u8, 0#u8, 0#u8,
     0#u8, 0#u8, 0#u8, 0#u8, 0#u8
     ]
 
 /-- [zpq_blake2_160::hash::message_hash]:
-    Source: 'src/hash.rs', lines 233:0-243:1 -/
+    Source: 'src/common/hash.rs', lines 233:0-243:1 -/
 def hash.message_hash
   (randomizer : Array Std.U8 20#usize) (public_key : Array Std.U8 40#usize)
   (message_with_context : hash.MessageWithContext) :
   Result (Array Std.U8 64#usize)
   := do
-  let pbb ← hash.PersonalizedBlake2b512.new params.DIGEST_PERSONALIZATION
+  let pbb ← hash.PersonalizedBlake2b512.new layout.DIGEST_PERSONALIZATION
   let s ← lift (Array.to_slice randomizer)
   let pbb1 ← hash.PersonalizedBlake2b512.chain_update pbb s
   let s1 ←
@@ -957,17 +960,17 @@ def hash.message_hash
   hash.PersonalizedBlake2b512.finalize pbb3
 
 /-- [zpq_blake2_160::params::TOTAL_HEIGHT]
-    Source: 'src/params.rs', lines 16:0-16:35
+    Source: 'src/params.rs', lines 32:0-32:35
     Visibility: public -/
 @[global_simps, irreducible] def params.TOTAL_HEIGHT : Std.Usize := 32#usize
 
 /-- [zpq_blake2_160::params::GRIND_BITS]
-    Source: 'src/params.rs', lines 11:0-11:32
+    Source: 'src/params.rs', lines 27:0-27:32
     Visibility: public -/
 @[global_simps, irreducible] def params.GRIND_BITS : Std.Usize := 0#usize
 
 /-- [zpq_blake2_160::hash::message_digest::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::hash::message_digest::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'src/hash.rs', lines 256:42-256:95 -/
+    Source: 'src/common/hash.rs', lines 256:42-256:95 -/
 def
   hash.message_digest.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
   (c : hash.message_digest.closure) (tupled_args : Std.Usize) :
@@ -979,7 +982,7 @@ def
   ok (i1, c)
 
 /-- [zpq_blake2_160::hash::message_digest::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::hash::message_digest::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
-    Source: 'src/hash.rs', lines 256:42-256:95 -/
+    Source: 'src/common/hash.rs', lines 256:42-256:95 -/
 def
   hash.message_digest.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
   (c : hash.message_digest.closure) (i : Std.Usize) : Result Std.U32 := do
@@ -989,7 +992,7 @@ def
   ok i1
 
 /-- Trait implementation: [zpq_blake2_160::hash::message_digest::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::hash::message_digest::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/hash.rs', lines 256:42-256:95 -/
+    Source: 'src/common/hash.rs', lines 256:42-256:95 -/
 @[reducible]
 def hash.message_digest.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
   core.ops.function.FnOnce hash.message_digest.closure Std.Usize Std.U32 := {
@@ -998,7 +1001,7 @@ def hash.message_digest.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
 }
 
 /-- Trait implementation: [zpq_blake2_160::hash::message_digest::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::hash::message_digest::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/hash.rs', lines 256:42-256:95 -/
+    Source: 'src/common/hash.rs', lines 256:42-256:95 -/
 @[reducible]
 def hash.message_digest.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
   core.ops.function.FnMut hash.message_digest.closure Std.Usize Std.U32 := {
@@ -1009,7 +1012,7 @@ def hash.message_digest.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
 }
 
 /-- [zpq_blake2_160::hash::message_digest]:
-    Source: 'src/hash.rs', lines 246:0-260:1 -/
+    Source: 'src/common/hash.rs', lines 246:0-260:1 -/
 def hash.message_digest
   (randomizer : Array Std.U8 20#usize) (public_key : Array Std.U8 40#usize)
   (message_with_context : hash.MessageWithContext) :
@@ -1029,16 +1032,16 @@ def hash.message_digest
   ok { fors_leaves := a, grind := i1, index := i2 }
 
 /-- [zpq_blake2_160::params::LIVE_HEIGHTS]
-    Source: 'src/params.rs', lines 19:0-19:47
+    Source: 'src/params.rs', lines 35:0-35:47
     Visibility: public -/
 @[global_simps, irreducible]
 def params.LIVE_HEIGHTS : Array Std.Usize 3#usize :=
   Array.make 3#usize [ 7#usize, 7#usize, 9#usize ]
 
-/-- [zpq_blake2_160::params::PRUNED_POSITION_BITS]: loop body 1:
-    Source: 'src/params.rs', lines 30:8-33:9 -/
+/-- [zpq_blake2_160::layout::PRUNED_POSITION_BITS]: loop body 1:
+    Source: 'src/common/layout.rs', lines 16:8-19:9 -/
 @[rust_loop_body]
-def params.PRUNED_POSITION_BITS_loop0_loop0.body
+def layout.PRUNED_POSITION_BITS_loop0_loop0.body
   (layer : Std.Usize) (shift : Std.Usize) (mask : Std.U32) (bit : Std.Usize) :
   Result (ControlFlow (Std.U32 × Std.Usize) Std.U32)
   := do
@@ -1052,22 +1055,22 @@ def params.PRUNED_POSITION_BITS_loop0_loop0.body
     ok (cont (mask1, bit1))
   else ok (done mask)
 
-/-- [zpq_blake2_160::params::PRUNED_POSITION_BITS]: loop 1:
-    Source: 'src/params.rs', lines 30:8-33:9 -/
+/-- [zpq_blake2_160::layout::PRUNED_POSITION_BITS]: loop 1:
+    Source: 'src/common/layout.rs', lines 16:8-19:9 -/
 @[rust_loop]
-def params.PRUNED_POSITION_BITS_loop0_loop0
+def layout.PRUNED_POSITION_BITS_loop0_loop0
   (mask : Std.U32) (layer : Std.Usize) (shift : Std.Usize) (bit : Std.Usize) :
   Result Std.U32
   := do
   loop
-    (fun (mask1, bit1) => params.PRUNED_POSITION_BITS_loop0_loop0.body layer
+    (fun (mask1, bit1) => layout.PRUNED_POSITION_BITS_loop0_loop0.body layer
       shift mask1 bit1)
     (mask, bit)
 
-/-- [zpq_blake2_160::params::PRUNED_POSITION_BITS]: loop body 0:
-    Source: 'src/params.rs', lines 28:4-36:5 -/
+/-- [zpq_blake2_160::layout::PRUNED_POSITION_BITS]: loop body 0:
+    Source: 'src/common/layout.rs', lines 14:4-22:5 -/
 @[rust_loop_body]
-def params.PRUNED_POSITION_BITS_loop0.body
+def layout.PRUNED_POSITION_BITS_loop0.body
   (mask : Std.U32) (layer : Std.Usize) (shift : Std.Usize) :
   Result (ControlFlow (Std.U32 × Std.Usize × Std.Usize) Std.U32)
   := do
@@ -1076,148 +1079,143 @@ def params.PRUNED_POSITION_BITS_loop0.body
   if layer < i
   then
     let bit ← Array.index_usize params.LIVE_HEIGHTS layer
-    let mask1 ← params.PRUNED_POSITION_BITS_loop0_loop0 mask layer shift bit
+    let mask1 ← layout.PRUNED_POSITION_BITS_loop0_loop0 mask layer shift bit
     let i1 ← Array.index_usize params.HEIGHTS layer
     let shift1 ← shift + i1
     let layer1 ← layer + 1#usize
     ok (cont (mask1, layer1, shift1))
   else ok (done mask)
 
-/-- [zpq_blake2_160::params::PRUNED_POSITION_BITS]: loop 0:
-    Source: 'src/params.rs', lines 28:4-36:5 -/
+/-- [zpq_blake2_160::layout::PRUNED_POSITION_BITS]: loop 0:
+    Source: 'src/common/layout.rs', lines 14:4-22:5 -/
 @[rust_loop]
-def params.PRUNED_POSITION_BITS_loop0
+def layout.PRUNED_POSITION_BITS_loop0
   (mask : Std.U32) (layer : Std.Usize) (shift : Std.Usize) :
   Result Std.U32
   := do
   loop
-    (fun (mask1, layer1, shift1) => params.PRUNED_POSITION_BITS_loop0.body
+    (fun (mask1, layer1, shift1) => layout.PRUNED_POSITION_BITS_loop0.body
       mask1 layer1 shift1)
     (mask, layer, shift)
 
-/-- [zpq_blake2_160::params::PRUNED_POSITION_BITS]
-    Source: 'src/params.rs', lines 25:0-38:2 -/
+/-- [zpq_blake2_160::layout::PRUNED_POSITION_BITS]
+    Source: 'src/common/layout.rs', lines 11:0-24:2 -/
 @[global_simps, irreducible]
-def params.PRUNED_POSITION_BITS : Result Std.U32 :=
-  params.PRUNED_POSITION_BITS_loop0 0#u32 0#usize 0#usize
+def layout.PRUNED_POSITION_BITS : Result Std.U32 :=
+  layout.PRUNED_POSITION_BITS_loop0 0#u32 0#usize 0#usize
 
 /-- [zpq_blake2_160::params::WOTS_DIGIT_BITS]
-    Source: 'src/params.rs', lines 40:0-40:37
+    Source: 'src/params.rs', lines 37:0-37:37
     Visibility: public -/
 @[global_simps, irreducible] def params.WOTS_DIGIT_BITS : Std.Usize := 3#usize
 
-/-- [zpq_blake2_160::params::WOTS_MAX_DIGIT]
-    Source: 'src/params.rs', lines 42:0-42:59
+/-- [zpq_blake2_160::layout::WOTS_MAX_DIGIT]
+    Source: 'src/common/layout.rs', lines 26:0-26:59
     Visibility: public -/
 @[global_simps, irreducible]
-def params.WOTS_MAX_DIGIT : Result Std.U32 := do
+def layout.WOTS_MAX_DIGIT : Result Std.U32 := do
   let i ← 1#u32 <<< params.WOTS_DIGIT_BITS
   i - 1#u32
 
 /-- [zpq_blake2_160::params::WOTS_LEADING_ZERO_BITS]
-    Source: 'src/params.rs', lines 44:0-44:44
+    Source: 'src/params.rs', lines 39:0-39:44
     Visibility: public -/
 @[global_simps, irreducible]
 def params.WOTS_LEADING_ZERO_BITS : Std.Usize := 1#usize
 
-/-- [zpq_blake2_160::params::WOTS_CHAINS]
-    Source: 'src/params.rs', lines 46:0-46:82
+/-- [zpq_blake2_160::layout::WOTS_CHAINS]
+    Source: 'src/common/layout.rs', lines 28:0-28:82
     Visibility: public -/
 @[global_simps, irreducible]
-def params.WOTS_CHAINS : Result Std.Usize := do
+def layout.WOTS_CHAINS : Result Std.Usize := do
   let i ← 8#usize * params.N
   let i1 ← i - params.WOTS_LEADING_ZERO_BITS
   i1 / params.WOTS_DIGIT_BITS
 
-/-- [zpq_blake2_160::params::WOTS_DIGIT_SUM]
-    Source: 'src/params.rs', lines 48:0-48:36
-    Visibility: public -/
-@[global_simps, irreducible] def params.WOTS_DIGIT_SUM : Std.U32 := 232#u32
-
-/-- [zpq_blake2_160::params::WOTS_COUNTER_BYTES]
-    Source: 'src/params.rs', lines 50:0-50:40
+/-- [zpq_blake2_160::layout::WOTS_COUNTER_BYTES]
+    Source: 'src/common/layout.rs', lines 30:0-30:40
     Visibility: public -/
 @[global_simps, irreducible]
-def params.WOTS_COUNTER_BYTES : Std.Usize := 4#usize
+def layout.WOTS_COUNTER_BYTES : Std.Usize := 4#usize
 
-/-- [zpq_blake2_160::params::WOTS_BYTES]
-    Source: 'src/params.rs', lines 52:0-52:67
+/-- [zpq_blake2_160::layout::WOTS_BYTES]
+    Source: 'src/common/layout.rs', lines 32:0-32:67
     Visibility: public -/
 @[global_simps, irreducible]
-def params.WOTS_BYTES : Result Std.Usize := do
-  let i ← params.WOTS_CHAINS
+def layout.WOTS_BYTES : Result Std.Usize := do
+  let i ← layout.WOTS_CHAINS
   let i1 ← i * params.N
-  params.WOTS_COUNTER_BYTES + i1
+  layout.WOTS_COUNTER_BYTES + i1
 
-/-- [zpq_blake2_160::params::FORS_PROOF_BYTES]
-    Source: 'src/params.rs', lines 55:0-55:58
+/-- [zpq_blake2_160::layout::FORS_PROOF_BYTES]
+    Source: 'src/common/layout.rs', lines 35:0-35:58
     Visibility: public -/
 @[global_simps, irreducible]
-def params.FORS_PROOF_BYTES : Result Std.Usize := do
+def layout.FORS_PROOF_BYTES : Result Std.Usize := do
   let i ← 1#usize + params.FORS_HEIGHT
   i * params.N
 
-/-- [zpq_blake2_160::params::SIGNATURE_BYTES]
-    Source: 'src/params.rs', lines 60:0-61:86
+/-- [zpq_blake2_160::layout::SIGNATURE_BYTES]
+    Source: 'src/common/layout.rs', lines 40:0-41:86
     Visibility: public -/
 @[global_simps, irreducible]
-def params.SIGNATURE_BYTES : Result Std.Usize := do
-  let i ← params.FORS_PROOF_BYTES
+def layout.SIGNATURE_BYTES : Result Std.Usize := do
+  let i ← layout.FORS_PROOF_BYTES
   let i1 ← params.FORS_TREES * i
   let i2 ← params.N + i1
   let s ← lift (Array.to_slice params.HEIGHTS)
   let i3 := Slice.len s
-  let i4 ← params.WOTS_BYTES
+  let i4 ← layout.WOTS_BYTES
   let i5 ← i3 * i4
   let i6 ← i2 + i5
   let i7 ← params.TOTAL_HEIGHT * params.N
   i6 + i7
 
-/-- [zpq_blake2_160::params::RANDOMIZER_PERSONALIZATION]
-    Source: 'src/params.rs', lines 73:0-74:33 -/
+/-- [zpq_blake2_160::layout::RANDOMIZER_PERSONALIZATION]
+    Source: 'src/common/layout.rs', lines 53:0-54:33 -/
 @[global_simps, irreducible]
-def params.RANDOMIZER_PERSONALIZATION : Array Std.U8 16#usize :=
+def layout.RANDOMIZER_PERSONALIZATION : Array Std.U8 16#usize :=
   Array.make 16#usize [
     90#u8, 80#u8, 81#u8, 82#u8, 78#u8, 68#u8, 118#u8, 49#u8, 0#u8, 0#u8, 0#u8,
     0#u8, 0#u8, 0#u8, 0#u8, 0#u8
     ]
 
-/-- [zpq_blake2_160::params::WOTS_PERSONALIZATION]
-    Source: 'src/params.rs', lines 78:0-78:62 -/
+/-- [zpq_blake2_160::layout::WOTS_PERSONALIZATION]
+    Source: 'src/common/layout.rs', lines 58:0-58:62 -/
 @[global_simps, irreducible]
-def params.WOTS_PERSONALIZATION : Array Std.U8 8#usize :=
+def layout.WOTS_PERSONALIZATION : Array Std.U8 8#usize :=
   Array.make 8#usize [
     90#u8, 80#u8, 81#u8, 87#u8, 79#u8, 84#u8, 118#u8, 49#u8
     ]
 
-/-- [zpq_blake2_160::params::PRUNED_NODE_PERSONALIZATION]
-    Source: 'src/params.rs', lines 80:0-81:33 -/
+/-- [zpq_blake2_160::layout::PRUNED_NODE_PERSONALIZATION]
+    Source: 'src/common/layout.rs', lines 60:0-61:33 -/
 @[global_simps, irreducible]
-def params.PRUNED_NODE_PERSONALIZATION : Array Std.U8 16#usize :=
+def layout.PRUNED_NODE_PERSONALIZATION : Array Std.U8 16#usize :=
   Array.make 16#usize [
     90#u8, 80#u8, 81#u8, 80#u8, 82#u8, 78#u8, 118#u8, 49#u8, 0#u8, 0#u8, 0#u8,
     0#u8, 0#u8, 0#u8, 0#u8, 0#u8
     ]
 
+/-- [zpq_blake2_160::mode::{impl core::cmp::PartialEq<zpq_blake2_160::mode::KeyMode> for zpq_blake2_160::mode::KeyMode}::eq]:
+    Source: 'src/common/mode.rs', lines 20:29-20:38
+    Visibility: public -/
+def mode.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq
+  (self : mode.KeyMode) (other : mode.KeyMode) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
 /-- [zpq_blake2_160::sign::TOP_LAYER]
-    Source: 'src/sign.rs', lines 24:0-24:43 -/
+    Source: 'src/common/sign.rs', lines 25:0-25:43 -/
 @[global_simps, irreducible]
 def sign.TOP_LAYER : Result Std.Usize := do
   let s ← lift (Array.to_slice params.HEIGHTS)
   let i := Slice.len s
   i - 1#usize
 
-/-- [zpq_blake2_160::sign::{impl core::cmp::PartialEq<zpq_blake2_160::sign::KeyMode> for zpq_blake2_160::sign::KeyMode}::eq]:
-    Source: 'src/sign.rs', lines 45:29-45:38
-    Visibility: public -/
-def sign.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq
-  (self : sign.KeyMode) (other : sign.KeyMode) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
 /-- [zpq_blake2_160::sign::append]:
-    Source: 'src/sign.rs', lines 75:0-80:1 -/
+    Source: 'src/common/sign.rs', lines 50:0-55:1 -/
 def sign.append
   (out : Slice Std.U8) (field : Slice Std.U8) :
   Result ((Slice Std.U8) × (Slice Std.U8 → Slice Std.U8))
@@ -1237,18 +1235,18 @@ def sign.append
     ok (out1, back)
 
 /-- [zpq_blake2_160::trace::{zpq_blake2_160::trace::NoClock}::off]:
-    Source: 'src/trace.rs', lines 212:4-214:5 -/
+    Source: 'src/common/trace.rs', lines 208:4-210:5 -/
 def trace.NoClock.off : Result trace.NoClock := do
   ok ()
 
 /-- [zpq_blake2_160::trace::{impl core::default::Default for zpq_blake2_160::trace::Nanos}::default]:
-    Source: 'src/trace.rs', lines 104:29-104:36
+    Source: 'src/common/trace.rs', lines 101:29-101:36
     Visibility: public -/
 def trace.Nanos.Insts.CoreDefaultDefault.default : Result trace.Nanos := do
   ok ()
 
 /-- [zpq_blake2_160::trace::{impl core::default::Default for zpq_blake2_160::trace::TreeTrace}::default]:
-    Source: 'src/trace.rs', lines 113:29-113:36
+    Source: 'src/common/trace.rs', lines 110:29-110:36
     Visibility: public -/
 def trace.TreeTrace.Insts.CoreDefaultDefault.default
   : Result trace.TreeTrace := do
@@ -1256,7 +1254,7 @@ def trace.TreeTrace.Insts.CoreDefaultDefault.default
   ok { leaves_ns := n, merkle_ns := n, pruned_ns := n }
 
 /-- Trait implementation: [zpq_blake2_160::trace::{impl core::default::Default for zpq_blake2_160::trace::TreeTrace}]
-    Source: 'src/trace.rs', lines 113:29-113:36 -/
+    Source: 'src/common/trace.rs', lines 110:29-110:36 -/
 @[reducible]
 def trace.TreeTrace.Insts.CoreDefaultDefault : core.default.Default
   trace.TreeTrace := {
@@ -1264,7 +1262,7 @@ def trace.TreeTrace.Insts.CoreDefaultDefault : core.default.Default
 }
 
 /-- Trait implementation: [zpq_blake2_160::trace::{impl core::default::Default for zpq_blake2_160::trace::Nanos}]
-    Source: 'src/trace.rs', lines 104:29-104:36 -/
+    Source: 'src/common/trace.rs', lines 101:29-101:36 -/
 @[reducible]
 def trace.Nanos.Insts.CoreDefaultDefault : core.default.Default trace.Nanos
   := {
@@ -1272,7 +1270,7 @@ def trace.Nanos.Insts.CoreDefaultDefault : core.default.Default trace.Nanos
 }
 
 /-- [zpq_blake2_160::trace::{impl core::default::Default for zpq_blake2_160::trace::SignTrace}::default]:
-    Source: 'src/trace.rs', lines 133:29-133:36
+    Source: 'src/common/trace.rs', lines 130:29-130:36
     Visibility: public -/
 def trace.SignTrace.Insts.CoreDefaultDefault.default
   : Result trace.SignTrace := do
@@ -1297,20 +1295,20 @@ def trace.SignTrace.Insts.CoreDefaultDefault.default
     }
 
 /-- [zpq_blake2_160::trace::{zpq_blake2_160::trace::NoClock}::lap]:
-    Source: 'src/trace.rs', lines 216:4-218:5 -/
+    Source: 'src/common/trace.rs', lines 212:4-214:5 -/
 def trace.NoClock.lap
   (self : trace.NoClock) : Result (trace.Nanos × trace.NoClock) := do
   ok ((), self)
 
 /-- [zpq_blake2_160::trace::{impl core::ops::arith::AddAssign<zpq_blake2_160::trace::Nanos> for zpq_blake2_160::trace::Nanos}::add_assign]:
-    Source: 'src/trace.rs', lines 109:4-109:40
+    Source: 'src/common/trace.rs', lines 106:4-106:40
     Visibility: public -/
 def trace.Nanos.Insts.CoreOpsArithAddAssignNanos.add_assign
   (self : trace.Nanos) (n : trace.Nanos) : Result trace.Nanos := do
   ok self
 
 /-- [zpq_blake2_160::sign::root]:
-    Source: 'src/sign.rs', lines 616:0-618:1 -/
+    Source: 'src/common/sign.rs', lines 581:0-583:1 -/
 def sign.root
   (levels : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize))) :
   Result (Array Std.U8 20#usize)
@@ -1324,7 +1322,7 @@ def sign.root
     20#usize)) v 0#usize
 
 /-- [zpq_blake2_160::sign::sibling]:
-    Source: 'src/sign.rs', lines 606:0-608:1 -/
+    Source: 'src/common/sign.rs', lines 571:0-573:1 -/
 def sign.sibling
   (levels : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize)))
   (height : Std.Usize) (leaf : Std.U32) :
@@ -1340,7 +1338,7 @@ def sign.sibling
     20#usize)) v i2
 
 /-- [zpq_blake2_160::sign::merkle_levels]: loop body 1:
-    Source: 'src/sign.rs', lines 597:8-599:9 -/
+    Source: 'src/common/sign.rs', lines 562:8-564:9 -/
 @[rust_loop_body]
 def sign.merkle_levels_loop0_loop0.body
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -1373,7 +1371,7 @@ def sign.merkle_levels_loop0_loop0.body
     ok (cont (iter1, parents1))
 
 /-- [zpq_blake2_160::sign::merkle_levels]: loop 1:
-    Source: 'src/sign.rs', lines 597:8-599:9 -/
+    Source: 'src/common/sign.rs', lines 562:8-564:9 -/
 @[rust_loop]
 def sign.merkle_levels_loop0_loop0
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -1391,7 +1389,7 @@ def sign.merkle_levels_loop0_loop0
     (iter, parents)
 
 /-- [zpq_blake2_160::sign::merkle_levels]: loop body 0:
-    Source: 'src/sign.rs', lines 591:4-601:5 -/
+    Source: 'src/common/sign.rs', lines 556:4-566:5 -/
 @[rust_loop_body]
 def sign.merkle_levels_loop0.body
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -1437,7 +1435,7 @@ def sign.merkle_levels_loop0.body
       ok (cont (iter1, levels1))
 
 /-- [zpq_blake2_160::sign::merkle_levels]: loop 0:
-    Source: 'src/sign.rs', lines 591:4-601:5 -/
+    Source: 'src/common/sign.rs', lines 556:4-566:5 -/
 @[rust_loop]
 def sign.merkle_levels_loop0
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
@@ -1454,7 +1452,7 @@ def sign.merkle_levels_loop0
     (iter, levels)
 
 /-- [zpq_blake2_160::sign::merkle_levels]:
-    Source: 'src/sign.rs', lines 585:0-603:1 -/
+    Source: 'src/common/sign.rs', lines 550:0-568:1 -/
 def sign.merkle_levels
   {T0 : Type _} (coreopsfunctionFnT0PairU32U32ArrayU822Inst :
   core.ops.function.Fn T0 (Std.U32 × Std.U32) (Array Std.U8 22#usize))
@@ -1470,7 +1468,7 @@ def sign.merkle_levels
     { start := 1#u32 } hashes address_at ret
 
 /-- [zpq_blake2_160::wots::compress_endpoints]:
-    Source: 'src/wots.rs', lines 141:0-150:1 -/
+    Source: 'src/common/wots.rs', lines 34:0-43:1 -/
 def wots.compress_endpoints
   (hashes : hash.Hashes) (key : hash.Position)
   (endpoints : Array (Array Std.U8 20#usize) 53#usize) :
@@ -1483,7 +1481,7 @@ def wots.compress_endpoints
   hash.Hashes.t hashes a s
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::secret_node]:
-    Source: 'src/sign.rs', lines 369:4-375:5 -/
+    Source: 'src/common/sign.rs', lines 344:4-350:5 -/
 def sign.SigningKey.secret_node
   (self : sign.SigningKey) (address : Array Std.U8 22#usize) :
   Result (zeroize.Zeroizing (Array Std.U8 20#usize))
@@ -1509,7 +1507,7 @@ def sign.SigningKey.secret_node
   ok (deref_mut_back1 a6)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_secret]:
-    Source: 'src/sign.rs', lines 419:4-422:5 -/
+    Source: 'src/common/sign.rs', lines 394:4-397:5 -/
 def sign.SigningKey.wots_secret
   (self : sign.SigningKey) (key : hash.Position) (chain : Std.Usize) :
   Result (zeroize.Zeroizing (Array Std.U8 20#usize))
@@ -1521,7 +1519,7 @@ def sign.SigningKey.wots_secret
   sign.SigningKey.secret_node self address
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::secret_chain]: loop body 0:
-    Source: 'src/sign.rs', lines 430:8-434:9 -/
+    Source: 'src/common/sign.rs', lines 405:8-409:9 -/
 @[rust_loop_body]
 def sign.SigningKey.secret_chain_loop.body
   (self : sign.SigningKey) (key : hash.Position) (chain : Std.Usize)
@@ -1560,7 +1558,7 @@ def sign.SigningKey.secret_chain_loop.body
     ok (cont (iter1, value1, digest1))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::secret_chain]: loop 0:
-    Source: 'src/sign.rs', lines 430:8-434:9 -/
+    Source: 'src/common/sign.rs', lines 405:8-409:9 -/
 @[rust_loop]
 def sign.SigningKey.secret_chain_loop
   (iter : core.ops.range.Range Std.U32) (self : sign.SigningKey)
@@ -1575,7 +1573,7 @@ def sign.SigningKey.secret_chain_loop
     (iter, value, digest)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::secret_chain]:
-    Source: 'src/sign.rs', lines 427:4-436:5 -/
+    Source: 'src/common/sign.rs', lines 402:4-411:5 -/
 def sign.SigningKey.secret_chain
   (self : sign.SigningKey) (key : hash.Position) (chain : Std.Usize)
   («to» : Std.U32) :
@@ -1588,20 +1586,20 @@ def sign.SigningKey.secret_chain
     key chain value digest
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{impl core::ops::function::FnMut<(usize,), [u8; 20usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'src/sign.rs', lines 440:33-440:87 -/
+    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
 def
   sign.SigningKey.wots_public_key.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU820.call_mut
   (c : sign.SigningKey.wots_public_key.closure) (tupled_args : Std.Usize) :
   Result ((Array Std.U8 20#usize) × sign.SigningKey.wots_public_key.closure)
   := do
   let (sk, p) := c
-  let i ← params.WOTS_MAX_DIGIT
+  let i ← layout.WOTS_MAX_DIGIT
   let z ← sign.SigningKey.secret_chain sk p tupled_args i
   let a ← zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref z
   ok (a, c)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{impl core::ops::function::FnOnce<(usize,), [u8; 20usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: 'src/sign.rs', lines 440:33-440:87 -/
+    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
 def
   sign.SigningKey.wots_public_key.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU820.call_once
   (c : sign.SigningKey.wots_public_key.closure) (i : Std.Usize) :
@@ -1613,7 +1611,7 @@ def
   ok a
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{impl core::ops::function::FnOnce<(usize,), [u8; 20usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/sign.rs', lines 440:33-440:87 -/
+    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
 @[reducible]
 def
   sign.SigningKey.wots_public_key.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU820
@@ -1624,7 +1622,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{impl core::ops::function::FnMut<(usize,), [u8; 20usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/sign.rs', lines 440:33-440:87 -/
+    Source: 'src/common/sign.rs', lines 415:33-415:87 -/
 @[reducible]
 def
   sign.SigningKey.wots_public_key.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU820
@@ -1637,7 +1635,7 @@ def
 }
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_public_key]:
-    Source: 'src/sign.rs', lines 438:4-442:5 -/
+    Source: 'src/common/sign.rs', lines 413:4-417:5 -/
 def sign.SigningKey.wots_public_key
   (self : sign.SigningKey) (key : hash.Position) :
   Result (Array Std.U8 20#usize)
@@ -1649,7 +1647,7 @@ def sign.SigningKey.wots_public_key
   wots.compress_endpoints self.hashes key endpoints
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{impl core::ops::function::Fn<(&'_1 zpq_blake2_160::sign::SigningKey, zpq_blake2_160::hash::Position, usize, &'_2 mut [[u8; 20usize]]), ()> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}<'_0>}::call]: loop body 0:
-    Source: 'src/sign.rs', lines 521:12-526:13 -/
+    Source: 'src/common/sign.rs', lines 486:12-491:13 -/
 @[rust_loop_body]
 def
   sign.SigningKey.leaves.closure.Insts.CoreOpsFunctionFnTupleShared1SigningKeyPositionUsizeMut2SliceArrayU820Tuple.call_loop.body
@@ -1671,7 +1669,7 @@ def
     ok (cont (iter1, s))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{impl core::ops::function::Fn<(&'_1 zpq_blake2_160::sign::SigningKey, zpq_blake2_160::hash::Position, usize, &'_2 mut [[u8; 20usize]]), ()> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}<'_0>}::call]: loop 0:
-    Source: 'src/sign.rs', lines 521:12-526:13 -/
+    Source: 'src/common/sign.rs', lines 486:12-491:13 -/
 @[rust_loop]
 def
   sign.SigningKey.leaves.closure.Insts.CoreOpsFunctionFnTupleShared1SigningKeyPositionUsizeMut2SliceArrayU820Tuple.call_loop
@@ -1687,7 +1685,7 @@ def
     (iter, chunk)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{impl core::ops::function::Fn<(&'_1 zpq_blake2_160::sign::SigningKey, zpq_blake2_160::hash::Position, usize, &'_2 mut [[u8; 20usize]]), ()> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves::{closure}<'_0>}::call]:
-    Source: 'src/sign.rs', lines 520:19-527:9 -/
+    Source: 'src/common/sign.rs', lines 485:19-492:9 -/
 def
   sign.SigningKey.leaves.closure.Insts.CoreOpsFunctionFnTupleShared1SigningKeyPositionUsizeMut2SliceArrayU820Tuple.call
   (c : sign.SigningKey.leaves.closure)
@@ -1702,7 +1700,7 @@ def
     { start, «end» := i1 } signer key start chunk
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::leaves]:
-    Source: 'src/sign.rs', lines 518:4-542:5 -/
+    Source: 'src/common/sign.rs', lines 483:4-507:5 -/
 def sign.SigningKey.leaves
   (self : sign.SigningKey) (key : hash.Position) (height : Std.Usize)
   (workers : Std.Usize) :
@@ -1720,7 +1718,7 @@ def sign.SigningKey.leaves
   ok (deref_mut_back s1)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}::call]:
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 def
   sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822.call
   (c : sign.SigningKey.tree.closure) (tupled_args : (Std.U32 × Std.U32)) :
@@ -1730,7 +1728,7 @@ def
   hash.Position.tree_node c h i
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 def
   sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822.call_mut
   (state : sign.SigningKey.tree.closure) (args : (Std.U32 × Std.U32)) :
@@ -1742,7 +1740,7 @@ def
   ok (a, state)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 def
   sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822.call_once
   (c : sign.SigningKey.tree.closure) (p : (Std.U32 × Std.U32)) :
@@ -1754,7 +1752,7 @@ def
   ok a
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
   : core.ops.function.FnOnce sign.SigningKey.tree.closure (Std.U32 × Std.U32)
@@ -1764,7 +1762,7 @@ def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822
   : core.ops.function.FnMut sign.SigningKey.tree.closure (Std.U32 × Std.U32)
@@ -1776,7 +1774,7 @@ def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/sign.rs', lines 492:61-492:87 -/
+    Source: 'src/common/sign.rs', lines 457:61-457:87 -/
 @[reducible]
 def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822 :
   core.ops.function.Fn sign.SigningKey.tree.closure (Std.U32 × Std.U32) (Array
@@ -1788,7 +1786,7 @@ def sign.SigningKey.tree.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822 :
 }
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree]: loop body 0:
-    Source: 'src/sign.rs', lines 494:12-509:37 -/
+    Source: 'src/common/sign.rs', lines 459:12-474:37 -/
 @[rust_loop_body]
 def sign.SigningKey.tree_loop.body
   (a : Array Std.U8 20#usize) (a1 : Array Std.U8 40#usize) (h : hash.Hashes)
@@ -1807,7 +1805,7 @@ def sign.SigningKey.tree_loop.body
     let s ←
       core.array.Array.index (core.ops.index.IndexSlice
         (core.slice.index.SliceIndexRangeFullSlice Std.U8)) a ()
-    let s1 ← lift (Array.to_slice params.PRUNED_NODE_PERSONALIZATION)
+    let s1 ← lift (Array.to_slice layout.PRUNED_NODE_PERSONALIZATION)
     let s2 ←
       core.array.Array.index (core.ops.index.IndexSlice
         (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a1
@@ -1823,27 +1821,32 @@ def sign.SigningKey.tree_loop.body
     let (pair, index_mut_back) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
         (alloc.vec.Vec (Array Std.U8 20#usize))) levels last
-    let tag := Array.repeat 64#usize 0#u8
-    let (_, tag1) ← backend.KeyedBlake2b.finalize_into mac1 tag
+    let a3 := Array.repeat 64#usize 0#u8
+    let tag ← zeroize.Zeroizing.new a3
+    let (a4, deref_mut_back) ←
+      zeroize.Zeroizing.Insts.CoreOpsDerefDerefMut.deref_mut tag
+    let (_, a5) ← backend.KeyedBlake2b.finalize_into mac1 a4
+    let tag1 := deref_mut_back a5
+    let a6 ← zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref tag1
     let s4 ←
       core.array.Array.index (core.ops.index.IndexSlice
-        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) tag1
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a6
         { «end» := params.N }
     let r ←
       core.array.TryFromArrayCopySlice.try_from 20#usize core.marker.CopyU8 s4
-    let a3 ← core.result.Result.unwrap core.fmt.DebugTryFromSliceError r
-    let pair1 ← alloc.vec.Vec.push pair a3
+    let a7 ← core.result.Result.unwrap core.fmt.DebugTryFromSliceError r
+    let pair1 ← alloc.vec.Vec.push pair a7
     let i5 ← lift (UScalar.cast .U32 h1)
     let i6 ← i5 + 1#u32
-    let a4 ←
+    let a8 ←
       hash.Position.tree_node { layer := i, tree := i1, leaf := i2 } i6 0#u32
-    let a5 ←
+    let a9 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array Std.U8
         20#usize)) pair1 0#usize
-    let a6 ←
+    let a10 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array Std.U8
         20#usize)) pair1 1#usize
-    let parent ← hash.Hashes.h h a4 a5 a6
+    let parent ← hash.Hashes.h h a8 a9 a10
     let levels1 := index_mut_back pair1
     let y ←
       lift (Std.Array.to_slice (Array.make 1#usize [ parent ] : Array (Array
@@ -1853,7 +1856,7 @@ def sign.SigningKey.tree_loop.body
     ok (cont (iter1, levels2))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree]: loop 0:
-    Source: 'src/sign.rs', lines 494:12-509:37 -/
+    Source: 'src/common/sign.rs', lines 459:12-474:37 -/
 @[rust_loop]
 def sign.SigningKey.tree_loop
   (iter : core.ops.range.Range Std.Usize) (a : Array Std.U8 20#usize)
@@ -1868,7 +1871,7 @@ def sign.SigningKey.tree_loop
     (iter, levels)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::tree]:
-    Source: 'src/sign.rs', lines 479:4-517:5 -/
+    Source: 'src/common/sign.rs', lines 444:4-482:5 -/
 def sign.SigningKey.tree
   (self : sign.SigningKey) (key : hash.Position) (workers : Std.Usize)
   (stopwatch : trace.NoClock) :
@@ -1878,11 +1881,11 @@ def sign.SigningKey.tree
   let full ← Array.index_usize params.HEIGHTS key.layer
   let (km, live) ←
     match self.mode with
-    | sign.KeyMode.Regular =>
+    | mode.KeyMode.Regular =>
       do
       let live1 ← Array.index_usize params.LIVE_HEIGHTS key.layer
-      ok (sign.KeyMode.Regular, live1)
-    | sign.KeyMode.Custody => ok (sign.KeyMode.Custody, full)
+      ok (mode.KeyMode.Regular, live1)
+    | mode.KeyMode.Custody => ok (mode.KeyMode.Custody, full)
   let leaves ←
     sign.SigningKey.leaves { self with mode := km } key live workers
   let (leaves_ns, stopwatch1) ← trace.NoClock.lap stopwatch
@@ -1897,123 +1900,279 @@ def sign.SigningKey.tree
   let (n, stopwatch3) ← trace.NoClock.lap stopwatch2
   ok ((levels1, { leaves_ns, merkle_ns, pruned_ns := n }), stopwatch3)
 
-/-- [zpq_blake2_160::wots::digits_from_words::{closure}::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::wots::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'src/wots.rs', lines 117:49-119:9 -/
-def
-  wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
-  (c : wots.digits_from_words.closure.closure)
-  (tupled_args : (Std.U32 × Std.Usize)) :
-  Result (Std.U32 × wots.digits_from_words.closure.closure)
+/-- [zpq_blake2_160::digits::digit_bit_masks]: loop body 0:
+    Source: 'src/digits.rs', lines 80:4-84:5 -/
+@[rust_loop_body]
+def digits.digit_bit_masks_loop.body
+  (offset : Std.Usize) (masks : Array Std.U32 5#usize) (chain : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 5#usize) × Std.Usize) (Array Std.U32
+    5#usize))
   := do
-  let (value, bit) := tupled_args
-  let i ← value <<< 1#i32
-  let i1 ← bit / 32#usize
-  let i2 ← Array.index_usize c i1
-  let i3 ← bit % 32#usize
-  let i4 ← 31#usize - i3
-  let i5 ← i2 >>> i4
-  let i6 ← lift (i5 &&& 1#u32)
-  let i7 ← lift (i ||| i6)
-  ok (i7, c)
+  let i ← layout.WOTS_CHAINS
+  if chain < i
+  then
+    let i1 ← chain * params.WOTS_DIGIT_BITS
+    let i2 ← params.WOTS_LEADING_ZERO_BITS + i1
+    let bit ← i2 + offset
+    let i3 ← bit % 32#usize
+    let i4 ← 31#usize - i3
+    let i5 ← 1#u32 <<< i4
+    let i6 ← bit / 32#usize
+    let i7 ← Array.index_usize masks i6
+    let i8 ← lift (i7 ||| i5)
+    let a ← Array.update masks i6 i8
+    let chain1 ← chain + 1#usize
+    ok (cont (a, chain1))
+  else ok (done masks)
 
-/-- [zpq_blake2_160::wots::digits_from_words::{closure}::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::wots::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: 'src/wots.rs', lines 117:49-119:9 -/
-def
-  wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
-  (c : wots.digits_from_words.closure.closure) (p : (Std.U32 × Std.Usize)) :
+/-- [zpq_blake2_160::digits::digit_bit_masks]: loop 0:
+    Source: 'src/digits.rs', lines 80:4-84:5 -/
+@[rust_loop]
+def digits.digit_bit_masks_loop
+  (offset : Std.Usize) (masks : Array Std.U32 5#usize) (chain : Std.Usize) :
+  Result (Array Std.U32 5#usize)
+  := do
+  loop
+    (fun (masks1, chain1) => digits.digit_bit_masks_loop.body offset masks1
+      chain1)
+    (masks, chain)
+
+/-- [zpq_blake2_160::digits::digit_bit_masks]:
+    Source: 'src/digits.rs', lines 77:0-86:1 -/
+def digits.digit_bit_masks
+  (offset : Std.Usize) : Result (Array Std.U32 5#usize) := do
+  let masks := Array.repeat 5#usize 0#u32
+  digits.digit_bit_masks_loop offset masks 0#usize
+
+/-- [zpq_blake2_160::digits::sum_of_digits::MASKS]
+    Source: 'src/digits.rs', lines 92:4-92:94 -/
+@[global_simps, irreducible]
+def digits.sum_of_digits.MASKS
+  : Result (Array (Array Std.U32 5#usize) 3#usize) := do
+  let a ← digits.digit_bit_masks 0#usize
+  let a1 ← digits.digit_bit_masks 1#usize
+  let a2 ← digits.digit_bit_masks 2#usize
+  ok (Array.make 3#usize [ a, a1, a2 ])
+
+/-- [zpq_blake2_160::digits::sum_of_digits]: loop body 0:
+    Source: 'src/digits.rs', lines 94:4-98:5 -/
+@[rust_loop_body]
+def digits.sum_of_digits_loop.body
+  (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U32)
+  (core.ops.range.RangeFrom Std.Usize)) (sum : Std.U32) :
+  Result (ControlFlow ((core.iter.adapters.zip.Zip (core.slice.iter.Iter
+    Std.U32) (core.ops.range.RangeFrom Std.Usize)) × Std.U32) Std.U32)
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
+      (core.iter.traits.iterator.IteratorSliceIter Std.U32)
+      (core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator
+      core.iter.range.StepUsize) iter
+  match o with
+  | none => ok (done sum)
+  | some p =>
+    let (word, index) := p
+    let a ← digits.sum_of_digits.MASKS
+    let a1 ← Array.index_usize a 0#usize
+    let i ← Array.index_usize a1 index
+    let i1 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i
+    let i2 ← core.num.U32.count_ones i1
+    let i3 ← 4#u32 * i2
+    let a2 ← Array.index_usize a 1#usize
+    let i4 ← Array.index_usize a2 index
+    let i5 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i4
+    let i6 ← core.num.U32.count_ones i5
+    let i7 ← 2#u32 * i6
+    let i8 ← i3 + i7
+    let a3 ← Array.index_usize a 2#usize
+    let i9 ← Array.index_usize a3 index
+    let i10 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i9
+    let i11 ← core.num.U32.count_ones i10
+    let i12 ← i8 + i11
+    let sum1 ← sum + i12
+    ok (cont (iter1, sum1))
+
+/-- [zpq_blake2_160::digits::sum_of_digits]: loop 0:
+    Source: 'src/digits.rs', lines 94:4-98:5 -/
+@[rust_loop]
+def digits.sum_of_digits_loop
+  (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U32)
+  (core.ops.range.RangeFrom Std.Usize)) (sum : Std.U32) :
   Result Std.U32
   := do
-  let (i, _) ←
-    wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
-      c p
-  ok i
+  loop
+    (fun (iter1, sum1) => digits.sum_of_digits_loop.body iter1 sum1)
+    (iter, sum)
 
-/-- Trait implementation: [zpq_blake2_160::wots::digits_from_words::{closure}::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::wots::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/wots.rs', lines 117:49-119:9 -/
-@[reducible]
-def
-  wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32
-  : core.ops.function.FnOnce wots.digits_from_words.closure.closure (Std.U32 ×
-  Std.Usize) Std.U32 := {
-  call_once :=
-    wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
-}
+/-- [zpq_blake2_160::digits::sum_of_digits]:
+    Source: 'src/digits.rs', lines 91:0-100:1 -/
+def digits.sum_of_digits (words : Array Std.U32 5#usize) : Result Std.U32 := do
+  let s ← lift (Array.to_slice words)
+  let i ← core.slice.Slice.iter s
+  let iter ←
+    core.iter.traits.iterator.Iterator.zip.trait_default
+      (core.iter.traits.iterator.IteratorSliceIter Std.U32)
+      (core.iter.traits.collect.IntoIterator.Blanket
+      (core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator
+      core.iter.range.StepUsize)) i { start := 0#usize }
+  digits.sum_of_digits_loop iter 0#u32
 
-/-- Trait implementation: [zpq_blake2_160::wots::digits_from_words::{closure}::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::wots::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/wots.rs', lines 117:49-119:9 -/
-@[reducible]
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}::call_mut]:
+    Source: 'src/digits.rs', lines 66:41-68:9 -/
 def
-  wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32
-  : core.ops.function.FnMut wots.digits_from_words.closure.closure (Std.U32 ×
-  Std.Usize) Std.U32 := {
-  FnOnceInst :=
-    wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32
-  call_mut :=
-    wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
-}
-
-/-- [zpq_blake2_160::wots::digits_from_words::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::digits_from_words::{closure}<'_0, '_1>}::call_mut]:
-    Source: 'src/wots.rs', lines 115:25-120:5 -/
-def
-  wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-  (c : wots.digits_from_words.closure) (tupled_args : Std.Usize) :
-  Result (Std.U32 × wots.digits_from_words.closure)
+  digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  (c : digits.DigitSearch.try_counter.closure) (tupled_args : Std.Usize) :
+  Result (Std.U32 × digits.DigitSearch.try_counter.closure)
   := do
-  let i ← tupled_args * params.WOTS_DIGIT_BITS
-  let start ← params.WOTS_LEADING_ZERO_BITS + i
-  let i1 ← start + params.WOTS_DIGIT_BITS
-  let i2 ←
-    core.iter.traits.iterator.Iterator.fold.default
-      (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
-      wots.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32
-      { start, «end» := i1 } 0#u32 c
+  let i ← 4#usize * tupled_args
+  let i1 ← i + 4#usize
+  let s ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) c
+      { start := i, «end» := i1 }
+  let r ←
+    core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 s
+  let a ← core.result.Result.unwrap core.fmt.DebugTryFromSliceError r
+  let i2 ← lift (core.num.U32.from_be_bytes a)
   ok (i2, c)
 
-/-- [zpq_blake2_160::wots::digits_from_words::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::digits_from_words::{closure}<'_0, '_1>}::call_once]:
-    Source: 'src/wots.rs', lines 115:25-120:5 -/
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}::call_once]:
+    Source: 'src/digits.rs', lines 66:41-68:9 -/
 def
-  wots.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
-  (c : wots.digits_from_words.closure) (i : Std.Usize) : Result Std.U32 := do
+  digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+  (c : digits.DigitSearch.try_counter.closure) (i : Std.Usize) :
+  Result Std.U32
+  := do
   let (i1, _) ←
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+    digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
       c i
   ok i1
 
-/-- Trait implementation: [zpq_blake2_160::wots::digits_from_words::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::digits_from_words::{closure}<'_0, '_1>}]
-    Source: 'src/wots.rs', lines 115:25-120:5 -/
+/-- Trait implementation: [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}]
+    Source: 'src/digits.rs', lines 66:41-68:9 -/
 @[reducible]
-def wots.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
-  core.ops.function.FnOnce wots.digits_from_words.closure Std.Usize Std.U32
-  := {
+def
+  digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
+  : core.ops.function.FnOnce digits.DigitSearch.try_counter.closure Std.Usize
+  Std.U32 := {
   call_once :=
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+    digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
 }
 
-/-- Trait implementation: [zpq_blake2_160::wots::digits_from_words::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::digits_from_words::{closure}<'_0, '_1>}]
-    Source: 'src/wots.rs', lines 115:25-120:5 -/
+/-- Trait implementation: [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}]
+    Source: 'src/digits.rs', lines 66:41-68:9 -/
 @[reducible]
-def wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
-  core.ops.function.FnMut wots.digits_from_words.closure Std.Usize Std.U32 := {
+def
+  digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
+  : core.ops.function.FnMut digits.DigitSearch.try_counter.closure Std.Usize
+  Std.U32 := {
   FnOnceInst :=
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
+    digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
   call_mut :=
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+    digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
 }
 
-/-- [zpq_blake2_160::wots::digits_from_words]:
-    Source: 'src/wots.rs', lines 114:0-121:1 -/
-def wots.digits_from_words
-  (words : Array Std.U32 5#usize) : Result (Array Std.U32 53#usize) := do
-  core.array.from_fn 53#usize
-    wots.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
-    words
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::digest]:
+    Source: 'src/digits.rs', lines 54:4-58:5 -/
+def digits.DigitSearch.digest
+  (self : digits.DigitSearch) (low : Slice Std.U8) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let out := Array.repeat 32#usize 0#u8
+  blake2_core.Blake2s.finalize_into self low out
 
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::new]:
-    Source: 'src/wots.rs', lines 53:4-62:5 -/
-def wots.DigitSearch.new
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::try_counter]:
+    Source: 'src/digits.rs', lines 61:4-71:5 -/
+def digits.DigitSearch.try_counter
+  (self : digits.DigitSearch) (low : Array Std.U8 2#usize) :
+  Result (Bool × Std.U32 × (Array Std.U32 5#usize))
+  := do
+  let s ← lift (Array.to_slice low)
+  let digest ← digits.DigitSearch.digest self s
+  let words ←
+    core.array.from_fn 5#usize
+      digits.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
+      digest
+  let i ← Array.index_usize words 0#usize
+  let i1 ← 32#usize - params.WOTS_LEADING_ZERO_BITS
+  let i2 ← i >>> i1
+  let i3 ← digits.sum_of_digits words
+  ok (i2 = 0#u32, i3, words)
+
+/-- [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}::call_mut]:
+    Source: 'src/digits.rs', lines 124:36-128:13 -/
+def
+  digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
+  T0 (Bool × Std.U32) Bool) (c : digits.find_counter.closure.closure T0)
+  (tupled_args : Std.U16) :
+  Result ((Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize))) ×
+    (digits.find_counter.closure.closure T0))
+  := do
+  let (ds, t, a) := c
+  let low ← lift (core.num.U16.to_be_bytes tupled_args)
+  let (clear, sum, words) ← digits.DigitSearch.try_counter ds low
+  let b ← coreopsfunctionFnT0PairBoolU32BoolInst.call t (clear, sum)
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize a 1#usize
+  let i2 ← Array.index_usize low 0#usize
+  let i3 ← Array.index_usize low 1#usize
+  let o ←
+    core.bool.Bool.then_some b ((Array.make 4#usize [ i, i1, i2, i3 ] : Array
+      Std.U8 4#usize), words)
+  ok (o, c)
+
+/-- [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}::call_once]:
+    Source: 'src/digits.rs', lines 124:36-128:13 -/
+def
+  digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
+  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
+  T0 (Bool × Std.U32) Bool) (c : digits.find_counter.closure.closure T0)
+  (i : Std.U16) :
+  Result (Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize)))
+  := do
+  let (o, _) ←
+    digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+      coreopsfunctionFnT0PairBoolU32BoolInst c i
+  ok o
+
+/-- Trait implementation: [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}]
+    Source: 'src/digits.rs', lines 124:36-128:13 -/
+@[reducible]
+def
+  digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
+  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
+  T0 (Bool × Std.U32) Bool) : core.ops.function.FnOnce
+  (digits.find_counter.closure.closure T0) Std.U16 (Option ((Array Std.U8
+  4#usize) × (Array Std.U32 5#usize))) := {
+  call_once :=
+    digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
+    coreopsfunctionFnT0PairBoolU32BoolInst
+}
+
+/-- Trait implementation: [zpq_blake2_160::digits::find_counter::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, T0>}]
+    Source: 'src/digits.rs', lines 124:36-128:13 -/
+@[reducible]
+def
+  digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
+  T0 (Bool × Std.U32) Bool) : core.ops.function.FnMut
+  (digits.find_counter.closure.closure T0) Std.U16 (Option ((Array Std.U8
+  4#usize) × (Array Std.U32 5#usize))) := {
+  FnOnceInst :=
+    digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
+    coreopsfunctionFnT0PairBoolU32BoolInst
+  call_mut :=
+    digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+    coreopsfunctionFnT0PairBoolU32BoolInst
+}
+
+/-- [zpq_blake2_160::digits::{zpq_blake2_160::digits::DigitSearch}::new]:
+    Source: 'src/digits.rs', lines 43:4-52:5 -/
+def digits.DigitSearch.new
   (seed : Array Std.U8 20#usize) (key : hash.Position)
   (message : Array Std.U8 20#usize) (high : Slice Std.U8) :
-  Result wots.DigitSearch
+  Result digits.DigitSearch
   := do
   let block := Array.repeat 64#usize 0#u8
   let (s, index_mut_back) ←
@@ -2045,352 +2204,220 @@ def wots.DigitSearch.new
       (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)) block3
       { start := 62#usize }
   let s10 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s9 high
-  let s11 ← lift (Array.to_slice params.WOTS_PERSONALIZATION)
+  let s11 ← lift (Array.to_slice layout.WOTS_PERSONALIZATION)
   let state ← blake2_core.Blake2s.personalized s11
   let block4 := index_mut_back3 s10
   let state1 ← blake2_core.Blake2s.compress state block4
   ok state1
 
-/-- [zpq_blake2_160::wots::digit_bit_masks]: loop body 0:
-    Source: 'src/wots.rs', lines 90:4-94:5 -/
-@[rust_loop_body]
-def wots.digit_bit_masks_loop.body
-  (offset : Std.Usize) (masks : Array Std.U32 5#usize) (chain : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 5#usize) × Std.Usize) (Array Std.U32
-    5#usize))
-  := do
-  let i ← params.WOTS_CHAINS
-  if chain < i
-  then
-    let i1 ← chain * params.WOTS_DIGIT_BITS
-    let i2 ← params.WOTS_LEADING_ZERO_BITS + i1
-    let bit ← i2 + offset
-    let i3 ← bit % 32#usize
-    let i4 ← 31#usize - i3
-    let i5 ← 1#u32 <<< i4
-    let i6 ← bit / 32#usize
-    let i7 ← Array.index_usize masks i6
-    let i8 ← lift (i7 ||| i5)
-    let a ← Array.update masks i6 i8
-    let chain1 ← chain + 1#usize
-    ok (cont (a, chain1))
-  else ok (done masks)
-
-/-- [zpq_blake2_160::wots::digit_bit_masks]: loop 0:
-    Source: 'src/wots.rs', lines 90:4-94:5 -/
-@[rust_loop]
-def wots.digit_bit_masks_loop
-  (offset : Std.Usize) (masks : Array Std.U32 5#usize) (chain : Std.Usize) :
-  Result (Array Std.U32 5#usize)
-  := do
-  loop
-    (fun (masks1, chain1) => wots.digit_bit_masks_loop.body offset masks1
-      chain1)
-    (masks, chain)
-
-/-- [zpq_blake2_160::wots::digit_bit_masks]:
-    Source: 'src/wots.rs', lines 87:0-96:1 -/
-def wots.digit_bit_masks
-  (offset : Std.Usize) : Result (Array Std.U32 5#usize) := do
-  let masks := Array.repeat 5#usize 0#u32
-  wots.digit_bit_masks_loop offset masks 0#usize
-
-/-- [zpq_blake2_160::wots::sum_of_digits::MASKS]
-    Source: 'src/wots.rs', lines 102:4-102:94 -/
-@[global_simps, irreducible]
-def wots.sum_of_digits.MASKS
-  : Result (Array (Array Std.U32 5#usize) 3#usize) := do
-  let a ← wots.digit_bit_masks 0#usize
-  let a1 ← wots.digit_bit_masks 1#usize
-  let a2 ← wots.digit_bit_masks 2#usize
-  ok (Array.make 3#usize [ a, a1, a2 ])
-
-/-- [zpq_blake2_160::wots::sum_of_digits]: loop body 0:
-    Source: 'src/wots.rs', lines 104:4-108:5 -/
-@[rust_loop_body]
-def wots.sum_of_digits_loop.body
-  (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U32)
-  (core.ops.range.RangeFrom Std.Usize)) (sum : Std.U32) :
-  Result (ControlFlow ((core.iter.adapters.zip.Zip (core.slice.iter.Iter
-    Std.U32) (core.ops.range.RangeFrom Std.Usize)) × Std.U32) Std.U32)
-  := do
-  let (o, iter1) ←
-    core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
-      (core.iter.traits.iterator.IteratorSliceIter Std.U32)
-      (core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator
-      core.iter.range.StepUsize) iter
-  match o with
-  | none => ok (done sum)
-  | some p =>
-    let (word, index) := p
-    let a ← wots.sum_of_digits.MASKS
-    let a1 ← Array.index_usize a 0#usize
-    let i ← Array.index_usize a1 index
-    let i1 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i
-    let i2 ← core.num.U32.count_ones i1
-    let i3 ← 4#u32 * i2
-    let a2 ← Array.index_usize a 1#usize
-    let i4 ← Array.index_usize a2 index
-    let i5 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i4
-    let i6 ← core.num.U32.count_ones i5
-    let i7 ← 2#u32 * i6
-    let i8 ← i3 + i7
-    let a3 ← Array.index_usize a 2#usize
-    let i9 ← Array.index_usize a3 index
-    let i10 ← Shared0U32.Insts.CoreOpsBitBitAndU32U32.bitand word i9
-    let i11 ← core.num.U32.count_ones i10
-    let i12 ← i8 + i11
-    let sum1 ← sum + i12
-    ok (cont (iter1, sum1))
-
-/-- [zpq_blake2_160::wots::sum_of_digits]: loop 0:
-    Source: 'src/wots.rs', lines 104:4-108:5 -/
-@[rust_loop]
-def wots.sum_of_digits_loop
-  (iter : core.iter.adapters.zip.Zip (core.slice.iter.Iter Std.U32)
-  (core.ops.range.RangeFrom Std.Usize)) (sum : Std.U32) :
-  Result Std.U32
-  := do
-  loop
-    (fun (iter1, sum1) => wots.sum_of_digits_loop.body iter1 sum1)
-    (iter, sum)
-
-/-- [zpq_blake2_160::wots::sum_of_digits]:
-    Source: 'src/wots.rs', lines 101:0-110:1 -/
-def wots.sum_of_digits (words : Array Std.U32 5#usize) : Result Std.U32 := do
-  let s ← lift (Array.to_slice words)
-  let i ← core.slice.Slice.iter s
-  let iter ←
-    core.iter.traits.iterator.Iterator.zip.trait_default
-      (core.iter.traits.iterator.IteratorSliceIter Std.U32)
-      (core.iter.traits.collect.IntoIterator.Blanket
-      (core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator
-      core.iter.range.StepUsize)) i { start := 0#usize }
-  wots.sum_of_digits_loop iter 0#u32
-
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'src/wots.rs', lines 76:41-78:9 -/
+/-- [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}::call_mut]:
+    Source: 'src/digits.rs', lines 121:18-129:9 -/
 def
-  wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-  (c : wots.DigitSearch.try_counter.closure) (tupled_args : Std.Usize) :
-  Result (Std.U32 × wots.DigitSearch.try_counter.closure)
-  := do
-  let i ← 4#usize * tupled_args
-  let i1 ← i + 4#usize
-  let s ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) c
-      { start := i, «end» := i1 }
-  let r ←
-    core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 s
-  let a ← core.result.Result.unwrap core.fmt.DebugTryFromSliceError r
-  let i2 ← lift (core.num.U32.from_be_bytes a)
-  ok (i2, c)
-
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: 'src/wots.rs', lines 76:41-78:9 -/
-def
-  wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
-  (c : wots.DigitSearch.try_counter.closure) (i : Std.Usize) :
-  Result Std.U32
-  := do
-  let (i1, _) ←
-    wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-      c i
-  ok i1
-
-/-- Trait implementation: [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/wots.rs', lines 76:41-78:9 -/
-@[reducible]
-def
-  wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
-  : core.ops.function.FnOnce wots.DigitSearch.try_counter.closure Std.Usize
-  Std.U32 := {
-  call_once :=
-    wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
-}
-
-/-- Trait implementation: [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/wots.rs', lines 76:41-78:9 -/
-@[reducible]
-def
-  wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
-  : core.ops.function.FnMut wots.DigitSearch.try_counter.closure Std.Usize
-  Std.U32 := {
-  FnOnceInst :=
-    wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
-  call_mut :=
-    wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-}
-
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::digest]:
-    Source: 'src/wots.rs', lines 64:4-68:5 -/
-def wots.DigitSearch.digest
-  (self : wots.DigitSearch) (low : Slice Std.U8) :
-  Result (Array Std.U8 32#usize)
-  := do
-  let out := Array.repeat 32#usize 0#u8
-  blake2_core.Blake2s.finalize_into self low out
-
-/-- [zpq_blake2_160::wots::{zpq_blake2_160::wots::DigitSearch}::try_counter]:
-    Source: 'src/wots.rs', lines 71:4-81:5 -/
-def wots.DigitSearch.try_counter
-  (self : wots.DigitSearch) (low : Array Std.U8 2#usize) :
-  Result (Bool × Std.U32 × (Array Std.U32 5#usize))
-  := do
-  let s ← lift (Array.to_slice low)
-  let digest ← wots.DigitSearch.digest self s
-  let words ←
-    core.array.from_fn 5#usize
-      wots.DigitSearch.try_counter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
-      digest
-  let i ← Array.index_usize words 0#usize
-  let i1 ← 32#usize - params.WOTS_LEADING_ZERO_BITS
-  let i2 ← i >>> i1
-  let i3 ← wots.sum_of_digits words
-  ok (i2 = 0#u32, i3, words)
-
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, T0>}::call_mut]:
-    Source: 'src/sign.rs', lines 462:40-466:17 -/
-def
-  sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+  digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) (c : sign.SigningKey.wots_sign.closure.closure T0)
+  T0 (Bool × Std.U32) Bool) (c : digits.find_counter.closure T0)
   (tupled_args : Std.U16) :
   Result ((Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize))) ×
-    (sign.SigningKey.wots_sign.closure.closure T0))
+    (digits.find_counter.closure T0))
   := do
-  let (ds, t, a) := c
-  let low ← lift (core.num.U16.to_be_bytes tupled_args)
-  let (clear, sum, words) ← wots.DigitSearch.try_counter ds low
-  let b ← coreopsfunctionFnT0PairBoolU32BoolInst.call t (clear, sum)
-  let i ← Array.index_usize a 0#usize
-  let i1 ← Array.index_usize a 1#usize
-  let i2 ← Array.index_usize low 0#usize
-  let i3 ← Array.index_usize low 1#usize
-  let o ←
-    core.bool.Bool.then_some b ((Array.make 4#usize [ i, i1, i2, i3 ] : Array
-      Std.U8 4#usize), words)
-  ok (o, c)
-
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, T0>}::call_once]:
-    Source: 'src/sign.rs', lines 462:40-466:17 -/
-def
-  sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
-  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) (c : sign.SigningKey.wots_sign.closure.closure T0)
-  (i : Std.U16) :
-  Result (Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize)))
-  := do
-  let (o, _) ←
-    sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
-      coreopsfunctionFnT0PairBoolU32BoolInst c i
-  ok o
-
-/-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, T0>}]
-    Source: 'src/sign.rs', lines 462:40-466:17 -/
-@[reducible]
-def
-  sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
-  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) : core.ops.function.FnOnce
-  (sign.SigningKey.wots_sign.closure.closure T0) Std.U16 (Option ((Array Std.U8
-  4#usize) × (Array Std.U32 5#usize))) := {
-  call_once :=
-    sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
-    coreopsfunctionFnT0PairBoolU32BoolInst
-}
-
-/-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, T0>}]
-    Source: 'src/sign.rs', lines 462:40-466:17 -/
-@[reducible]
-def
-  sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
-  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) : core.ops.function.FnMut
-  (sign.SigningKey.wots_sign.closure.closure T0) Std.U16 (Option ((Array Std.U8
-  4#usize) × (Array Std.U32 5#usize))) := {
-  FnOnceInst :=
-    sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
-    coreopsfunctionFnT0PairBoolU32BoolInst
-  call_mut :=
-    sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
-    coreopsfunctionFnT0PairBoolU32BoolInst
-}
-
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, T0>}::call_mut]:
-    Source: 'src/sign.rs', lines 459:22-467:13 -/
-def
-  sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
-  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) (c : sign.SigningKey.wots_sign.closure T0)
-  (tupled_args : Std.U16) :
-  Result ((Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize))) ×
-    (sign.SigningKey.wots_sign.closure T0))
-  := do
-  let (sk, p, a, t) := c
+  let (h, p, a, t) := c
   let high ← lift (core.num.U16.to_be_bytes tupled_args)
   let s ← lift (Array.to_slice high)
-  let search ← wots.DigitSearch.new sk.hashes.pk_seed p a s
+  let search ← digits.DigitSearch.new h.pk_seed p a s
   let ri ← core.ops.range.RangeInclusive.new 0#u16 core.num.U16.MAX
   let (o, _) ←
     core.iter.traits.iterator.Iterator.find_map.default
       (core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator
       core.iter.range.StepU16)
-      (sign.SigningKey.wots_sign.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+      (digits.find_counter.closure.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
       coreopsfunctionFnT0PairBoolU32BoolInst) ri (search, t, high)
   ok (o, c)
 
-/-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, T0>}::call_once]:
-    Source: 'src/sign.rs', lines 459:22-467:13 -/
+/-- [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}::call_once]:
+    Source: 'src/digits.rs', lines 121:18-129:9 -/
 def
-  sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
+  digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
-  T0 (Bool × Std.U32) Bool) (c : sign.SigningKey.wots_sign.closure T0)
-  (i : Std.U16) :
+  T0 (Bool × Std.U32) Bool) (c : digits.find_counter.closure T0) (i : Std.U16)
+  :
   Result (Option ((Array Std.U8 4#usize) × (Array Std.U32 5#usize)))
   := do
   let (o, _) ←
-    sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+    digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
       coreopsfunctionFnT0PairBoolU32BoolInst c i
   ok o
 
-/-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, T0>}]
-    Source: 'src/sign.rs', lines 459:22-467:13 -/
+/-- Trait implementation: [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnOnce<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}]
+    Source: 'src/digits.rs', lines 121:18-129:9 -/
 @[reducible]
 def
-  sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
+  digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
   T0 (Bool × Std.U32) Bool) : core.ops.function.FnOnce
-  (sign.SigningKey.wots_sign.closure T0) Std.U16 (Option ((Array Std.U8
-  4#usize) × (Array Std.U32 5#usize))) := {
+  (digits.find_counter.closure T0) Std.U16 (Option ((Array Std.U8 4#usize) ×
+  (Array Std.U32 5#usize))) := {
   call_once :=
-    sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
+    digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325.call_once
     coreopsfunctionFnT0PairBoolU32BoolInst
 }
 
-/-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, T0>}]
-    Source: 'src/sign.rs', lines 459:22-467:13 -/
+/-- Trait implementation: [zpq_blake2_160::digits::find_counter::{impl core::ops::function::FnMut<(u16,), core::option::Option<([u8; 4usize], [u32; 5usize])>> for zpq_blake2_160::digits::find_counter::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, T0>}]
+    Source: 'src/digits.rs', lines 121:18-129:9 -/
 @[reducible]
 def
-  sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+  digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
   T0 (Bool × Std.U32) Bool) : core.ops.function.FnMut
-  (sign.SigningKey.wots_sign.closure T0) Std.U16 (Option ((Array Std.U8
-  4#usize) × (Array Std.U32 5#usize))) := {
+  (digits.find_counter.closure T0) Std.U16 (Option ((Array Std.U8 4#usize) ×
+  (Array Std.U32 5#usize))) := {
   FnOnceInst :=
-    sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
+    digits.find_counter.closure.Insts.CoreOpsFunctionFnOnceTupleU16OptionPairArrayU84ArrayU325
     coreopsfunctionFnT0PairBoolU32BoolInst
   call_mut :=
-    sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
+    digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325.call_mut
     coreopsfunctionFnT0PairBoolU32BoolInst
 }
 
+/-- [zpq_blake2_160::digits::digits_from_words::{closure}::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::digits::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}::call_mut]:
+    Source: 'src/digits.rs', lines 107:49-109:9 -/
+def
+  digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
+  (c : digits.digits_from_words.closure.closure)
+  (tupled_args : (Std.U32 × Std.Usize)) :
+  Result (Std.U32 × digits.digits_from_words.closure.closure)
+  := do
+  let (value, bit) := tupled_args
+  let i ← value <<< 1#i32
+  let i1 ← bit / 32#usize
+  let i2 ← Array.index_usize c i1
+  let i3 ← bit % 32#usize
+  let i4 ← 31#usize - i3
+  let i5 ← i2 >>> i4
+  let i6 ← lift (i5 &&& 1#u32)
+  let i7 ← lift (i ||| i6)
+  ok (i7, c)
+
+/-- [zpq_blake2_160::digits::digits_from_words::{closure}::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::digits::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}::call_once]:
+    Source: 'src/digits.rs', lines 107:49-109:9 -/
+def
+  digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
+  (c : digits.digits_from_words.closure.closure) (p : (Std.U32 × Std.Usize)) :
+  Result Std.U32
+  := do
+  let (i, _) ←
+    digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
+      c p
+  ok i
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits_from_words::{closure}::{impl core::ops::function::FnOnce<(u32, usize), u32> for zpq_blake2_160::digits::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}]
+    Source: 'src/digits.rs', lines 107:49-109:9 -/
+@[reducible]
+def
+  digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32
+  : core.ops.function.FnOnce digits.digits_from_words.closure.closure (Std.U32
+  × Std.Usize) Std.U32 := {
+  call_once :=
+    digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32.call_once
+}
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits_from_words::{closure}::{impl core::ops::function::FnMut<(u32, usize), u32> for zpq_blake2_160::digits::digits_from_words::{closure}::{closure}<'_0, '_1, '_2>}]
+    Source: 'src/digits.rs', lines 107:49-109:9 -/
+@[reducible]
+def
+  digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32
+  : core.ops.function.FnMut digits.digits_from_words.closure.closure (Std.U32
+  × Std.Usize) Std.U32 := {
+  FnOnceInst :=
+    digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnOncePairU32UsizeU32
+  call_mut :=
+    digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32.call_mut
+}
+
+/-- [zpq_blake2_160::digits::digits_from_words::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::digits_from_words::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'src/digits.rs', lines 105:25-110:5 -/
+def
+  digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  (c : digits.digits_from_words.closure) (tupled_args : Std.Usize) :
+  Result (Std.U32 × digits.digits_from_words.closure)
+  := do
+  let i ← tupled_args * params.WOTS_DIGIT_BITS
+  let start ← params.WOTS_LEADING_ZERO_BITS + i
+  let i1 ← start + params.WOTS_DIGIT_BITS
+  let i2 ←
+    core.iter.traits.iterator.Iterator.fold.default
+      (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
+      digits.digits_from_words.closure.closure.Insts.CoreOpsFunctionFnMutPairU32UsizeU32
+      { start, «end» := i1 } 0#u32 c
+  ok (i2, c)
+
+/-- [zpq_blake2_160::digits::digits_from_words::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::digits_from_words::{closure}<'_0, '_1>}::call_once]:
+    Source: 'src/digits.rs', lines 105:25-110:5 -/
+def
+  digits.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+  (c : digits.digits_from_words.closure) (i : Std.Usize) : Result Std.U32 := do
+  let (i1, _) ←
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+      c i
+  ok i1
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits_from_words::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::digits_from_words::{closure}<'_0, '_1>}]
+    Source: 'src/digits.rs', lines 105:25-110:5 -/
+@[reducible]
+def digits.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
+  core.ops.function.FnOnce digits.digits_from_words.closure Std.Usize Std.U32
+  := {
+  call_once :=
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+}
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits_from_words::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::digits_from_words::{closure}<'_0, '_1>}]
+    Source: 'src/digits.rs', lines 105:25-110:5 -/
+@[reducible]
+def digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
+  core.ops.function.FnMut digits.digits_from_words.closure Std.Usize Std.U32
+  := {
+  FnOnceInst :=
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
+  call_mut :=
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+}
+
+/-- [zpq_blake2_160::digits::digits_from_words]:
+    Source: 'src/digits.rs', lines 104:0-111:1 -/
+def digits.digits_from_words
+  (words : Array Std.U32 5#usize) : Result (Array Std.U32 53#usize) := do
+  core.array.from_fn 53#usize
+    digits.digits_from_words.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32
+    words
+
+/-- [zpq_blake2_160::digits::find_counter]:
+    Source: 'src/digits.rs', lines 114:0-133:1 -/
+def digits.find_counter
+  {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
+  T0 (Bool × Std.U32) Bool) (hashes : hash.Hashes) (key : hash.Position)
+  (message : Array Std.U8 20#usize) (sum_ok : T0) :
+  Result ((Array Std.U8 4#usize) × (Array Std.U32 53#usize))
+  := do
+  let ri ← core.ops.range.RangeInclusive.new 0#u16 core.num.U16.MAX
+  let (o, _) ←
+    core.iter.traits.iterator.Iterator.find_map.default
+      (core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator
+      core.iter.range.StepU16)
+      (digits.find_counter.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
+      coreopsfunctionFnT0PairBoolU32BoolInst) ri (hashes, key, message, sum_ok)
+  let (counter, words) ←
+    core.option.Option.expect o (toStr "one-time counter exhausted")
+  let a ← digits.digits_from_words words
+  ok (counter, a)
+
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign]: loop body 0:
-    Source: 'src/sign.rs', lines 471:8-473:9 -/
+    Source: 'src/common/sign.rs', lines 436:8-438:9 -/
 @[rust_loop_body]
 def sign.SigningKey.wots_sign_loop.body
-  (self : sign.SigningKey) (key : hash.Position)
+  (km : mode.KeyMode) (a : Array Std.U8 20#usize) (a1 : Array Std.U8 20#usize)
+  (a2 : Array Std.U8 40#usize) (h : hash.Hashes)
+  (v : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize)))
+  (key : hash.Position)
   (iter : core.iter.adapters.enumerate.Enumerate (core.array.iter.IntoIter
   Std.U32 53#usize)) (back : Slice Std.U8 → Slice Std.U8)
   (out : Slice Std.U8) :
@@ -2407,31 +2434,43 @@ def sign.SigningKey.wots_sign_loop.body
   | none => ok (done (out, back))
   | some p =>
     let (chain, digit) := p
-    let z ← sign.SigningKey.secret_chain self key chain digit
-    let a ← zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref z
+    let z ←
+      sign.SigningKey.secret_chain
+        {
+          mode := km,
+          sk_seed := a,
+          sk_prf := a1,
+          public_key := a2,
+          hashes := h,
+          top := v
+        } key chain digit
+    let a3 ← zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref z
     let s ←
       core.array.Array.index (core.ops.index.IndexSlice
-        (core.slice.index.SliceIndexRangeFullSlice Std.U8)) a ()
+        (core.slice.index.SliceIndexRangeFullSlice Std.U8)) a3 ()
     let (out1, append_back) ← sign.append out s
     ok (cont (iter1, fun s1 => let s2 := append_back s1
                                back s2, out1))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign]: loop 0:
-    Source: 'src/sign.rs', lines 471:8-473:9 -/
+    Source: 'src/common/sign.rs', lines 436:8-438:9 -/
 @[rust_loop]
 def sign.SigningKey.wots_sign_loop
   (iter : core.iter.adapters.enumerate.Enumerate (core.array.iter.IntoIter
-  Std.U32 53#usize)) (back : Slice Std.U8 → Slice Std.U8)
-  (self : sign.SigningKey) (key : hash.Position) (out : Slice Std.U8) :
+  Std.U32 53#usize)) (back : Slice Std.U8 → Slice Std.U8) (km : mode.KeyMode)
+  (a : Array Std.U8 20#usize) (a1 : Array Std.U8 20#usize)
+  (a2 : Array Std.U8 40#usize) (h : hash.Hashes)
+  (v : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize)))
+  (key : hash.Position) (out : Slice Std.U8) :
   Result ((Slice Std.U8) × (Slice Std.U8 → Slice Std.U8))
   := do
   loop
-    (fun (iter1, back1, out1) => sign.SigningKey.wots_sign_loop.body self key
-      iter1 back1 out1)
+    (fun (iter1, back1, out1) => sign.SigningKey.wots_sign_loop.body km a a1 a2
+      h v key iter1 back1 out1)
     (iter, back, out)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::wots_sign]:
-    Source: 'src/sign.rs', lines 450:4-475:5 -/
+    Source: 'src/common/sign.rs', lines 425:4-440:5 -/
 def sign.SigningKey.wots_sign
   {T0 : Type _} (coreopsfunctionFnT0PairBoolU32BoolInst : core.ops.function.Fn
   T0 (Bool × Std.U32) Bool) (self : sign.SigningKey) (key : hash.Position)
@@ -2440,26 +2479,21 @@ def sign.SigningKey.wots_sign
   Result ((trace.Nanos × Std.U32) × (Slice Std.U8) × (Slice Std.U8 → Slice
     Std.U8) × trace.NoClock)
   := do
-  let ri ← core.ops.range.RangeInclusive.new 0#u16 core.num.U16.MAX
-  let (o, _) ←
-    core.iter.traits.iterator.Iterator.find_map.default
-      (core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator
-      core.iter.range.StepU16)
-      (sign.SigningKey.wots_sign.closure.Insts.CoreOpsFunctionFnMutTupleU16OptionPairArrayU84ArrayU325
-      coreopsfunctionFnT0PairBoolU32BoolInst) ri (self, key, message, sum_ok)
-  let (counter, words) ←
-    core.option.Option.expect o (toStr "one-time counter exhausted")
+  let (counter, digits) ←
+    digits.find_counter coreopsfunctionFnT0PairBoolU32BoolInst self.hashes key
+      message sum_ok
   let (search_ns, stopwatch1) ← trace.NoClock.lap stopwatch
   let s ← lift (Array.to_slice counter)
   let (out1, append_back) ← sign.append out s
-  let a ← wots.digits_from_words words
-  let ii ← Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter a
+  let ii ←
+    Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter digits
   let iter ←
     core.iter.traits.iterator.Iterator.enumerate.trait_default
       (core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator Std.U32
       53#usize) ii
   let (out2, back) ←
-    sign.SigningKey.wots_sign_loop iter (fun s1 => s1) self key out1
+    sign.SigningKey.wots_sign_loop iter (fun s1 => s1) self.mode self.sk_seed
+      self.sk_prf self.public_key self.hashes self.top key out1
   let i ← lift (core.num.U32.from_be_bytes counter)
   let i1 ← lift (core.num.U32.saturating_add i 1#u32)
   let back1 := fun out3 => let s1 := back out3
@@ -2467,7 +2501,7 @@ def sign.SigningKey.wots_sign
   ok ((search_ns, i1), out2, back1, stopwatch1)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_secret]:
-    Source: 'src/sign.rs', lines 378:4-381:5 -/
+    Source: 'src/common/sign.rs', lines 353:4-356:5 -/
 def sign.SigningKey.fors_secret
   (self : sign.SigningKey) (key : hash.Position) (first : Std.U32)
   (leaf : Std.U32) :
@@ -2480,7 +2514,7 @@ def sign.SigningKey.fors_secret
   sign.SigningKey.secret_node self address
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_tree]: loop body 1:
-    Source: 'src/sign.rs', lines 395:12-414:13 -/
+    Source: 'src/common/sign.rs', lines 370:12-389:13 -/
 @[rust_loop_body]
 def sign.SigningKey.fors_tree_loop0_loop0.body
   (h : hash.Hashes) (key : hash.Position) (first : Std.U32) (chosen : Std.U32)
@@ -2519,7 +2553,7 @@ def sign.SigningKey.fors_tree_loop0_loop0.body
       ok (cont (path1, node1, height1, index1))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_tree]: loop 1:
-    Source: 'src/sign.rs', lines 395:12-414:13 -/
+    Source: 'src/common/sign.rs', lines 370:12-389:13 -/
 @[rust_loop]
 def sign.SigningKey.fors_tree_loop0_loop0
   (h : hash.Hashes) (key : hash.Position) (first : Std.U32) (chosen : Std.U32)
@@ -2537,7 +2571,7 @@ def sign.SigningKey.fors_tree_loop0_loop0
     (path, node, height, index)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_tree]: loop body 0:
-    Source: 'src/sign.rs', lines 391:8-415:9 -/
+    Source: 'src/common/sign.rs', lines 366:8-390:9 -/
 @[rust_loop_body]
 def sign.SigningKey.fors_tree_loop0.body
   (self : sign.SigningKey) (key : hash.Position) (first : Std.U32)
@@ -2566,7 +2600,7 @@ def sign.SigningKey.fors_tree_loop0.body
     ok (cont (iter1, path1, waiting1, tree_root1))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_tree]: loop 0:
-    Source: 'src/sign.rs', lines 391:8-415:9 -/
+    Source: 'src/common/sign.rs', lines 366:8-390:9 -/
 @[rust_loop]
 def sign.SigningKey.fors_tree_loop0
   (iter : core.ops.range.Range Std.U32) (self : sign.SigningKey)
@@ -2583,7 +2617,7 @@ def sign.SigningKey.fors_tree_loop0
     (iter, path, waiting, tree_root)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_tree]:
-    Source: 'src/sign.rs', lines 387:4-417:5 -/
+    Source: 'src/common/sign.rs', lines 362:4-392:5 -/
 def sign.SigningKey.fors_tree
   (self : sign.SigningKey) (key : hash.Position) (first : Std.U32)
   (chosen : Std.U32) :
@@ -2599,7 +2633,7 @@ def sign.SigningKey.fors_tree
     first chosen path waiting tree_root
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_sign]: loop body 0:
-    Source: 'src/sign.rs', lines 357:8-364:9 -/
+    Source: 'src/common/sign.rs', lines 332:8-339:9 -/
 @[rust_loop_body]
 def sign.SigningKey.fors_sign_loop.body
   (self : sign.SigningKey) (a : Array Std.U32 18#usize) (key : hash.Position)
@@ -2635,7 +2669,7 @@ def sign.SigningKey.fors_sign_loop.body
                 back s5, out2, a2))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_sign]: loop 0:
-    Source: 'src/sign.rs', lines 357:8-364:9 -/
+    Source: 'src/common/sign.rs', lines 332:8-339:9 -/
 @[rust_loop]
 def sign.SigningKey.fors_sign_loop
   (iter : core.ops.range.Range Std.Usize)
@@ -2651,7 +2685,7 @@ def sign.SigningKey.fors_sign_loop
     (iter, back, out, roots)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::fors_sign]:
-    Source: 'src/sign.rs', lines 354:4-366:5 -/
+    Source: 'src/common/sign.rs', lines 329:4-341:5 -/
 def sign.SigningKey.fors_sign
   (self : sign.SigningKey) (digest : hash.MessageDigest) (out : Slice Std.U8) :
   Result ((Array Std.U8 20#usize) × (Slice Std.U8) × (Slice Std.U8 → Slice
@@ -2668,7 +2702,7 @@ def sign.SigningKey.fors_sign
   ok (a1, out1, back)
 
 /-- [zpq_blake2_160::sign::update_parts]:
-    Source: 'src/sign.rs', lines 546:0-551:1 -/
+    Source: 'src/common/sign.rs', lines 511:0-516:1 -/
 def sign.update_parts
   (mac : backend.KeyedBlake2b) (message_with_context : hash.MessageWithContext)
   :
@@ -2683,27 +2717,27 @@ def sign.update_parts
   backend.KeyedBlake2b.update mac2 message
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::accepts]:
-    Source: 'src/sign.rs', lines 348:4-351:5 -/
+    Source: 'src/common/sign.rs', lines 323:4-326:5 -/
 def sign.SigningKey.accepts
   (self : sign.SigningKey) (digest : hash.MessageDigest) : Result Bool := do
   if digest.grind = 0#u32
   then
     let b ←
-      sign.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq self.mode
-        sign.KeyMode.Custody
+      mode.KeyMode.Insts.CoreCmpPartialEqKeyMode.eq self.mode
+        mode.KeyMode.Custody
     if b
     then ok true
     else
-      let i ← params.PRUNED_POSITION_BITS
+      let i ← layout.PRUNED_POSITION_BITS
       let i1 ← lift (digest.index &&& i)
       ok (i1 = 0#u32)
   else ok false
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::randomizer]: loop body 0:
-    Source: 'src/sign.rs', lines 331:8-344:5 -/
+    Source: 'src/common/sign.rs', lines 306:8-319:5 -/
 @[rust_loop_body]
 def sign.SigningKey.randomizer_loop.body
-  (km : sign.KeyMode) (a : Array Std.U8 20#usize) (a1 : Array Std.U8 20#usize)
+  (km : mode.KeyMode) (a : Array Std.U8 20#usize) (a1 : Array Std.U8 20#usize)
   (a2 : Array Std.U8 40#usize) (h : hash.Hashes)
   (v : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize)))
   (a3 : Array Std.U8 2#usize) (s : Slice Std.U8) (s1 : Slice Std.U8)
@@ -2721,13 +2755,18 @@ def sign.SigningKey.randomizer_loop.body
     let a4 ← lift (core.num.U32.to_be_bytes counter)
     let s2 ← lift (Array.to_slice a4)
     let attempt1 ← backend.KeyedBlake2b.update attempt s2
-    let tag := Array.repeat 64#usize 0#u8
-    let (_, tag1) ← backend.KeyedBlake2b.finalize_into attempt1 tag
+    let a5 := Array.repeat 64#usize 0#u8
+    let tag ← zeroize.Zeroizing.new a5
+    let (a6, deref_mut_back) ←
+      zeroize.Zeroizing.Insts.CoreOpsDerefDerefMut.deref_mut tag
+    let (_, a7) ← backend.KeyedBlake2b.finalize_into attempt1 a6
     let randomizer := Array.repeat 20#usize 0#u8
     let (s3, to_slice_mut_back) ← lift (Array.to_slice_mut randomizer)
+    let tag1 := deref_mut_back a7
+    let a8 ← zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref tag1
     let s4 ←
       core.array.Array.index (core.ops.index.IndexSlice
-        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) tag1
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a8
         { «end» := params.N }
     let s5 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s3 s4
     let randomizer1 := to_slice_mut_back s5
@@ -2751,10 +2790,10 @@ def sign.SigningKey.randomizer_loop.body
     else ok (cont iter1)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::randomizer]: loop 0:
-    Source: 'src/sign.rs', lines 331:8-344:5 -/
+    Source: 'src/common/sign.rs', lines 306:8-319:5 -/
 @[rust_loop]
 def sign.SigningKey.randomizer_loop
-  (iter : core.ops.range.RangeInclusive Std.U32) (km : sign.KeyMode)
+  (iter : core.ops.range.RangeInclusive Std.U32) (km : mode.KeyMode)
   (a : Array Std.U8 20#usize) (a1 : Array Std.U8 20#usize)
   (a2 : Array Std.U8 40#usize) (h : hash.Hashes)
   (v : alloc.vec.Vec (alloc.vec.Vec (Array Std.U8 20#usize)))
@@ -2768,7 +2807,7 @@ def sign.SigningKey.randomizer_loop
     iter
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::randomizer]:
-    Source: 'src/sign.rs', lines 324:4-344:5 -/
+    Source: 'src/common/sign.rs', lines 299:4-319:5 -/
 def sign.SigningKey.randomizer
   (self : sign.SigningKey) (message_with_context : hash.MessageWithContext) :
   Result ((Array Std.U8 20#usize) × hash.MessageDigest × Std.U32)
@@ -2776,7 +2815,7 @@ def sign.SigningKey.randomizer
   let s ←
     core.array.Array.index (core.ops.index.IndexSlice
       (core.slice.index.SliceIndexRangeFullSlice Std.U8)) self.sk_prf ()
-  let s1 ← lift (Array.to_slice params.RANDOMIZER_PERSONALIZATION)
+  let s1 ← lift (Array.to_slice layout.RANDOMIZER_PERSONALIZATION)
   let s2 ←
     core.array.Array.index (core.ops.index.IndexSlice
       (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) self.public_key
@@ -2789,7 +2828,7 @@ def sign.SigningKey.randomizer
     message_with_context.context message_with_context.message mac1
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::Fn<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}::call]:
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnPairBoolU32Bool.call
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
@@ -2803,7 +2842,7 @@ def
   coreopsfunctionFnT0TupleUsizeBoolU32BoolInst.call t (i, clear, sum)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::FnMut<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}::call_mut]:
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnMutPairBoolU32Bool.call_mut
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
@@ -2818,7 +2857,7 @@ def
   ok (b, state)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::FnOnce<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}::call_once]:
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnOncePairBoolU32Bool.call_once
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
@@ -2832,7 +2871,7 @@ def
   ok b
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::FnOnce<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}]
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 @[reducible]
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnOncePairBoolU32Bool
@@ -2846,7 +2885,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::FnMut<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}]
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 @[reducible]
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnMutPairBoolU32Bool
@@ -2863,7 +2902,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{impl core::ops::function::Fn<(bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, T0>}]
-    Source: 'src/sign.rs', lines 293:16-293:54 -/
+    Source: 'src/common/sign.rs', lines 268:16-268:54 -/
 @[reducible]
 def
   sign.SigningKey.sign_choosing.closure.Insts.CoreOpsFunctionFnPairBoolU32Bool
@@ -2880,7 +2919,7 @@ def
 }
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing]: loop body 1:
-    Source: 'src/sign.rs', lines 308:12-310:13 -/
+    Source: 'src/common/sign.rs', lines 283:12-285:13 -/
 @[rust_loop_body]
 def sign.SigningKey.sign_choosing_loop0_loop0.body
   (back : Slice Std.U8 → Slice Std.U8) (key : hash.Position)
@@ -2903,7 +2942,7 @@ def sign.SigningKey.sign_choosing_loop0_loop0.body
                                back1 s2, out1))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing]: loop 1:
-    Source: 'src/sign.rs', lines 308:12-310:13 -/
+    Source: 'src/common/sign.rs', lines 283:12-285:13 -/
 @[rust_loop]
 def sign.SigningKey.sign_choosing_loop0_loop0
   (back : Slice Std.U8 → Slice Std.U8)
@@ -2920,7 +2959,7 @@ def sign.SigningKey.sign_choosing_loop0_loop0
     (iter, back1, out)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing]: loop body 0:
-    Source: 'src/sign.rs', lines 288:8-314:9 -/
+    Source: 'src/common/sign.rs', lines 263:8-289:9 -/
 @[rust_loop_body]
 def sign.SigningKey.sign_choosing_loop0.body
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
@@ -2981,7 +3020,7 @@ def sign.SigningKey.sign_choosing_loop0.body
       signed1, key1.tree))
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing]: loop 0:
-    Source: 'src/sign.rs', lines 288:8-314:9 -/
+    Source: 'src/common/sign.rs', lines 263:8-289:9 -/
 @[rust_loop]
 def sign.SigningKey.sign_choosing_loop0
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
@@ -3004,7 +3043,7 @@ def sign.SigningKey.sign_choosing_loop0
     (iter, back, stopwatch, a, a1, a2, a3, n, out, signed, index)
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign_choosing]:
-    Source: 'src/sign.rs', lines 271:4-317:5 -/
+    Source: 'src/common/sign.rs', lines 246:4-292:5 -/
 def sign.SigningKey.sign_choosing
   {T0 : Type _} (coreopsfunctionFnT0TupleUsizeBoolU32BoolInst :
   core.ops.function.Fn T0 (Std.Usize × Bool × Std.U32) Bool)
@@ -3015,7 +3054,7 @@ def sign.SigningKey.sign_choosing
   let (randomizer, digest, tries) ←
     sign.SigningKey.randomizer self message_with_context
   let (n, stopwatch1) ← trace.NoClock.lap stopwatch
-  let i ← params.SIGNATURE_BYTES
+  let i ← layout.SIGNATURE_BYTES
   let v ← alloc.vec.from_elem_global core.clone.CloneU8 0#u8 i
   let candidate ← zeroize.Zeroizing.new v
   let (v1, deref_mut_back) ←
@@ -3057,8 +3096,13 @@ def sign.SigningKey.sign_choosing
       paths_ns := n2
     })
 
+/-- [zpq_blake2_160::params::WOTS_DIGIT_SUM]
+    Source: 'src/params.rs', lines 41:0-41:36
+    Visibility: public -/
+@[global_simps, irreducible] def params.WOTS_DIGIT_SUM : Std.U32 := 232#u32
+
 /-- [zpq_blake2_160::sign::honest_counter]:
-    Source: 'src/sign.rs', lines 555:0-557:1 -/
+    Source: 'src/common/sign.rs', lines 520:0-522:1 -/
 def sign.honest_counter
   (_layer : Std.Usize) (clear : Bool) (sum : Std.U32) : Result Bool := do
   if clear
@@ -3066,7 +3110,7 @@ def sign.honest_counter
   else ok false
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::Fn<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}::call]:
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 def
   sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnTupleUsizeBoolU32Bool.call
   (c : sign.SigningKey.sign.closure)
@@ -3077,7 +3121,7 @@ def
   sign.honest_counter layer clear sum
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::FnMut<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}::call_mut]:
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 def
   sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBoolU32Bool.call_mut
   (state : sign.SigningKey.sign.closure)
@@ -3090,7 +3134,7 @@ def
   ok (b, ())
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::FnOnce<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 def
   sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBoolU32Bool.call_once
   (c : sign.SigningKey.sign.closure) (t : (Std.Usize × Bool × Std.U32)) :
@@ -3102,7 +3146,7 @@ def
   ok b
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::FnOnce<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 @[reducible]
 def
   sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeBoolU32Bool
@@ -3113,7 +3157,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::FnMut<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 @[reducible]
 def
   sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBoolU32Bool
@@ -3126,7 +3170,7 @@ def
 }
 
 /-- Trait implementation: [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{impl core::ops::function::Fn<(usize, bool, u32), bool> for zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign::{closure}<'_0, '_1, '_2>}]
-    Source: 'src/sign.rs', lines 197:12-197:65 -/
+    Source: 'src/common/sign.rs', lines 172:12-172:65 -/
 @[reducible]
 def sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnTupleUsizeBoolU32Bool :
   core.ops.function.Fn sign.SigningKey.sign.closure (Std.Usize × Bool ×
@@ -3138,14 +3182,14 @@ def sign.SigningKey.sign.closure.Insts.CoreOpsFunctionFnTupleUsizeBoolU32Bool :
 }
 
 /-- [zpq_blake2_160::sign::{zpq_blake2_160::sign::SigningKey}::sign]:
-    Source: 'src/sign.rs', lines 191:4-201:5
+    Source: 'src/common/sign.rs', lines 166:4-176:5
     Visibility: public -/
 def sign.SigningKey.sign
   (self : sign.SigningKey) (message : Slice Std.U8) (context : Slice Std.U8) :
-  Result (core.result.Result (Array Std.U8 7812#usize) sign.Error)
+  Result (core.result.Result (Array Std.U8 7812#usize) mode.Error)
   := do
   let o ← hash.MessageWithContext.new context message
-  let r ← core.option.Option.ok_or o sign.Error.ContextTooLong
+  let r ← core.option.Option.ok_or o mode.Error.ContextTooLong
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue mwc =>
@@ -3158,10 +3202,72 @@ def sign.SigningKey.sign
     ok (core.result.Result.Ok a)
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      (Array Std.U8 7812#usize) (core.convert.FromSame sign.Error) residual
+      (Array Std.U8 7812#usize) (core.convert.FromSame mode.Error) residual
+
+/-- [zpq_blake2_160::digits::digits::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::digits::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
+    Source: 'src/digits.rs', lines 22:38-28:5 -/
+def digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  (c : digits.digits.closure) (tupled_args : Std.Usize) :
+  Result (Std.U32 × digits.digits.closure)
+  := do
+  let s ← lift (Array.to_slice c)
+  let i ← tupled_args * params.WOTS_DIGIT_BITS
+  let i1 ← params.WOTS_LEADING_ZERO_BITS + i
+  let i2 ← hash.bits s i1 params.WOTS_DIGIT_BITS
+  ok (i2, c)
+
+/-- [zpq_blake2_160::digits::digits::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::digits::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
+    Source: 'src/digits.rs', lines 22:38-28:5 -/
+def digits.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+  (c : digits.digits.closure) (i : Std.Usize) : Result Std.U32 := do
+  let (i1, _) ←
+    digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c i
+  ok i1
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::digits::digits::{closure}<'_0, '_1, '_2, '_3>}]
+    Source: 'src/digits.rs', lines 22:38-28:5 -/
+@[reducible]
+def digits.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
+  core.ops.function.FnOnce digits.digits.closure Std.Usize Std.U32 := {
+  call_once :=
+    digits.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
+}
+
+/-- Trait implementation: [zpq_blake2_160::digits::digits::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::digits::digits::{closure}<'_0, '_1, '_2, '_3>}]
+    Source: 'src/digits.rs', lines 22:38-28:5 -/
+@[reducible]
+def digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
+  core.ops.function.FnMut digits.digits.closure Std.Usize Std.U32 := {
+  FnOnceInst := digits.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
+  call_mut :=
+    digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+}
+
+/-- [zpq_blake2_160::digits::digits]:
+    Source: 'src/digits.rs', lines 12:0-30:1 -/
+def digits.digits
+  (hashes : hash.Hashes) (key : hash.Position)
+  (message : Array Std.U8 20#usize) (counter : Slice Std.U8) :
+  Result (Bool × (Array Std.U32 53#usize))
+  := do
+  let s ←
+    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
+      Std.U8) counter { «end» := 2#usize }
+  let group ← digits.DigitSearch.new hashes.pk_seed key message s
+  let s1 ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) counter
+      { start := 2#usize }
+  let digest ← digits.DigitSearch.digest group s1
+  let digits ←
+    core.array.from_fn 53#usize
+      digits.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 digest
+  let s2 ← lift (Array.to_slice digest)
+  let i ← hash.bits s2 0#usize params.WOTS_LEADING_ZERO_BITS
+  ok (i = 0#u32, digits)
 
 /-- [zpq_blake2_160::wots::chain]: loop body 0:
-    Source: 'src/wots.rs', lines 132:4-137:5 -/
+    Source: 'src/common/wots.rs', lines 25:4-30:5 -/
 @[rust_loop_body]
 def wots.chain_loop.body
   (hashes : hash.Hashes) (key : hash.Position) (chain : Std.Usize)
@@ -3182,7 +3288,7 @@ def wots.chain_loop.body
     ok (cont (iter1, value1))
 
 /-- [zpq_blake2_160::wots::chain]: loop 0:
-    Source: 'src/wots.rs', lines 132:4-137:5 -/
+    Source: 'src/common/wots.rs', lines 25:4-30:5 -/
 @[rust_loop]
 def wots.chain_loop
   (iter : core.ops.range.Range Std.U32) (hashes : hash.Hashes)
@@ -3194,7 +3300,7 @@ def wots.chain_loop
     (iter, value)
 
 /-- [zpq_blake2_160::wots::chain]:
-    Source: 'src/wots.rs', lines 124:0-139:1 -/
+    Source: 'src/common/wots.rs', lines 17:0-32:1 -/
 @[reducible]
 def wots.chain
   (hashes : hash.Hashes) (key : hash.Position) (chain : Std.Usize)
@@ -3205,7 +3311,7 @@ def wots.chain
     value
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]: loop body 0:
-    Source: 'src/wots.rs', lines 161:4-170:5 -/
+    Source: 'src/common/wots.rs', lines 54:4-63:5 -/
 @[rust_loop_body]
 def wots.public_key_from_digits_loop.body
   (hashes : hash.Hashes) (key : hash.Position)
@@ -3223,13 +3329,13 @@ def wots.public_key_from_digits_loop.body
   | some index =>
     let (a, signature1) ← hash.Reader.node signature
     let i ← Array.index_usize digits index
-    let i1 ← params.WOTS_MAX_DIGIT
+    let i1 ← layout.WOTS_MAX_DIGIT
     let a1 ← wots.chain hashes key index a i i1
     let a2 ← Array.update endpoints index a1
     ok (cont (iter1, signature1, a2))
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]: loop 0:
-    Source: 'src/wots.rs', lines 161:4-170:5 -/
+    Source: 'src/common/wots.rs', lines 54:4-63:5 -/
 @[rust_loop]
 def wots.public_key_from_digits_loop
   (iter : core.ops.range.Range Std.Usize) (hashes : hash.Hashes)
@@ -3245,7 +3351,7 @@ def wots.public_key_from_digits_loop
     (iter, signature, endpoints)
 
 /-- [zpq_blake2_160::wots::public_key_from_digits]:
-    Source: 'src/wots.rs', lines 154:0-172:1 -/
+    Source: 'src/common/wots.rs', lines 47:0-65:1 -/
 def wots.public_key_from_digits
   (hashes : hash.Hashes) (key : hash.Position)
   (digits : Array Std.U32 53#usize) (signature : hash.Reader) :
@@ -3253,7 +3359,7 @@ def wots.public_key_from_digits
   := do
   let a := Array.repeat 20#usize 0#u8
   let endpoints := Array.repeat 53#usize a
-  let i ← params.WOTS_CHAINS
+  let i ← layout.WOTS_CHAINS
   let (s, endpoints1) ←
     wots.public_key_from_digits_loop { start := 0#usize, «end» := i } hashes
       key digits signature endpoints
@@ -3261,7 +3367,7 @@ def wots.public_key_from_digits
   ok (a1, s)
 
 /-- [zpq_blake2_160::wots::digit_sum]:
-    Source: 'src/wots.rs', lines 38:0-40:1 -/
+    Source: 'src/common/wots.rs', lines 12:0-14:1 -/
 def wots.digit_sum (digits : Array Std.U32 53#usize) : Result Std.U32 := do
   let s ← lift (Array.to_slice digits)
   let i ← core.slice.Slice.iter s
@@ -3269,77 +3375,15 @@ def wots.digit_sum (digits : Array Std.U32 53#usize) : Result Std.U32 := do
     (core.iter.traits.iterator.IteratorSliceIter Std.U32)
     U32.Insts.CoreIterTraitsAccumSumSharedAU32 i
 
-/-- [zpq_blake2_160::wots::digits::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::digits::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'src/wots.rs', lines 28:38-34:5 -/
-def wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-  (c : wots.digits.closure) (tupled_args : Std.Usize) :
-  Result (Std.U32 × wots.digits.closure)
-  := do
-  let s ← lift (Array.to_slice c)
-  let i ← tupled_args * params.WOTS_DIGIT_BITS
-  let i1 ← params.WOTS_LEADING_ZERO_BITS + i
-  let i2 ← hash.bits s i1 params.WOTS_DIGIT_BITS
-  ok (i2, c)
-
-/-- [zpq_blake2_160::wots::digits::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::digits::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
-    Source: 'src/wots.rs', lines 28:38-34:5 -/
-def wots.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
-  (c : wots.digits.closure) (i : Std.Usize) : Result Std.U32 := do
-  let (i1, _) ←
-    wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut c i
-  ok i1
-
-/-- Trait implementation: [zpq_blake2_160::wots::digits::{impl core::ops::function::FnOnce<(usize,), u32> for zpq_blake2_160::wots::digits::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/wots.rs', lines 28:38-34:5 -/
-@[reducible]
-def wots.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32 :
-  core.ops.function.FnOnce wots.digits.closure Std.Usize Std.U32 := {
-  call_once :=
-    wots.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32.call_once
-}
-
-/-- Trait implementation: [zpq_blake2_160::wots::digits::{impl core::ops::function::FnMut<(usize,), u32> for zpq_blake2_160::wots::digits::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/wots.rs', lines 28:38-34:5 -/
-@[reducible]
-def wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 :
-  core.ops.function.FnMut wots.digits.closure Std.Usize Std.U32 := {
-  FnOnceInst := wots.digits.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeU32
-  call_mut :=
-    wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
-}
-
-/-- [zpq_blake2_160::wots::digits]:
-    Source: 'src/wots.rs', lines 18:0-36:1 -/
-def wots.digits
-  (hashes : hash.Hashes) (key : hash.Position)
-  (message : Array Std.U8 20#usize) (counter : Slice Std.U8) :
-  Result (Bool × (Array Std.U32 53#usize))
-  := do
-  let s ←
-    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice
-      Std.U8) counter { «end» := 2#usize }
-  let group ← wots.DigitSearch.new hashes.pk_seed key message s
-  let s1 ←
-    core.slice.index.Slice.index
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) counter
-      { start := 2#usize }
-  let digest ← wots.DigitSearch.digest group s1
-  let digits ←
-    core.array.from_fn 53#usize
-      wots.digits.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 digest
-  let s2 ← lift (Array.to_slice digest)
-  let i ← hash.bits s2 0#usize params.WOTS_LEADING_ZERO_BITS
-  ok (i = 0#u32, digits)
-
 /-- [zpq_blake2_160::wots::public_key_from_signature]:
-    Source: 'src/wots.rs', lines 176:0-188:1 -/
+    Source: 'src/common/wots.rs', lines 69:0-81:1 -/
 def wots.public_key_from_signature
   (hashes : hash.Hashes) (key : hash.Position)
   (message : Array Std.U8 20#usize) (signature : hash.Reader) :
   Result ((Option (Array Std.U8 20#usize)) × hash.Reader)
   := do
-  let (s, signature1) ← hash.Reader.take signature params.WOTS_COUNTER_BYTES
-  let (clear, digits) ← wots.digits hashes key message s
+  let (s, signature1) ← hash.Reader.take signature layout.WOTS_COUNTER_BYTES
+  let (clear, digits) ← digits.digits hashes key message s
   if clear
   then
     let i ← wots.digit_sum digits
@@ -3352,7 +3396,7 @@ def wots.public_key_from_signature
   else ok (none, signature1)
 
 /-- [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}::call]:
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 def verify.verify_sized.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822.call
   (c : verify.verify_sized.closure) (tupled_args : (Std.U32 × Std.U32)) :
   Result (Array Std.U8 22#usize)
@@ -3361,7 +3405,7 @@ def verify.verify_sized.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822.call
   hash.Position.tree_node c height index
 
 /-- [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}::call_mut]:
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 def
   verify.verify_sized.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822.call_mut
   (state : verify.verify_sized.closure) (args : (Std.U32 × Std.U32)) :
@@ -3373,7 +3417,7 @@ def
   ok (a, state)
 
 /-- [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 def
   verify.verify_sized.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822.call_once
   (c : verify.verify_sized.closure) (p : (Std.U32 × Std.U32)) :
@@ -3385,7 +3429,7 @@ def
   ok a
 
 /-- Trait implementation: [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::FnOnce<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 @[reducible]
 def verify.verify_sized.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
   : core.ops.function.FnOnce verify.verify_sized.closure (Std.U32 × Std.U32)
@@ -3395,7 +3439,7 @@ def verify.verify_sized.closure.Insts.CoreOpsFunctionFnOncePairU32U32ArrayU822
 }
 
 /-- Trait implementation: [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::FnMut<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 @[reducible]
 def verify.verify_sized.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822 :
   core.ops.function.FnMut verify.verify_sized.closure (Std.U32 × Std.U32)
@@ -3407,7 +3451,7 @@ def verify.verify_sized.closure.Insts.CoreOpsFunctionFnMutPairU32U32ArrayU822 :
 }
 
 /-- Trait implementation: [zpq_blake2_160::verify::verify_sized::{impl core::ops::function::Fn<(u32, u32), [u8; 22usize]> for zpq_blake2_160::verify::verify_sized::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: 'src/verify.rs', lines 53:58-55:9 -/
+    Source: 'src/common/verify.rs', lines 54:58-56:9 -/
 @[reducible]
 def verify.verify_sized.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822 :
   core.ops.function.Fn verify.verify_sized.closure (Std.U32 × Std.U32) (Array
@@ -3419,7 +3463,7 @@ def verify.verify_sized.closure.Insts.CoreOpsFunctionFnPairU32U32ArrayU822 :
 }
 
 /-- [zpq_blake2_160::verify::verify_sized]: loop body 0:
-    Source: 'src/verify.rs', lines 46:4-60:1 -/
+    Source: 'src/common/verify.rs', lines 47:4-61:1 -/
 @[rust_loop_body]
 def verify.verify_sized_loop.body
   (root : Slice Std.U8) (hashes : hash.Hashes)
@@ -3459,7 +3503,7 @@ def verify.verify_sized_loop.body
       ok (cont (iter1, signature2, signed1, key.tree))
 
 /-- [zpq_blake2_160::verify::verify_sized]: loop 0:
-    Source: 'src/verify.rs', lines 46:4-60:1 -/
+    Source: 'src/common/verify.rs', lines 47:4-61:1 -/
 @[rust_loop]
 def verify.verify_sized_loop
   (iter : core.iter.adapters.enumerate.Enumerate (core.array.iter.IntoIter
@@ -3474,7 +3518,7 @@ def verify.verify_sized_loop
     (iter, signature, signed, index)
 
 /-- [zpq_blake2_160::verify::verify_sized]:
-    Source: 'src/verify.rs', lines 28:0-60:1 -/
+    Source: 'src/common/verify.rs', lines 29:0-61:1 -/
 def verify.verify_sized
   (public_key : Array Std.U8 40#usize)
   (message_with_context : hash.MessageWithContext)
@@ -3512,7 +3556,7 @@ def verify.verify_sized
     verify.verify_sized_loop iter root hashes signature2 signed digest.index
 
 /-- [zpq_blake2_160::verify::verify]:
-    Source: 'src/verify.rs', lines 15:0-26:1
+    Source: 'src/common/verify.rs', lines 16:0-27:1
     Visibility: public -/
 def verify.verify
   (public_key : Slice Std.U8) (message : Slice Std.U8) (context : Slice Std.U8)

@@ -1,17 +1,17 @@
 //! A check that each one-time signature in a signature uses the smallest qualifying counter.
-use crate::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
-use crate::params::{
+use super::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
+use super::params::{
     HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
-use crate::{fors, verify, wots};
+use super::{fors, verify, wots};
 
 /// Returns whether [`verify`] accepts `signature` and each of its one-time signatures uses the
 /// smallest counter that qualifies for the node it signs.
 ///
 /// The `context` is the same signing context passed to [`verify`]: up to
-/// [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES) bytes, often empty. A longer context, or a
-/// public key or signature of any length other than [`PUBLIC_KEY_BYTES`](crate::PUBLIC_KEY_BYTES)
-/// and [`SIGNATURE_BYTES`](crate::SIGNATURE_BYTES), is rejected.
+/// [`MAX_CONTEXT_BYTES`](super::MAX_CONTEXT_BYTES) bytes, often empty. A longer context, or a
+/// public key or signature of any length other than [`PUBLIC_KEY_BYTES`](super::PUBLIC_KEY_BYTES)
+/// and [`SIGNATURE_BYTES`](super::SIGNATURE_BYTES), is rejected.
 ///
 /// This is not a consensus rule. [`verify`] accepts any qualifying counter, and a node must not
 /// reject a signature that fails this check. Signers must still take the smallest counter. A
@@ -20,8 +20,9 @@ use crate::{fors, verify, wots};
 /// broadcasts a signature, to catch a signer that skipped a counter.
 ///
 /// It hashes every counter below each one the signature uses, from the public key, message,
-/// context and signature alone: about 12,400 digit hashes for an average signature. It never
-/// panics and allocates nothing.
+/// context and signature alone.
+#[doc = super::params::profile_doc!(canonical_cost)]
+/// It never panics and allocates nothing.
 #[must_use]
 pub fn is_canonical(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
     if !verify(public_key, message, context, signature) {

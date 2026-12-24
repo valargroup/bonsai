@@ -1,14 +1,15 @@
 //! Signature verification.
-use crate::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
-use crate::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
-use crate::{fors, wots};
+use super::hash::{fold_path, message_digest, Hashes, MessageWithContext, Node, Position, Reader};
+use super::params::{HEIGHTS, N, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+use super::{fors, wots};
 
 /// Returns whether `signature` is a valid signature of the exact `message` bytes under
 /// `public_key` and the signing `context`.
 ///
 /// The context is the one the signer passed to `SigningKey::sign`, as in FIPS 205: up to 255
-/// bytes, often empty. A longer context is rejected. A public key is 40 bytes and a signature
-/// 7,812 bytes. Any other length is rejected. Verification never panics, allocates nothing, and
+/// bytes, often empty. A longer context is rejected.
+#[doc = super::params::profile_doc!(sizes)]
+/// Any other length is rejected. Verification never panics, allocates nothing, and
 /// its cost does not depend on the message and context lengths beyond hashing them once in the
 /// message digest.
 #[must_use]

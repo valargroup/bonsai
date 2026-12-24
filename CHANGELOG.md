@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The optional `lite` feature adds experimental [Bonsai Lite](docs/lite.md) signing and verification under `lite::`. The crate root and the `verify` command continue to use standard Bonsai.
+
 - Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps. Keys, signatures and the public API are unchanged.
 
 ## 0.4.0 (2026-12-14)

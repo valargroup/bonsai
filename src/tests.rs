@@ -2,18 +2,18 @@
 //!
 //! `ZPQ_BLESS=1 cargo test` rewrites those files from the reference signer. Without it the
 //! test fails if they differ.
-use crate::hash::{
+use super::hash::{
     fold_path, inner_hash, message_digest, message_hash, Hashes, MessageWithContext,
     PersonalizedBlake2b512, Position, Reader,
 };
-use crate::params::{
+use super::params::{
     DIGEST_PERSONALIZATION, FORS_PROOF_BYTES, FORS_TREES, HEIGHTS, LIVE_HEIGHTS, MAX_CONTEXT_BYTES,
     MESSAGE_PERSONALIZATION, N, PARAMETER_BLOCK, PRUNED_NODE_PERSONALIZATION, PRUNED_POSITION_BITS,
     PUBLIC_KEY_BYTES, RANDOMIZER_PERSONALIZATION, SIGNATURE_BYTES, WOTS_BYTES, WOTS_CHAINS,
     WOTS_COUNTER_BYTES, WOTS_DIGIT_SUM,
 };
-use crate::sign::derive_secrets;
-use crate::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
+use super::sign::derive_secrets;
+use super::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
 use blake2::{
     digest::{KeyInit, Mac},
     Blake2b512, Blake2bMac512, Blake2s256, Digest,
@@ -614,7 +614,7 @@ fn build_custody_cases() -> Vec<Case> {
         &mut secret,
         inputs.pk_seed,
         || 1,
-        crate::trace::Stopwatch::off,
+        super::trace::Stopwatch::off,
     );
     assert_eq!(serial.public_key(), public_key);
     assert_eq!(
@@ -1132,15 +1132,15 @@ fn tracing_changes_nothing_and_counts_every_hash() {
         ticks
     };
     let inputs = counting_inputs();
-    crate::trace::reset();
+    super::trace::reset();
     let (traced, keygen) = SigningKey::from_seed_traced(
         KeyMode::Regular,
         &mut { inputs.secret },
         inputs.pk_seed,
         &mut clock,
     );
-    let one_time_key = WOTS_CHAINS as u32 * (1 + crate::params::WOTS_MAX_DIGIT);
-    assert!(crate::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
+    let one_time_key = WOTS_CHAINS as u32 * (1 + super::params::WOTS_MAX_DIGIT);
+    assert!(super::trace::counts().f >= (1 << LIVE_HEIGHTS[2]) * one_time_key);
     assert_eq!(traced.public_key(), key(inputs).public_key());
     assert_eq!(
         (
@@ -1153,9 +1153,9 @@ fn tracing_changes_nothing_and_counts_every_hash() {
     );
 
     let message = fixture_message(1);
-    crate::trace::reset();
+    super::trace::reset();
     let (signature, sign) = traced.sign_traced(&message, &[], &mut clock).unwrap();
-    let counts = crate::trace::counts();
+    let counts = super::trace::counts();
     assert!(Ok(signature) == traced.sign(&message, &[]));
     assert!(counts.message_digests >= sign.randomizer_tries);
     assert!(counts.digits >= sign.wots_tries.iter().sum::<u32>());
@@ -1381,10 +1381,11 @@ fn direct_digit_search_matches_the_reference_digits() {
         for counter in (0..3_000u32).chain([65_535, 65_536, 65_537, u32::MAX]) {
             let counter = counter.to_be_bytes();
             let (clear, digits) = wots::digits(&hashes, key, &message, &counter);
-            let search = wots::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
+            let search =
+                super::digits::DigitSearch::new(&hashes.pk_seed, key, &message, &counter[..2]);
             let (direct_clear, sum, words) = search.try_counter(counter[2..].try_into().unwrap());
             assert_eq!(
-                (direct_clear, sum, wots::digits_from_words(&words)),
+                (direct_clear, sum, super::digits::digits_from_words(&words)),
                 (clear, wots::digit_sum(&digits), digits)
             );
         }
@@ -1416,7 +1417,7 @@ fn signing_continues_when_the_low_counter_bytes_roll_over() {
 
 #[test]
 fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
-    use crate::backend::KeyedBlake2b;
+    use super::backend::KeyedBlake2b;
     let mut key = [0; 40];
     key[..20].fill(0xa7);
     for key in [&key[..20], &key[..]] {
@@ -1445,7 +1446,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
 
 #[test]
 fn key_length_and_digest_length_are_bound_by_initialization() {
-    use crate::backend::KeyedBlake2b;
+    use super::backend::KeyedBlake2b;
     // Python hashlib.blake2b with the same padded key bytes and two key lengths.
     let mut key = [0; 40];
     key[..20].fill(0xa7);

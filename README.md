@@ -6,6 +6,21 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 **Security status.** The BLAKE2s parent hash, personalized message digest, randomizer, derived siblings and WOTS digit hash, and revised parameter block require review.
 
+## Selecting a profile
+
+The crate root and the `verify` command always use standard Bonsai.
+To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
+`lite::SigningKey` or `lite::verify`. Enabling the feature leaves existing callers unchanged.
+
+| Profile | Public key | Signature | Signing modes |
+| --- | ---: | ---: | --- |
+| [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 9,134 bytes | Regular and custody |
+
+Keep the profile, derivation revision and signing mode with the wallet's recovery
+information. The security notes and signing budgets for standard Bonsai apply
+only to that profile. Use public test inputs for Bonsai Lite.
+
 ## Use
 
 Verify a checked-in signature from the repository root with Rust 1.87 or later:
@@ -36,7 +51,7 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context"
 
 ```sh
 cargo test --locked
-(cd host && python3 -m unittest test_vectors test_fors_keys)
+python3 -m unittest discover -s host
 ```
 
 ## Documentation

@@ -19,7 +19,8 @@ impl KeyedBlake2b {
     /// [`Self::new`] with a BLAKE2b personalization of at most 16 bytes, which changes the
     /// initial state. Empty means none.
     pub(crate) fn personalized(key: &[u8], personalization: &[u8], prefix: &[u8]) -> Self {
-        assert!(matches!(key.len(), 20 | 40));
+        let n = super::params::N;
+        assert!(key.len() == n || key.len() == 2 * n);
         assert!(!prefix.is_empty());
         let mut state = Blake2b::new(key.len(), personalization);
         {
@@ -59,8 +60,9 @@ mod tests {
 
     #[test]
     fn cloned_buffers_contain_only_the_message_suffix() {
-        for len in [20, 40] {
-            let mac = KeyedBlake2b::new(&[0xa7; 40][..len], &[0x42; 20]);
+        const N: usize = super::super::params::N;
+        for len in [N, 2 * N] {
+            let mac = KeyedBlake2b::new(&[0xa7; 2 * N][..len], &[0x42; 20]);
             for (length, buffered) in [(20, 20), (128, 128), (129, 1)] {
                 let mut attempt = mac.clone();
                 attempt.update(&[0x42; 129][20..length]);

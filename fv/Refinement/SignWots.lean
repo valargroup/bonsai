@@ -4,12 +4,12 @@ import BonsaiProof.Scheme.SpecLemmas
 /-!
 # Refinement of the signer's one-time keys
 
-The one-time keys of `SigningKey` in `src/sign.rs`. `KeyRel signer k` says that the Rust key
+The one-time keys of `SigningKey` in `src/common/sign.rs`. `KeyRel signer k` says that the Rust key
 `signer` holds the seeds `k` of the specification: its hashes are prepared from the public seed,
 and its SK.seed, SK.prf and mode are those of `k`.
 
 - `keyedState`, `KeyedBlake2b.personalized_eq`, `KeyedBlake2b.update_eq` and
-  `KeyedBlake2b.finalize_into_spec`: `KeyedBlake2b` of `src/backend.rs` compresses its key padded
+  `KeyedBlake2b.finalize_into_spec`: `KeyedBlake2b` of `src/common/backend.rs` compresses its key padded
   to one block, writes its input, and computes keyed BLAKE2b-512 of the bytes written.
 - `secret_node_spec`: `SigningKey::secret_node`, which `fors_secret` and `wots_secret` return, is
   F of SK.seed at an address: it writes the digest into a buffer with `Hashes::f_into` and copies
@@ -36,7 +36,7 @@ structure KeyRel (signer : sign.SigningKey) (k : Seeds) : Prop where
   skPrf : node signer.sk_prf = k.skPrf
   mode : modeOf signer.mode = k.mode
 
-/-! ## The keyed BLAKE2b of `src/backend.rs` -/
+/-! ## The keyed BLAKE2b of `src/common/backend.rs` -/
 
 /-- The state of a `KeyedBlake2b` with the key `key`, the personalization `person` and the bytes
 `bytes` written after the key block: a keyed `Blake2b` that has compressed the key padded with
@@ -57,7 +57,10 @@ theorem KeyedBlake2b.personalized_eq (key personalization «prefix» : Slice U8)
   apply eq_ok_of_spec
   unfold backend.KeyedBlake2b.personalized
   have hk' : key.len.val = 20 := by simpa using hk
-  simp only [hk']
+  have hlen : key.len = params.N := by
+    apply UScalar.eq_of_val_eq
+    simp [hk', global_simps]
+  simp only [ite_eq_left hlen, bind_ok]
   step*
   have hnew : blake2_core.Blake2b.new key.len personalization =
       ok
