@@ -60,7 +60,7 @@ theorem KeyedBlake2b.personalized_eq (key personalization «prefix» : Slice U8)
   have hlen : key.len = params.N := by
     apply UScalar.eq_of_val_eq
     simp [hk', global_simps]
-  simp only [if_pos hlen, bind_ok]
+  simp only [ite_eq_left hlen, bind_ok]
   step*
   have hnew : blake2_core.Blake2b.new key.len personalization =
       ok

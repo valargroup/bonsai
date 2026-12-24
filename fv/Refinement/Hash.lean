@@ -408,7 +408,10 @@ theorem Hashes.h_spec (hashes : hash.Hashes) (S : Node) (hS : HashesRel hashes S
   unfold hash.Hashes.h
   have offset : 22#usize + params.N = ok 42#usize := by
     rw [show params.N = 20#usize by simp [global_simps]]
-    rfl
+    apply eq_ok_of_spec
+    step as ⟨i, hi⟩
+    apply UScalar.eq_of_val_eq
+    scalar_tac
   simp only [offset, bind_ok]
   step*
   have hval : (index_mut_back2 s8).val = address.val ++ left.val ++ right.val := by
