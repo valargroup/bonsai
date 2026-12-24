@@ -1,6 +1,20 @@
 //! Bonsai Lite. The full tree and wire format are shared by both signing modes.
 pub use super::layout::*;
 
+/// The sentences that differ by profile in the documentation of the shared signer and verifiers.
+macro_rules! profile_doc {
+    (sizes) => {
+        "A public key is 36 bytes and a signature 9,134 bytes."
+    };
+    (budget) => {
+        "No budget is established for Bonsai Lite: see `docs/lite.md`."
+    };
+    (canonical_cost) => {
+        "That is about 4,600 digit hashes for an average signature."
+    };
+}
+pub(crate) use profile_doc;
+
 /// Bytes per tree node.
 pub const N: usize = 18;
 /// Number of FORS openings.

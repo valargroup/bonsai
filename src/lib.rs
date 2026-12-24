@@ -25,6 +25,7 @@ extern crate std;
 #[cfg(feature = "sign")]
 #[path = "common/backend.rs"]
 mod backend;
+mod blake2_core;
 #[path = "common/canonical.rs"]
 mod canonical;
 mod digits;

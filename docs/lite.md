@@ -128,7 +128,7 @@ Run these commands at the repository root.
 ```sh
 cargo test --locked --features lite,trace
 cargo test --locked --no-default-features --features lite
-(cd experiments/w375 && python3 -m unittest test_lite)
+(cd host && python3 -m unittest test_lite)
 ```
 
 [The four public vectors](../vectors/lite/) contain the public key, message

@@ -20,7 +20,9 @@ use super::{fors, verify, wots};
 /// broadcasts a signature, to catch a signer that skipped a counter.
 ///
 /// It hashes every counter below each one the signature uses, from the public key, message,
-/// context and signature alone. It never panics and allocates nothing.
+/// context and signature alone.
+#[doc = super::params::profile_doc!(canonical_cost)]
+/// It never panics and allocates nothing.
 #[must_use]
 pub fn is_canonical(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
     if !verify(public_key, message, context, signature) {

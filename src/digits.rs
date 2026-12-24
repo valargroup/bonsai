@@ -3,10 +3,7 @@ use super::hash::{bits, Hashes, Kind, Node, Position};
 #[cfg(feature = "sign")]
 use super::params::WOTS_CHAINS;
 use super::params::{WOTS_DIGIT_BITS, WOTS_LEADING_ZERO_BITS, WOTS_PERSONALIZATION};
-use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
-    Blake2sVarCore,
-};
+use crate::blake2_core::Blake2s;
 
 use super::wots::Digits;
 
@@ -40,7 +37,7 @@ const _: () = assert!(
 
 /// All counters with the same high two bytes share the first 64-byte BLAKE2s block.
 /// Each candidate then needs one final compression over the low two bytes.
-pub(crate) struct DigitSearch(Blake2sVarCore);
+pub(crate) struct DigitSearch(Blake2s);
 
 impl DigitSearch {
     pub(crate) fn new(seed: &Node, key: Position, message: &Node, high: &[u8]) -> Self {
@@ -49,16 +46,14 @@ impl DigitSearch {
         block[20..42].copy_from_slice(&key.address(Kind::WotsChain, [key.leaf, 0, 0]));
         block[42..62].copy_from_slice(message);
         block[62..].copy_from_slice(high);
-        let mut core = Blake2sVarCore::new_with_params(&[], WOTS_PERSONALIZATION, 0, 32);
-        core.update_blocks(&[block.into()]);
-        Self(core)
+        let mut state = Blake2s::personalized(WOTS_PERSONALIZATION);
+        state.compress(&block);
+        Self(state)
     }
 
     fn digest(&self, low: &[u8]) -> [u8; 32] {
-        let mut core = self.0.clone();
-        let mut buffer = Buffer::<Blake2sVarCore>::new(low);
         let mut out = [0; 32];
-        core.finalize_variable_core(&mut buffer, (&mut out).into());
+        self.0.finalize_into(low, &mut out);
         out
     }
 

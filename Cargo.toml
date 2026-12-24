@@ -24,6 +24,12 @@ trace = []
 blake2 = { version = "0.11.0", default-features = false }
 zeroize = { version = "1.8", default-features = false, optional = true }
 
+# The verifier loops over an index where Aeneas cannot translate `iter_mut().enumerate()`
+# (see fv/scripts/extract.sh). Older clippy releases flag those loops. Allowed here and not by
+# an attribute, because a new line in src/ moves the source lines that fv/Extracted/ records.
+[lints.clippy]
+needless_range_loop = "allow"
+
 [dev-dependencies]
 # Checksums of vector files only.
 sha2 = "0.10.9"

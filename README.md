@@ -51,7 +51,7 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context"
 
 ```sh
 cargo test --locked
-(cd host && python3 -m unittest test_vectors test_fors_keys)
+python3 -m unittest discover -s host
 ```
 
 ## Documentation
@@ -62,7 +62,3 @@ cargo test --locked
 - [Measurements](docs/measurements.md) for the recorded Ledger timings and raw data.
 - [Sources and licenses](docs/credits.md) for upstream attribution.
 - [Parameter study](https://bonsai.valargroup.dev/) for the design tradeoffs.
-
-## Experiments
-
-- [W375](experiments/w375/README.md) generates and verifies synthetic pruned and unpruned signatures for the 2×2 Hinoki benchmark.
