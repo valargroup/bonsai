@@ -478,6 +478,57 @@ impl SigningKey {
         wots::compress_endpoints(&self.hashes, key, &endpoints)
     }
 
+    /// [`Self::wots_public_key`] of each leaf from `key.leaf` on, one per slot of `out`. The
+    /// chains of all these keys run in SIMD lanes, each through the same hashes at the same
+    /// addresses as [`Self::secret_chain`]. The lane buffers hold secret chain values and are
+    /// wiped when they go out of scope.
+    #[cfg(feature = "simd")]
+    fn wots_public_keys(&self, key: Position, out: &mut [Node]) {
+        use super::hash::{truncate, write_input};
+        use crate::lanes::LANES;
+        let job = |index: usize| {
+            let leaf = Position {
+                leaf: key.leaf + (index / WOTS_CHAINS) as u32,
+                ..key
+            };
+            (leaf, (index % WOTS_CHAINS) as u32)
+        };
+        let mut endpoints = vec![[0; N]; out.len() * WOTS_CHAINS];
+        let mut inputs = Zeroizing::new([[0; 64]; LANES]);
+        let mut digests = Zeroizing::new([[0; 32]; LANES]);
+        for (group, ends) in endpoints.chunks_mut(LANES).enumerate() {
+            let (inputs, digests) = (&mut inputs[..ends.len()], &mut digests[..ends.len()]);
+            for (lane, input) in inputs.iter_mut().enumerate() {
+                let (leaf, chain) = job(group * LANES + lane);
+                let address = leaf.address(Kind::WotsSecret, [leaf.leaf, chain, 0]);
+                write_input(input, &address, &[&self.sk_seed[..]]);
+            }
+            self.hashes.f_many(inputs, digests);
+            for step in 0..WOTS_MAX_DIGIT {
+                for (lane, (input, digest)) in inputs.iter_mut().zip(&*digests).enumerate() {
+                    let (leaf, chain) = job(group * LANES + lane);
+                    let address = leaf.address(Kind::WotsChain, [leaf.leaf, chain, step]);
+                    write_input(input, &address, &[&digest[..]]);
+                }
+                self.hashes.f_many(inputs, digests);
+            }
+            for (end, digest) in ends.iter_mut().zip(&*digests) {
+                *end = truncate(digest);
+            }
+        }
+        for (offset, (node, ends)) in out
+            .iter_mut()
+            .zip(endpoints.chunks_exact(WOTS_CHAINS))
+            .enumerate()
+        {
+            let leaf = Position {
+                leaf: key.leaf + offset as u32,
+                ..key
+            };
+            *node = wots::compress_endpoints(&self.hashes, leaf, ends.try_into().unwrap());
+        }
+    }
+
     /// Appends the one-time signature of `message` under the key at `key`, trying counters
     /// from zero until the digit sum satisfies `sum_ok`. The search runs in order on one
     /// thread, so the honest signer always emits the smallest qualifying counter. A one-time
@@ -560,6 +611,14 @@ impl SigningKey {
     fn leaves(&self, key: Position, height: usize, workers: usize) -> Vec<Node> {
         let mut leaves = vec![[0; N]; 1 << height];
         let fill = |signer: &Self, key: Position, start: usize, chunk: &mut [Node]| {
+            #[cfg(feature = "simd")]
+            if crate::lanes::available() {
+                let first = Position {
+                    leaf: start as u32,
+                    ..key
+                };
+                return signer.wots_public_keys(first, chunk);
+            }
             for leaf in start..start + chunk.len() {
                 chunk[leaf - start] = signer.wots_public_key(Position {
                     leaf: leaf as u32,
@@ -701,6 +760,32 @@ mod tests {
         }));
         assert!(result.is_err());
         assert_eq!(secret, [0; 2 * N]);
+    }
+
+    /// One-time keys built in lanes equal the scalar ones, for batches that do and do not fill
+    /// the last group of lanes, in every layer.
+    #[cfg(feature = "simd")]
+    #[test]
+    fn lane_built_one_time_keys_match_the_scalar_ones() {
+        let key = SigningKey::from_seed(KeyMode::Regular, &mut [1; 2 * N], [3; N]);
+        let top = HEIGHTS.len() - 1;
+        for (layer, index, count) in [(0, 0x1234_5678, 1), (1, 77, 3), (top, 0, 17), (0, 254, 2)] {
+            let first = Position::new(layer, index);
+            let mut lanes = vec![[0; N]; count];
+            key.wots_public_keys(first, &mut lanes);
+            for (offset, node) in lanes.iter().enumerate() {
+                let leaf = Position {
+                    leaf: first.leaf + offset as u32,
+                    ..first
+                };
+                assert_eq!(
+                    *node,
+                    key.wots_public_key(leaf),
+                    "layer {layer}, leaf {}",
+                    leaf.leaf
+                );
+            }
+        }
     }
 
     /// Streaming a FORS tree gives the root and sibling path that building every level gives,

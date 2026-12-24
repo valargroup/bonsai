@@ -13,7 +13,6 @@
 //!
 //! Signing passes secret values through these lanes. The word buffers are wiped after each call.
 //! As with the `blake2` crate, vector registers and spilled stack slots are not.
-#![cfg_attr(not(test), allow(dead_code))]
 
 use commonware_simd::{dispatch, Operation, Simd};
 use zeroize::Zeroize;
