@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Bonsai Lite uses 17 FORS trees instead of 18, five forced zero bits instead of six and a twelve-level top tree instead of eleven. Signatures shrink from 9,134 to 8,954 bytes and verification takes ten fewer hash compressions. Lite keys and signatures from 0.5.0-alpha.1 are not valid under the new parameters, so regenerate them. Standard Bonsai is unchanged.
+
 ### Other changes
 
 - The optional `simd` feature adds a multi-lane BLAKE2s kernel on `commonware-simd`. It runs on CPUs with AVX-512, AVX2, NEON or SVE2, and other CPUs keep the scalar path. It needs Rust 1.95 and changes no key or signature. The default build and its minimum Rust version stay the same.

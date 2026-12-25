@@ -39,13 +39,13 @@ fn the_wipe_test_searches_for_the_seeds_the_signer_derives() {
     for (mode, seed, prf) in [
         (
             KeyMode::Regular,
-            "ee228aec2f7915d7e3aa680522b7a7d83774",
-            "5a243aaa0571caa462da44393210c6fcaae5",
+            "605140e751ccbdb95a71e0b84bf20f133064",
+            "023dddcd1e0836084a9e9645aa62eb52bad0",
         ),
         (
             KeyMode::Custody,
-            "d06b20f580744a555d508e434a6c473d376e",
-            "55ffbb57c10ea0a0d76b0e8e97fff32810cf",
+            "302b38992ad53cc781dd0bf155c6d6934374",
+            "0e187435525921080e6d259e42f6846f36ec",
         ),
     ] {
         let secret = core::array::from_fn(|i| i as u8);
