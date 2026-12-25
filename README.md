@@ -35,10 +35,10 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 zpq-blake2-160 = "=0.5.0-alpha.1"
 ```
 
-To try Bonsai Lite, use this dependency entry instead.
+To try Bonsai Lite, depend on this repository instead. The published 0.5.0-alpha.1 has the earlier Bonsai Lite parameters, with 9,134-byte signatures. Add a `rev` to pin a commit.
 
 ```toml
-zpq-blake2-160 = { version = "=0.5.0-alpha.1", features = ["lite"] }
+zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai", features = ["lite"] }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.

@@ -133,7 +133,7 @@ pub struct SignTrace {
     pub randomizer_ns: Nanos,
     /// Randomizers tried, the last one accepted.
     pub randomizer_tries: u32,
-    /// Building the eighteen FORS trees and their proofs.
+    /// Building the FORS trees and their proofs.
     pub fors_ns: Nanos,
     /// Searching for each layer's one-time counter, bottom layer first.
     pub wots_search_ns: [Nanos; super::params::HEIGHTS.len()],
