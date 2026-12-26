@@ -15,7 +15,7 @@ To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
 | Profile | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
 | [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
-| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 9,134 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 8,954 bytes | Regular and custody |
 
 Keep the profile, derivation revision and signing mode with the wallet's recovery
 information. The security notes and signing budgets for standard Bonsai apply
@@ -35,10 +35,10 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 zpq-blake2-160 = "=0.5.0-alpha.1"
 ```
 
-To try Bonsai Lite, use this dependency entry instead.
+To try Bonsai Lite, depend on this repository instead. The published 0.5.0-alpha.1 has the earlier Bonsai Lite parameters, with 9,134-byte signatures. Add a `rev` to pin a commit.
 
 ```toml
-zpq-blake2-160 = { version = "=0.5.0-alpha.1", features = ["lite"] }
+zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai", features = ["lite"] }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.

@@ -387,7 +387,7 @@ impl SigningKey {
             && (self.mode == KeyMode::Custody || digest.index & PRUNED_POSITION_BITS == 0)
     }
 
-    /// Appends eighteen FORS proofs and returns the FORS public key.
+    /// Appends one proof per FORS tree and returns the FORS public key.
     fn fors_sign(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
         #[cfg(feature = "simd")]
         if crate::lanes::available() {
@@ -406,7 +406,7 @@ impl SigningKey {
         fors::compress_roots(&self.hashes, key, &roots)
     }
 
-    /// [`Self::fors_sign`] from every level of all eighteen trees, built in SIMD lanes. It
+    /// [`Self::fors_sign`] from every level of all the FORS trees, built in SIMD lanes. It
     /// appends the same secrets and sibling paths in the same order.
     #[cfg(feature = "simd")]
     fn fors_sign_in_lanes(&self, digest: &MessageDigest, out: &mut &mut [u8]) -> Node {
@@ -428,7 +428,7 @@ impl SigningKey {
         fors::compress_roots(&self.hashes, key, &roots)
     }
 
-    /// Every level of all eighteen FORS trees of the FORS key at `key`, leaves first. Level `h`
+    /// Every level of all the FORS trees of the FORS key at `key`, leaves first. Level `h`
     /// holds the nodes at height `h` of every tree, in the order [`Position::fors_node`] numbers
     /// them, so the children of node `i` are nodes `2i` and `2i + 1` of the level below. Leaves
     /// and parents run in SIMD lanes through the same hashes at the same addresses as

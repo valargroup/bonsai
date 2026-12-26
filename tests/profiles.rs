@@ -110,10 +110,25 @@ fn restores_a_lite_key_from_its_top_leaves() {
 
 #[cfg(feature = "lite")]
 #[test]
-fn both_ledger_emulator_records_use_the_same_verifier() {
+fn the_original_ledger_emulator_records_have_the_wrong_length() {
+    // Signed with 18 FORS trees, six forced zero bits and an eleven-level top tree.
     for record in [
         include_bytes!("fixtures/lite/pruned.bin"),
         include_bytes!("fixtures/lite/unpruned.bin"),
+    ] {
+        let (pk, rest) = record.split_at(lite::PUBLIC_KEY_BYTES);
+        let (msg, sig) = rest.split_at(32);
+        assert_ne!(sig.len(), lite::SIGNATURE_BYTES);
+        assert!(!lite::verify(pk, msg, b"ZcashT", sig));
+    }
+}
+
+#[cfg(feature = "lite")]
+#[test]
+fn both_signing_modes_use_the_same_verifier() {
+    for record in [
+        include_bytes!("../vectors/lite/regular-hinoki.bin"),
+        include_bytes!("../vectors/lite/custody-hinoki.bin"),
     ] {
         let (pk, rest) = record.split_at(lite::PUBLIC_KEY_BYTES);
         let (msg, sig) = rest.split_at(32);
@@ -170,7 +185,8 @@ fn the_cli_accepts_only_standard_bonsai_even_with_lite_enabled() {
         .unwrap();
     assert!(standard.status.success());
 
-    let (pk, rest) = include_bytes!("fixtures/lite/pruned.bin").split_at(lite::PUBLIC_KEY_BYTES);
+    let (pk, rest) =
+        include_bytes!("../vectors/lite/regular-hinoki.bin").split_at(lite::PUBLIC_KEY_BYTES);
     let (msg, sig) = rest.split_at(32);
     let context = b"ZcashT";
     assert!(lite::verify(pk, msg, context, sig));

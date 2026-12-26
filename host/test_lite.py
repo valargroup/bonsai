@@ -13,7 +13,7 @@ VECTORS = ROOT / "vectors" / "lite"
 
 def derive_test_seeds(mode):
     """Encode the published parameters independently of the Rust block writer."""
-    block = struct.pack(">14I", 18, 18, 10, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4)
+    block = struct.pack(">14I", 18, 17, 10, 5, 2, 9, 7, 12, 10, 1, 144, 91, 0, 4)
     for label in (
         b"ZPQMSGv1".ljust(16, b"\0"),
         b"ZPQDGSv1".ljust(16, b"\0"),
@@ -41,9 +41,11 @@ def first_opening(mode, public_key, message, context, *, grind=0):
         ).digest()[:N]
         inner = blake2b(randomizer + public_key + framed, person=b"ZPQMSGv1").digest()
         outer = blake2b(randomizer + seed + inner, person=b"ZPQDGSv1").digest()
-        index = int.from_bytes(outer[22:25], "big") & 0xFFFFF
+        # Bits 170 through 190 are the position and bits 191 through 195 the forced zeros.
+        index = (int.from_bytes(outer[21:24], "big") >> 1) & 0x1FFFFF
         tree, leaf = divmod(index, 512)
-        if (outer[25] >> 2) != grind or (mode == 0 and (tree >= 1024 or leaf >= 128)):
+        forced = ((outer[23] & 1) << 4) | (outer[24] >> 4)
+        if forced != grind or (mode == 0 and (tree >= 1024 or leaf >= 128)):
             continue
         selected = int.from_bytes(outer[:2], "big") >> 6
         addr = address(0, tree, 6, leaf, 0, selected)

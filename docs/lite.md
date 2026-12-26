@@ -1,7 +1,8 @@
 # Bonsai Lite
 
-Bonsai Lite is the experimental two-layer profile previously benchmarked as W375.
-It is opt-in and pending independent review.
+Bonsai Lite is an experimental two-layer profile. It starts from the profile
+benchmarked as W375 and uses one fewer FORS tree, one fewer forced zero bit and
+a top tree one level taller. It is opt-in and pending independent review.
 
 Its security argument follows that of [standard Bonsai](spec.md) closely: it is
 the same construction (FORS, constant-sum one-time signatures, a pruned hypertree
@@ -65,10 +66,10 @@ node outputs. The full BLAKE2 digest sizes and personalizations stay unchanged.
 | Node and public seed | 18 bytes each |
 | Secret input | 36 bytes |
 | Public key | 18-byte public seed followed by 18-byte top root |
-| FORS | 18 trees, height 10 |
-| Bottom and top heights | 9 and 11 |
+| FORS | 17 trees, height 10 |
+| Bottom and top heights | 9 and 12 |
 | Regular live heights | 7 and 10 |
-| Custody live heights | 9 and 11 |
+| Custody live heights | 9 and 12 |
 | Winternitz base | 2 |
 | Chains and digit sum | 144 and 91 |
 | Leading zero bits in the digit hash | 0 |
@@ -77,7 +78,7 @@ node outputs. The full BLAKE2 digest sizes and personalizations stay unchanged.
 ### Seed derivation
 
 Use the standard Bonsai parameter-block encoding. The first fourteen 32-bit words, in
-order, are `18, 18, 10, 6, 2, 9, 7, 11, 10, 1, 144, 91, 0, 4`. Both modes
+order, are `18, 17, 10, 5, 2, 9, 7, 12, 10, 1, 144, 91, 0, 4`. Both modes
 commit to the same block, including the regular live heights. Append the
 same six length-prefixed labels as standard Bonsai. The labels in order are `ZPQMSGv1`,
 `ZPQDGSv1`, `ZPQRNDv1`, `ZPQWOTv1`, `ZPQPRNv1`, and `BLAKE2s-256`.
@@ -90,23 +91,23 @@ by the full 36-byte secret on the one-byte mode, one-byte role and the
 is 0 and custody is 1. Roles 0 and 1 produce the tree seed and randomizer
 seed respectively. The public seed is passed through unchanged.
 
-The benchmark prototype used a test-only derivation. Its existing public keys
-and signatures verify with Bonsai Lite. Its seed inputs do not reproduce those keys
-through this constructor.
+The benchmark prototype used a test-only derivation with 18 FORS trees, six
+forced zero bits and an eleven-level top tree. Its public keys and 9,134-byte
+signatures do not verify with Bonsai Lite.
 
 ### Messages and positions
 
 Frame a message as a zero byte, a one-byte context length, the context, then
 the message. Accept context lengths from 0 through 255. The two-stage message
-digest uses the same personalizations as standard Bonsai. The first 180 bits select the
-18 FORS leaves. Bits 180 through 199 select the position, with 11 high bits
-for the top leaf and 9 low bits for the bottom leaf. Bits 200 through 205
+digest uses the same personalizations as standard Bonsai. The first 170 bits select the
+17 FORS leaves. Bits 170 through 190 select the position, with 12 high bits
+for the top leaf and 9 low bits for the bottom leaf. Bits 191 through 195
 must be zero. Ignore the remainder.
 
 The signer tries randomizer counters in ascending order starting at zero.
 Regular keys additionally require the top leaf to be below 1,024 and the
 bottom leaf below 128. Custody keys use all positions. Both signers include
-full-length authentication paths. The verifier checks the six forced zeros
+full-length authentication paths. The verifier checks the five forced zeros
 and reconstructs the full paths without a mode input.
 
 ### Digits and signature
@@ -121,11 +122,11 @@ counter minimality and is separate from ordinary verification.
 | Byte range, end excluded | Contents |
 | --- | --- |
 | 0–18 | Randomizer |
-| 18–3,582 | 18 FORS openings of 198 bytes |
-| 3,582–6,178 | Bottom counter and 144 chain values |
-| 6,178–6,340 | Nine bottom siblings |
-| 6,340–8,936 | Top counter and 144 chain values |
-| 8,936–9,134 | Eleven top siblings |
+| 18–3,384 | 17 FORS openings of 198 bytes |
+| 3,384–5,980 | Bottom counter and 144 chain values |
+| 5,980–6,142 | Nine bottom siblings |
+| 6,142–8,738 | Top counter and 144 chain values |
+| 8,738–8,954 | Twelve top siblings |
 
 ## Reproducing compatibility checks
 
@@ -150,15 +151,6 @@ of record. To intentionally regenerate vectors use
 
 [The two original Ledger emulator records](../tests/fixtures/lite/) come
 from the [pinned companion benchmark](https://github.com/valargroup/ledger-bonsai-hinoki/tree/6c4e4fd66630a7944dea321710b0d2e02cea21cd/w375/fixtures).
-They stay fixed across vector regeneration. To replay fresh Bonsai Lite records,
-build that companion revision following its instructions. Set `COMPANION`
-to its checkout and `BUILD` to its prepared build directory.
-
-```sh
-for mode in regular custody; do
-  python3 "$COMPANION/w375/replay.py" "$BUILD" --record "vectors/lite/$mode-hinoki.bin"
-done
-```
-
-This exercises a synthetic 2×2 proof with a test registration tag.
-It does not establish wallet enrollment, payment authorization or device performance.
+They use the prototype's parameters and stay fixed across vector regeneration.
+The tests check that Bonsai Lite rejects them. The pinned companion circuit
+expects those parameters too, so it cannot replay the new vectors.

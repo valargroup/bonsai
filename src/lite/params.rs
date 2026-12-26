@@ -4,7 +4,7 @@ pub use super::layout::*;
 /// The sentences that differ by profile in the documentation of the shared signer and verifiers.
 macro_rules! profile_doc {
     (sizes) => {
-        "A public key is 36 bytes and a signature 9,134 bytes."
+        "A public key is 36 bytes and a signature 8,954 bytes."
     };
     (budget) => {
         "No budget is established for Bonsai Lite: see `docs/lite.md`."
@@ -18,15 +18,15 @@ pub(crate) use profile_doc;
 /// Bytes per tree node.
 pub const N: usize = 18;
 /// Number of FORS openings.
-pub const FORS_TREES: usize = 18;
+pub const FORS_TREES: usize = 17;
 /// Authentication path length per opening.
 pub const FORS_HEIGHT: usize = 10;
 /// Required zero bits after the position in the message digest.
-pub const GRIND_BITS: usize = 6;
+pub const GRIND_BITS: usize = 5;
 /// Full layer heights in signing order, bottom first.
-pub const HEIGHTS: [usize; 2] = [9, 11];
+pub const HEIGHTS: [usize; 2] = [9, 12];
 /// Number of position bits.
-pub const TOTAL_HEIGHT: usize = 20;
+pub const TOTAL_HEIGHT: usize = 21;
 /// Regular keys build the left subtree of each layer.
 pub const LIVE_HEIGHTS: [usize; 2] = [7, 10];
 /// Each chain has a single step.
@@ -39,13 +39,13 @@ pub const WOTS_DIGIT_SUM: u32 = 91;
 // Pinned independently of the computed block so an edit cannot silently change recovery.
 pub(super) const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
     \x00\x00\x00\x12\
-    \x00\x00\x00\x12\
+    \x00\x00\x00\x11\
     \x00\x00\x00\x0a\
-    \x00\x00\x00\x06\
+    \x00\x00\x00\x05\
     \x00\x00\x00\x02\
     \x00\x00\x00\x09\
     \x00\x00\x00\x07\
-    \x00\x00\x00\x0b\
+    \x00\x00\x00\x0c\
     \x00\x00\x00\x0a\
     \x00\x00\x00\x01\
     \x00\x00\x00\x90\
@@ -61,6 +61,6 @@ pub(super) const PUBLISHED_PARAMETER_BLOCK: &[u8; PARAMETER_BLOCK_BYTES] = b"\
 
 const _: () = {
     assert!(WOTS_CHAINS == 144);
-    assert!(PRUNED_POSITION_BITS == 0x80180);
-    assert!(SIGNATURE_BYTES == 9134);
+    assert!(PRUNED_POSITION_BITS == 0x180180);
+    assert!(SIGNATURE_BYTES == 8954);
 };
