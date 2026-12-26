@@ -36,7 +36,7 @@ jobs:
   # across a dependency graph, so a set that works only beside another one fails here.
   features:
     name: Features (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -72,12 +72,20 @@ jobs:
             flags: --features simd
           - name: signer with simd and trace
             flags: --features simd,trace
+          # On x86-64, the tests only emulate the NEON and SVE2 backends.
+          - name: signer with simd on AArch64
+            flags: --features simd
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
+      # The tests skip a backend that the CPU lacks and still pass.
+      - name: Check that the AArch64 CPU has SVE2
+        if: runner.arch == 'ARM64'
+        run: grep -m1 -w sve2 /proc/cpuinfo
       - run: cargo clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
       - run: cargo test --locked ${{ matrix.flags }}
 
