@@ -230,23 +230,62 @@ All its cache entries persist to the end of the run.
 [ProfileTHits](BonsaiProof/Compression/ProfileTHits.lean) then applies the
 shared bound to both T roles at once.
 
+### Charging F, H and G by resampling
+
+Fix the key inputs and the complete compression table. The signer is
+now deterministic. [ProfilePaid](BonsaiProof/Compression/ProfilePaid.lean)
+replaces it by its answers and keeps a separate trace of the direct
+and verification queries. The resulting transcript, including its
+signing log, has exactly the same distribution as before.
+
+Focus on one candidate input $x$. Suppose the answer there matches the
+target. If changing that answer leaves all honest answers unchanged,
+then the probability of visiting $x$ is unchanged too. The adversary
+can still change every decision after its first visit. Replacing one
+uniform table entry with an independent uniform answer preserves the
+table law. If the target persists under this replacement and is unique,
+then at most a $2^{-144}$ fraction of replacements can match.
+[Resample](BonsaiProof/Compression/Resample.lean) sums the visit
+probabilities over inputs. This costs at most $q$ visits in expectation.
+[LitePublic](BonsaiProof/Compression/LitePublic.lean) packages the two
+local checks, uniqueness and stability.
+
+* At F the verifier supplied a different input. The honest input is
+  always the derived start, for both WOTS and FORS.
+* At G the verifier signed a different node. Even the rejected trials
+  of an honest search use the original node. The
+  [signing-loop lemma](BonsaiProof/Compression/ProfileStable.lean)
+  carries this condition from the FORS key through each layer.
+* At H every computed parent has one ordered pair of children.
+  [TreeStable](BonsaiProof/Compression/TreeStable.lean) proves that
+  agreeing on these pairs preserves every path and root. At a pruned
+  sibling the verifier computes an H output where the signer derives
+  the value privately. There is no honest child pair to protect there.
+
+The final counter identifies the role before sampling. All three roles
+therefore share one charge of $q/2^{144}$. The argument also works for
+a cache hit. Only the first visit enters the probability estimate.
+
 ### How the estimates compose
 
 [LiteReduction](BonsaiProof/Compression/LiteReduction.lean) removes coverage
 and full-width exceptions on the real record first.
-[LiteShort](BonsaiProof/Compression/LiteShort.lean) removes the T matches
-using the extended record. Its unconditional lemma `advantage_le_short`
+[LiteShort](BonsaiProof/Compression/LiteShort.lean) removes T matches using
+the extended record. [LiteParentHit](BonsaiProof/Compression/LiteParentHit.lean)
+removes all short-hash matches. Its unconditional `advantage_le_private`
 bounds the real advantage in the middle query range by
 
 $$
-q u(n) / 2^{154} + q/2^{144} + \Pr[\text{ShortResidual}] + 2 \cdot 2^{-222}.
+q u(n) / 2^{154} + 2 q/2^{144} + \Pr[\text{PrivateEvent}] + 2 \cdot 2^{-222}.
 $$
 
 Each record contributes one wide error. The remaining probability averages
 the actual transcript over complete tables. A signer can select an earlier
-paid point, the verifier can supply a changed input at a short-hash target
-or it can supply a start that the signing history never released. A bit
-level requires a bound on these three events.
+paid point, or the verifier can supply a start that the signing history
+never released. A bit level requires a bound on both events. The two
+public charges already spend two units. Adding separate estimates for
+private events will require a larger coefficient unless the proof also
+transfers query counts across the comparisons.
 
 The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
@@ -556,18 +595,14 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 ## Remaining proof obligations
 
-1. Construct the live target computation. Show that a changed input
-   in the verifier yields a cached hit against a target known before
-   the paid query. Handle F, H and G, including derived siblings.
-   The extra precomputation needs its own log bound.
-2. Connect master-key derivation, the private PRF and the two secret
+1. Connect master-key derivation, the private PRF and the two secret
    families to the comparison oracles. Preserve paid calls and prove
    that the actual signer opens only entries allowed by `MayOpen`.
-3. Charge each prepared point to its first paid sample and the first
+2. Charge each prepared point to its first paid sample and the first
    search for its framed message. Prove the public predecessor and
    private randomizer laws, including the full-width exceptions in the
    modified game.
-4. Bound `ShortResidual` and compose the costs. Recovering the proposed
+3. Bound `PrivateEvent` and compose the costs. Recovering the proposed
    coefficient requires a common distribution or a proof transferring
    the relevant counts. Audit both unconditional statements before
    promoting either to a release.
