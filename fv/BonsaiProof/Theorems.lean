@@ -4,6 +4,7 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.Compression.Release
+import BonsaiProof.Compression.LiteReduction
 
 /-!
 # Theorems
@@ -18,7 +19,8 @@ in `BonsaiSpec/Security/` and the types in this file, and needs no proof file.
 statement applied to closed arguments, it has no hypotheses of its own, and it depends on no axiom
 other than `propext`, `Classical.choice` and `Quot.sound`. The standard-model theorem T6 is
 stated here too. It is not a release statement: its form `Statements.StandardModel` is an
-inequality between advantages, not a security level. `Audit.lean` prints its axioms.
+inequality between advantages, not a security level. The Lite section states conditional
+reductions. `Audit.lean` prints the axioms of T6 and the Lite reductions.
 -/
 
 namespace BonsaiProof
@@ -180,5 +182,57 @@ The proof is `regularBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
 theorem regular_releaseC :
     BonsaiSpec.Security.Compression.RegularBoundC (41 / 16) 0 fun _ _ => 0 :=
   BonsaiProof.Compression.regularBoundIcm
+
+/-! ## Bonsai Lite in the ideal compression model (conditional)
+
+These reductions have an explicit hypothesis. `HasComparison` requires a joint distribution
+whose real marginal is the Lite experiment with its compression log. The simulator uses
+one opening oracle for the binary chains and FORS leaves (`Compression/LiteOpen.lean`).
+Every winning run must give FORS coverage on the real log, an opening failure, a paid
+query accounting for the win, or a failed 512-bit comparison. The local laws of each
+query are in `Compression/QueryCharge.lean`.
+Constructing the joint distribution and proving this split for Lite remain open in Lean.
+The proposed construction and its proof obligations are in `fv/lite-icm.md`.
+
+The target is `ByteScheme.SecurityLevelC` of `BonsaiSpec/Security/CompressionScheme.lean` at the
+scheme `Lite.scheme`, with `c₀ = 0` and no lower-order term, relative to `2^144`. It is the
+statement that `custody_releaseC` and `regular_releaseC` make of standard Bonsai
+(`Compression.standard_securityLevelC_iff`), with the signing budget as its second argument: a
+single key, two ideal compression functions and a classical adaptive adversary. The cost `q`
+includes repeated compressions and the final verification. Signing requests with contexts of at
+most 255 bytes count towards `qs` and their framed messages must have fewer than `2^64` bytes.
+A win requires an accepted signature on a context and message pair absent from the signing log.
+-/
+
+/-- **Lite custody reduction.** Given the custody comparison, for every adversary with
+`qs ≤ 1,000,000` the EU-CMA advantage is at most
+
+  `(1167/512) · q / 2^144`.
+
+This would give `144 − log₂(1167/512) ≈ 142.81` bits without an additive term. The two units
+per compression cover either a target and a hidden input, or a digest prepared before
+signing. Custody still requires five zero bits, so the prepared digest calculation uses
+acceptance probability `2^-5`. At `2^21` live positions the FORS moment contributes at
+most `285/1024` of a unit, leaving `1/1024` for 512-bit comparisons. The proof is
+`security_of_comparison` in `BonsaiProof/Compression/LiteReduction.lean`. -/
+theorem lite_custody_of_comparison (h : Compression.Lite.HasComparison .custody) :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .custody 1000000 (1167 / 512) 0 fun _ _ => 0 :=
+  Compression.Lite.security_of_comparison h
+
+/-- **Lite regular reduction.** Given the regular comparison, for every adversary with
+`qs ≤ 100,000` the EU-CMA advantage is at most
+
+  `(605/256) · q / 2^144`.
+
+This would give `144 − log₂(605/256) ≈ 142.76` bits without an additive term. The regular
+signer enforces four position bits in addition to the five zero bits, for acceptance
+probability `2^-9`. The prepared digest calculation still costs at most two units per
+compression. The FORS moment at `2^17` live positions costs `371/1024` of a unit and
+the 512-bit comparisons cost at most `1/1024`. The comparison must cover verification
+paths entering a pruned subtree because verification has no key mode. The proof is
+`security_of_comparison` in `BonsaiProof/Compression/LiteReduction.lean`. -/
+theorem lite_regular_of_comparison (h : Compression.Lite.HasComparison .regular) :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .regular 100000 (605 / 256) 0 fun _ _ => 0 :=
+  Compression.Lite.security_of_comparison h
 
 end BonsaiProof

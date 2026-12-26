@@ -16,6 +16,11 @@ import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.LeakageCount
 import BonsaiProof.Compression.Release
+import BonsaiProof.Compression.StandardScheme
+import BonsaiProof.Compression.ProfileTarget
+import BonsaiProof.Compression.LiteBinary
+import BonsaiProof.Compression.ProfileSearch
+import BonsaiProof.Compression.LiteFrontier
 import Extracted.Types
 import Extracted.TypesExternal
 import Extracted.FunsExternal
@@ -423,6 +428,64 @@ bounded, including the two-block target bound and the hidden chain values; and t
 #print axioms BonsaiProof.Compression.walkErr_le
 #print axioms BonsaiProof.Compression.custodyBoundIcm
 #print axioms BonsaiProof.Compression.regularBoundIcm
+
+/-! ## The compression experiment of a byte-level scheme
+
+The experiment of `BonsaiSpec/Security/CompressionScheme.lean`: at `standard` its statement is the
+release statement of the compression model, and for every scheme the advantage is a probability
+on the run that records the source of each fresh compression. -/
+
+#print axioms BonsaiProof.Compression.standard_securityLevelC_iff
+#print axioms BonsaiProof.Compression.SchemeGame.project
+#print axioms BonsaiProof.Compression.SchemeGame.budget
+#print axioms BonsaiProof.Compression.SchemeGame.advantage_eq_zero_of_reject
+#print axioms BonsaiProof.Compression.SchemeGame.run_eq_tables
+#print axioms BonsaiProof.Compression.SchemeGame.standard_at
+#print axioms BonsaiProof.Compression.SchemeGame.project_transcript
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_real
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_le
+#print axioms BonsaiProof.Compression.ProfileTables.keyGen_at
+#print axioms BonsaiProof.Compression.ProfileTables.sign_at
+#print axioms BonsaiProof.Compression.ProfileTables.verify_at
+#print axioms BonsaiProof.Scheme.ProfileExtraction.extract_keyGen
+#print axioms BonsaiProof.Compression.ProfileT.keeps
+#print axioms BonsaiProof.Compression.ProfileT.new_of_call
+#print axioms BonsaiProof.Compression.ProfileT.new_le
+#print axioms BonsaiProof.Compression.ProfileT.target_le
+
+/-! ## Bonsai Lite in the compression model (intermediate results) -/
+
+#print axioms BonsaiProof.Compression.Lite.keep_tag
+#print axioms BonsaiProof.Compression.Lite.fresh_acceptance
+#print axioms BonsaiProof.Compression.Lite.outer_fresh
+#print axioms BonsaiProof.Compression.Lite.charge_mono
+#print axioms BonsaiProof.Compression.Lite.security_curve
+#print axioms BonsaiProof.Compression.Lite.frontier_140
+#print axioms BonsaiProof.Compression.Lite.target_margin
+#print axioms BonsaiProof.Compression.Lite.security_140_of_comparison
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.search
+#print axioms BonsaiProof.Compression.OutsideDigest.signAt
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.keyGen
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.sign
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.space
+#print axioms BonsaiProof.Compression.Lite.trial_floor
+#print axioms BonsaiProof.Compression.Lite.extract_binary
+#print axioms BonsaiProof.Compression.Lite.extract_leaf
+#print axioms BonsaiProof.Compression.Lite.endpoint_fields
+#print axioms BonsaiProof.Compression.Lite.missing_of_uncovered
+#print axioms BonsaiProof.Compression.Lite.cases_of_win
+#print axioms BonsaiProof.Compression.Lite.uncovered_le_cases
+#print axioms BonsaiProof.Compression.Lite.security_of_cases
+#print axioms BonsaiProof.Compression.Lite.opening_bound
+#print axioms BonsaiProof.Compression.Lite.antichain
+#print axioms BonsaiProof.Compression.Lite.digit_compression
+#print axioms BonsaiProof.Compression.Lite.digest_compression
+#print axioms BonsaiProof.Compression.Lite.tree_compression
+#print axioms BonsaiProof.Compression.Lite.advantage_eq_zero
+#print axioms BonsaiProof.Compression.Lite.coverage_sharp
+#print axioms BonsaiProof.Compression.QueryCharge.Local.bound
+#print axioms BonsaiProof.lite_custody_of_comparison
+#print axioms BonsaiProof.lite_regular_of_comparison
 
 /-! ## The serial standard Bonsai model
 
