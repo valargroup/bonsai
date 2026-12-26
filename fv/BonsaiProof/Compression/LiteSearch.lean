@@ -68,7 +68,7 @@ namespace Lite
 open BonsaiSpec.Lite BonsaiSpec.Security.Lite SchemeGame
 
 /-- Non-digest hashes in an honest trial change neither counter. -/
-private theorem outside {α : Type} (mode : Mode) (a : OracleComp gameSpec α)
+theorem outside {α : Type} (mode : Mode) (a : OracleComp gameSpec α)
     (h : AllQueriesSatisfy a (fun q => ∀ x, q = .inr x → digestFinal 100 x = false))
     {s : Cache} (hs : s.Logged) {z : α × Cache} (hz : z ∈ support (runT a s)) :
     z.2.Logged ∧ digestLog z.2 = digestLog s ∧ history mode z.2 = history mode s := by
@@ -90,7 +90,7 @@ private theorem outside {α : Type} (mode : Mode) (a : OracleComp gameSpec α)
   · rw [← ht.2.2, history, keptTags_record ht.1 hx]
     simp [he, history]
 
-private theorem outer_counts (mode : Mode) (R S : Node18) (I : Digest512)
+theorem outer_counts (mode : Mode) (R S : Node18) (I : Digest512)
     {s : Cache} (hs : s.Logged) {z : CvB × Cache}
     (hz : z ∈ support (runT (compressB (outer R S I)) s)) :
     z.2.Logged ∧ (digestLog z.2).length ≤ (digestLog s).length + 1 ∧
