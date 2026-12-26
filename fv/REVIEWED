@@ -2,7 +2,7 @@
 # predicates, readers and handwritten external models are listed by scripts/ci_checks.py.
 # CI fails when one of these files changes and this record does not. Updating a line is the
 # reviewer's sign-off.
-70d88a5f315f3a26f2323f7bdfa7a0b8d4d91ff4bb725a4a6f98b14e8cf73ddc  BonsaiProof/Theorems.lean
+2debb1592653bd7f64b27c56344339203aace266255b42b8f15fb8cad87cd118  BonsaiProof/Theorems.lean
 d934bf0fc9f89c037fbe82528e5eb8923d18a5cbbb2afd459d23878b955c3f60  BonsaiSpec/Concrete/Blake2.lean
 f72776a207cdac783c804ec7bbd4a2b648ec6b0adb0a3696e890663bdc8b76b7  BonsaiSpec/Concrete/Scheme.lean
 86a009f73d4dd90a3cf977f8b113c71d6848887a5134bee9b0d7234efb7c77f6  BonsaiSpec/Lite.lean
@@ -24,7 +24,7 @@ ee1aa1bddc3401afed926c396477279a5ba8f30bfd1a7b19536c2abd0dec148d  BonsaiSpec/Sch
 6ef0dfc9bb5a7f0aaa5d40a3997410c1dacfb3955d77b28b5b8eae13530c5e73  BonsaiSpec/Scheme/Verify.lean
 b07181c76a2b06d797015fc6b45c95fbb934a7003b99cdf720239d4a0eb38ff0  BonsaiSpec/Scheme/Wots.lean
 67e598662a226febc7414dc3011bd3344b0944ead75dd4139e2077ee02441551  BonsaiSpec/Scheme/Xmss.lean
-3260fc1c3adf50c94bdb9b65a135d23036c49bf8948b64df4ab494c582a8e6b4  BonsaiSpec/Security/Assumptions.lean
+60ea34ef14108cbf8e99be43933086fa1809fcb26001af2b7be3046436c4a6c0  BonsaiSpec/Security/Assumptions.lean
 540e3f8d9dc2118f6d913d9e29b36ecc0ec12b39351e0bad26524dc58608511e  BonsaiSpec/Security/Compression.lean
 9da9be7a90e0bce049dced816cc788349a8791482d2fb683137e2b2626546dcb  BonsaiSpec/Security/CompressionScheme.lean
 875e45096ebae1346f962dbb5a0bad7401103cecabbdefc6fc49a2155bb41244  BonsaiSpec/Security/Games.lean

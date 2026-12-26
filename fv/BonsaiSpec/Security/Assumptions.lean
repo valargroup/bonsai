@@ -5,7 +5,7 @@ import BonsaiSpec.Scheme.Params
 
 Everything that the release theorems on security assume, in one list, with the place where each
 assumption is stated. The one assumption that is a premise about the signer, the signing budget,
-is defined here.
+is defined here for standard Bonsai. The Lite statements give their budgets explicitly.
 
 A release theorem (`BonsaiProof/Theorems.lean`) has no hypotheses of its own: the command
 `#release` of `Audit.lean` rejects a theorem whose type is an implication, and one that depends on
@@ -18,9 +18,23 @@ those definitions. This file is the index to them.
 | A-ROM: BLAKE2 at each personalization and key is a random oracle | model | `BonsaiSpec/Security/Oracle.lean` |
 | B6-C: the two compression functions are random functions | model | `BonsaiSpec/Security/Compression.lean` |
 | at most `q` hash queries and `qs` signing queries with a valid context | premise | `BonsaiSpec/Security/Games.lean` |
-| signing budget: `qs ≤ signingBudget mode` | premise | this file |
+| standard signing budget `qs ≤ signingBudget mode` | premise | this file |
+| Lite compression and signing costs, including `qs ≤ budget` | premise | `BonsaiSpec/Security/CompressionScheme.lean` |
 | smallest qualifying counter | by construction | `BonsaiSpec/Security/Games.lean` |
 | one key, with a public seed of its own | by construction | `BonsaiSpec/Security/Games.lean` |
+
+## Bonsai Lite
+
+Lite uses B6-C, with the same single-key and smallest-counter conventions as standard
+Bonsai. `Security/Lite.lean` instantiates `ByteScheme.experiment` with `Profile.lite`.
+`ByteScheme.QueryBound` counts repeated compressions and final verification in `q`,
+and uses the same context and length limits as `Compression.Adversary.QueryBound`.
+`ByteScheme.SecurityLevelC` takes the signing budget as an argument. Across all contexts,
+the regular and custody limits are 100,000 and 1,000,000 for the target releases, or
+158,881 and 1,732,869 for the 140-bit releases. Each is a separate claim about a single
+key's entire history. These results concern the specification only.
+
+## Standard Bonsai
 
 **The three kinds, and how each enters a statement.**
 
@@ -55,7 +69,7 @@ Completeness (`Statements.Completeness`) assumes none of these: it holds for eve
 Its one premise is on the input: the context has at most 255 bytes, the contexts that the scheme
 signs.
 
-## The requirements on signers
+### The requirements on standard signers
 
 The last three rows are requirements on the signer that no verifier can check: a signer that
 breaks one still produces signatures that verify.

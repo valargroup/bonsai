@@ -4,7 +4,8 @@ See the [Bonsai Lite changelog](CHANGELOG.md) for release and compatibility note
 
 `zpq-blake2-144` exposes the 17-tree [Bonsai Lite profile](https://github.com/valargroup/bonsai/blob/main/docs/lite.md).
 The name refers to the 144-bit nodes. Public keys are 36 bytes and signatures are
-8,954 bytes. Use public test inputs only. No signing budget has been established.
+8,954 bytes. Use public test inputs only. The specification lists the per-key signing limits
+proven in the ideal compression model.
 
 Disable default features for allocation-free verification. Enable `sign` for
 signing with an allocator. The default `std` feature includes signing.

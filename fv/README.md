@@ -99,7 +99,7 @@ Each file opens with a docstring that lists its statements. The labels in the do
 
 A reader who wants to trust the development reads four things. If they are right and the build passes, the Lean kernel has checked everything else, up to the trusted parts of the refinement ([below](#refinement-of-the-rust-code)).
 
-1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must be the scheme of [`docs/spec.md`](../docs/spec.md). In `Security/`, `Statements.lean` gives the form of every claim, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, and `Assumptions.lean` collects what the statements assume.
+1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must match the [standard](../docs/spec.md) and [Lite](../docs/lite.md) specifications. In `Security/`, `Statements.lean` gives the standard completeness, standard-model and random-oracle statements, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, `CompressionScheme.lean` the same experiment and statements for a scheme given as a parameter, and `Assumptions.lean` collects what the statements assume.
 2. **[`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean)**: each release theorem at its full type. Its proof only names the theorem of `BonsaiProof/` that carries it.
 3. **The refinement statements and handwritten models.** Read [`Theorems.lean`](Refinement/Theorems.lean) with [`Statements.lean`](Refinement/Statements.lean), [`Readers.lean`](Refinement/Readers.lean) and [`Bytes.lean`](Refinement/Bytes.lean). Compare [`TypesExternal.lean`](Extracted/TypesExternal.lean) and [`FunsExternal.lean`](Extracted/FunsExternal.lean) against the Rust they model. The [scope and assumptions](#refinement-of-the-rust-code) below explain where extraction stops.
 4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` declares an axiom.
@@ -108,7 +108,7 @@ A reader who wants to trust the development reads four things. If they are right
 
 ## Release theorems
 
-The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q / 2^160 + η`, where `q` counts the adversary's hash queries (compressions in the compression model), the verification of its output included. The signing budget is `2^28` signatures for a custody key and `2^21` for a regular key. In the random-oracle model `η ≤ 2^-160` for `q ≤ 2^160`; in the compression model `η = 0`.
+The security theorems for standard Bonsai are single-key EU-CMA bounds of the form `Adv ≤ c · q / 2^160 + η`, where `q` counts the adversary's hash queries (compressions in the compression model), the verification of its output included. The signing budget is `2^28` signatures for a custody key and `2^21` for a regular key. In the random-oracle model `η ≤ 2^-160` for `q ≤ 2^160`; in the compression model `η = 0`.
 
 | Theorem | Model | `c` | `160 − log₂ c` |
 | --- | --- | --- | --- |
@@ -121,6 +121,23 @@ The security theorems are single-key EU-CMA bounds of the form `Adv ≤ c · q /
 | `regular_releaseC` | ideal compression (T10) | `41/16` | 158.64 |
 
 `Theorems.lean` also states the standard-model theorem T6 for both key modes (`t6_custody`, `t6_regular`). It bounds the advantage by advantages against hash-function notions, for any hash family. It is not a release theorem, since it gives no security level by itself.
+
+## Bonsai Lite
+
+[The two profiles](BonsaiSpec/Scheme/Profile.lean) declare their parameters together. [The Lite API](BonsaiSpec/Lite.lean) instantiates [the Lite specification](../docs/lite.md) with BLAKE2. Both profiles share addresses, message framing, counter search, FORS index parsing and Merkle algorithms. The original typed standard signer and verifier remain the subjects of the release theorems above.
+
+The [Lite releases](BonsaiProof/Theorems.lean) bound single-key EU-CMA advantage by `c · q / 2^144` with zero setup cost and no additive term. In [the experiment](BonsaiSpec/Security/CompressionScheme.lean), `q` counts compression queries including repeats and final verification. The signing limits apply over all contexts for the life of the key.
+
+| Theorem | Signing limit | `c` | `144 − log₂ c` |
+| --- | ---: | ---: | ---: |
+| `lite_regular_releaseC` | 100,000 | `1629/256` | 141.33 |
+| `lite_custody_releaseC` | 1,000,000 | `3215/512` | 141.35 |
+| `lite_regular_140_releaseC` | 158,881 | `16` | 140 |
+| `lite_custody_140_releaseC` | 1,732,869 | `16` | 140 |
+
+[The proof guide](lite-icm.md) explains how the comparison with the real experiment works and how to evaluate the bound at other signing limits. The last two rows give the largest budgets certified at 140 bits by this estimate. The Lite results cover the specification in the ideal compression model only.
+
+Run `lake exe liteVectors ..` from `fv/` to regenerate and verify the four Lite records in memory, reject both superseded emulator records and reject the nonzero grind fixture. The standard vector check also runs the profile verifier with standard parameters.
 
 ## Refinement of the Rust code
 

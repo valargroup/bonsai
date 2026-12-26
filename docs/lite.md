@@ -4,12 +4,14 @@ Bonsai Lite is a two-layer profile. It starts from the profile
 benchmarked as W375 and uses one fewer FORS tree, one fewer forced zero bit and
 a top tree one level taller. It is opt-in and pending independent review.
 
-Its security argument follows that of [standard Bonsai](spec.md) closely: it is
-the same construction (FORS, constant-sum one-time signatures, a pruned hypertree
-and the same hash roles) with the parameters below substituted. The argument for
-these parameters, with Bonsai Lite's security level and per-mode signing budget,
-will be proven separately. Until then no budget is established, and standard
-Bonsai's budgets and formal results do not carry over.
+The [Lean security theorems](../fv/BonsaiProof/Theorems.lean) for this profile
+give single-key bounds in the ideal compression model. At 100,000 signing
+requests per regular key the bound is about 141.33 bits. At 1,000,000 per
+custody key it is about 141.35 bits. Separate 140-bit theorems cover up to
+158,881 and 1,732,869 requests respectively. Count requests with a valid
+context across the key's lifetime. The [proof guide](../fv/lite-icm.md)
+describes the model and the assumptions. The proof covers the specification.
+Refinement of the Lite implementation remains open.
 
 Use public test inputs for evaluation. The reference signer has no side-channel
 or fault-injection hardening.
