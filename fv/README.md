@@ -88,9 +88,10 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`Refinement/`](Refinement) | The refinement proofs, and `Bytes.lean` and `Readers.lean`, which read Rust bytes and signing keys as values of the specification |
 | [`Refinement/Statements.lean`](Refinement/Statements.lean) | The shared key invariant, signing relation and postconditions of serial key generation |
 | [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
-| [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
+| [`Refinement/Extracted/Simd/`](Refinement/Extracted/Simd), [`Refinement/Simd/`](Refinement/Simd) | The verifier with the `simd` feature and its [partial refinement proofs](#simd-verifier-refinement-in-progress) |
+| [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no module in either extraction or its proofs declares an axiom |
 | [`Vectors.lean`](Vectors.lean) | Writes `vectors/kat.json` from the specification, or checks the file against it |
-| [`scripts/extract.sh`](scripts/extract.sh) | Generates `Extracted/Types.lean` and `Extracted/Funs.lean` from `src/` with Charon and Aeneas, or checks them |
+| [`scripts/extract.sh`](scripts/extract.sh) | Generates or checks `Types.lean` and `Funs.lean` for either feature set |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | The source checks, and the hashes of the reviewed files |
 
 Each file opens with a docstring that lists its statements. The labels in the docstrings, such as L2, T6 or D14, name items of the roadmap.
@@ -101,8 +102,8 @@ A reader who wants to trust the development reads four things. If they are right
 
 1. **The specification and the statements**, every file of `BonsaiSpec/`. `Scheme/` and `Concrete/` must be the scheme of [`docs/spec.md`](../docs/spec.md). In `Security/`, `Statements.lean` gives the form of every claim, `Games.lean` and `Oracle.lean` the EU-CMA experiment and the random oracles, `Compression.lean` the ideal compression model, and `Assumptions.lean` collects what the statements assume.
 2. **[`BonsaiProof/Theorems.lean`](BonsaiProof/Theorems.lean)**: each release theorem at its full type. Its proof only names the theorem of `BonsaiProof/` that carries it.
-3. **The refinement statements and handwritten models.** Read [`Theorems.lean`](Refinement/Theorems.lean) with [`Statements.lean`](Refinement/Statements.lean), [`Readers.lean`](Refinement/Readers.lean) and [`Bytes.lean`](Refinement/Bytes.lean). Compare [`TypesExternal.lean`](Extracted/TypesExternal.lean) and [`FunsExternal.lean`](Extracted/FunsExternal.lean) against the Rust they model. The [scope and assumptions](#refinement-of-the-rust-code) below explain where extraction stops.
-4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no file of `Extracted/` or `Refinement/` declares an axiom.
+3. **The refinement statements and handwritten models.** Read [`Theorems.lean`](Refinement/Theorems.lean) with [`Statements.lean`](Refinement/Statements.lean), [`Readers.lean`](Refinement/Readers.lean) and [`Bytes.lean`](Refinement/Bytes.lean). Compare [`TypesExternal.lean`](Extracted/TypesExternal.lean) and [`FunsExternal.lean`](Extracted/FunsExternal.lean) against the Rust they model. For the [SIMD verifier](#simd-verifier-refinement-in-progress), also review the two external files in `Refinement/Extracted/Simd/`. The [scope and assumptions](#refinement-of-the-rust-code) below explain where extraction stops.
+4. **[`Audit.lean`](Audit.lean)**: `#release thm` accepts `thm` only if its type is a release statement applied to closed arguments, it has no hypotheses of its own, and it uses no axiom other than `propext`, `Classical.choice` and `Quot.sound`. One `#release` line per release theorem, then `#print axioms` for the main results that are not release theorems. `#no_axiom_declared` checks that no module in either extraction or its proofs declares an axiom.
 
 `REVIEWED` holds the hashes of the files of items 1 to 3 at their last review, and CI fails when one of them changes without a new sign-off.
 
@@ -146,9 +147,29 @@ Here is how to read the [released theorems](Refinement/Theorems.lean). Each row 
 
 Why keep the individual results if we have the last row? Imagine a verifier that always returns `true`. It would pass the round trip. It would fail `verify_refines` as soon as the specification rejects an input. The last row uses [functional completeness](BonsaiProof/Scheme/Functional.lean) to connect the operations. The separate [security theorems](#release-theorems) address how hard it is to forge a signature.
 
+### SIMD verifier refinement in progress
+
+**The released `verify_refines` covers the scalar build.** The goal for the second build is the same result for all four input slices, including correctly sized but malformed signatures, for either outcome of CPU detection.
+
+Run `scripts/extract.sh --simd` to translate the standard verifier with `--no-default-features --features simd`. Cargo enables `std` and `sign` transitively, but the sole extraction root is `verify::verify`. The resulting [model](Refinement/Extracted/Simd/Funs.lean) contains both the batched code and the scalar fallback. The extraction script qualifies `Prefix::absorb` where a local variable shadows the module. It also introduces a Lean `Dispatch` parameter so that every call to `lanes::available` sees the same arbitrary Boolean, as in the Rust `OnceLock`.
+
+[The sharing script](scripts/share_simd.py) checks each shared declaration against the scalar extraction byte for byte before reusing it from the parent namespace. This lets the two proofs use the same address, context and truncation lemmas. The SIMD model keeps its own `Hashes` type and all functions that depend on it, including callers whose text is identical but whose callees differ.
+
+The pinned extractor cannot translate the nested borrows in the original lane packing and FORS paths or the iterator borrows in the gather loops. The SIMD Rust code spells out one- and two-node copies, reads the FORS region as one slice and indexes the gather loops. The scalar extraction is unchanged.
+
+Review [the external types](Refinement/Extracted/Simd/TypesExternal.lean) and [functions](Refinement/Extracted/Simd/FunsExternal.lean) against [`lanes.rs`](../src/lanes.rs). We assume detection returns normally and each selected kernel computes BLAKE2s for each input in order, including the last partial group. The model checks the final block length and the output count. It trusts the internal splitting into groups of 16, transposition and native instructions. The caller's choice of which chains to batch and where to put their digests is part of the extracted Rust.
+
+| Step | What Lean checks today |
+| --- | --- |
+| [Hash inputs](Refinement/Simd/Hash.lean) | The seed prefix, address and node bytes, 42-byte F and 62-byte H lengths, and 20-byte truncation agree with the specification under the kernel assumption. |
+| [WOTS chains](Refinement/Simd/Wots.lean) | `chain_ends_in_lanes_spec` proves all 53 endpoints for arbitrary starting values and digits. At each step the batch contains exactly the active chains, each once. Write-back leaves every other chain unchanged. |
+| [Verifier entry](Refinement/Simd/Verify.lean) | `reject_bad_lengths` proves rejection for a wrong key or signature length or a context over 255 bytes. `verify_of_sized_eq` reduces the full result to equality of the two fixed-size verifiers. |
+
+The remaining proof plan is to connect the chain walk to WOTS signature reads and endpoint compression, then prove the FORS walk one height at a time. For tree `t` and height `h`, the node starts at byte `220 * t + 20 * h` of the FORS region, with the secret at height zero. Check the left/right order, parent index and reader remainder against the scalar walk. Finally, prove fixed-size equality through the hypertree loop for both dispatch outcomes and add the unconditional result to the release gate.
+
 ### Where the proof stops
 
-**Which Rust did we check?** [The extraction script](scripts/extract.sh) selects `--no-default-features --features sign` for standard Bonsai. The proofs cover both 32-bit and 64-bit `usize`. Even if the worker callback returns three, the extracted code fills the leaves on one thread. The default `std` custody path can share that work across threads. To see the difference, the Rust test `uneven_parallel_chunks_match_serial_leaves` gives three workers eight leaves. They should start at leaves 0, 3 and 6 and handle three, three and two leaves respectively. Starting every worker at zero breaks the test while leaving the serial proof untouched. A passing test covers one split. It leaves other offsets, worker counts and schedules to check.
+**Which Rust do the release theorems cover?** [The extraction script](scripts/extract.sh) selects `--no-default-features --features sign` for standard Bonsai. The proofs cover both 32-bit and 64-bit `usize`. Even if the worker callback returns three, the extracted code fills the leaves on one thread. The default `std` custody path can share that work across threads. To see the difference, the Rust test `uneven_parallel_chunks_match_serial_leaves` gives three workers eight leaves. They should start at leaves 0, 3 and 6 and handle three, three and two leaves respectively. Starting every worker at zero breaks the test while leaving the serial proof untouched. A passing test covers one split. It leaves other offsets, worker counts and schedules to check.
 
 **What if the hash implementation changes?** Lean checks which bytes Rust feeds to BLAKE2. For example, [`parameter_block_spec`](Refinement/KeyGen.lean) checks the 171-byte [published Rust literal](../src/params.rs) against the specification and the model of the computed block. A [Rust compile-time assertion](../src/common/layout.rs) connects that literal to the actual computed block. The proof assumes that [the hash backend](../src/blake2_core.rs) computes the modeled BLAKE2 operations. Replacing its internals with AVX2 could leave every proof unchanged.
 
@@ -166,7 +187,8 @@ In `fv/`:
 
 - `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line.
 - `lake exe vectors --check ../vectors/kat.json` recomputes [`vectors/kat.json`](../vectors/kat.json) from the specification with BLAKE2 and compares it byte for byte. The Rust tests write the same file from the Rust signer, so the two agree on its 36 cases: the keys, the intermediate values, ten honest signatures, and the verdict of `verify` on all 36, most of them altered signatures, messages or contexts. This is evidence for these fixtures only, not a proof that the Rust code is the specification.
-- `python3 -I scripts/ci_checks.py` checks the hashes in `REVIEWED` and rejects `sorry`, `axiom` declarations, `native_decide` and `bv_decide`. It also checks the *ROM line*: `Generic/`, `Numerics/`, `Scheme/`, `StandardModel/`, `Extracted/` and `Refinement/` never import the random-oracle declaration, so T6 holds for any hash function. The three files of `StandardModel/` that state T6 about the oracle experiment are listed as the only exception.
+- `python3 -I scripts/ci_checks.py` checks the hashes in `REVIEWED` and rejects `sorry`, `axiom` declarations, `native_decide` and `bv_decide`. It also checks the *ROM line*: `Generic/`, `Numerics/`, `Scheme/`, `StandardModel/`, both extractions and their refinement proofs never import the random-oracle declaration, so T6 holds for any hash function. The three files of `StandardModel/` that state T6 about the oracle experiment are listed as the only exception.
 - `scripts/extract.sh --check` generates the model from `src/` with the Aeneas release that it pins and fails if it differs from `Extracted/`. A change to the Rust code that changes the model fails this check until the model and the proofs follow it.
+- `scripts/extract.sh --simd --check` checks `Refinement/Extracted/Simd/` the same way. Its external templates go to `target/aeneas/simd/`.
 
-The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.
+The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all five.

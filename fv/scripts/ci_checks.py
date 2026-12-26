@@ -30,6 +30,7 @@ REVIEWED_DIRS = ("BonsaiSpec",)
 REVIEWED_FILES = (
     "BonsaiProof/Theorems.lean",
     "Extracted/TypesExternal.lean", "Extracted/FunsExternal.lean",
+    "Refinement/Extracted/Simd/TypesExternal.lean", "Refinement/Extracted/Simd/FunsExternal.lean",
     "Refinement/Bytes.lean", "Refinement/Readers.lean",
     "Refinement/Statements.lean", "Refinement/Theorems.lean",
 )

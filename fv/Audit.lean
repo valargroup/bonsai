@@ -40,6 +40,9 @@ import Refinement.Sign
 import Refinement.KeyGen
 import Refinement.Statements
 import Refinement.Theorems
+import Refinement.Simd.Hash
+import Refinement.Simd.Wots
+import Refinement.Simd.Verify
 
 /-!
 # Audit
@@ -79,9 +82,8 @@ axioms.
   roots `rᵢ` declares an `axiom`, and otherwise logs one info line with these modules. The
   templates that `scripts/extract.sh` writes to `target/aeneas/` declare the opaque items of the
   Rust code as axioms; they are not in `fv/`, and the definitions of
-  `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` replace them. This file imports
-  every module of `Extracted/` and `Refinement/` that the build has; a new module is added to the
-  imports.
+  `TypesExternal.lean` and `FunsExternal.lean` in each model replace them. Import every module of
+  both extractions and their refinement proofs here.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes), and the security theorems of the
   two key modes in the classical random-oracle model. These are `custody_release` and
@@ -103,7 +105,7 @@ axioms.
   generation: the `#release` lines of `Refinement.verify_refines`, `Refinement.sign_refines`,
   `Refinement.key_gen_refines`, `Refinement.key_gen_sign_refines` and
   `Refinement.key_gen_sign_verify` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
-  modules of `Extracted/` and `Refinement/`.
+  modules of both models and their refinement proofs. The SIMD results are not release theorems.
 -/
 
 namespace Audit
@@ -431,6 +433,12 @@ parallel dispatch, erasure and generated machine code. -/
 #release Refinement.key_gen_refines
 #release Refinement.key_gen_sign_refines
 #release Refinement.key_gen_sign_verify
+
+/-! ## Partial SIMD refinement results -/
+
+#print axioms Refinement.Simd.chain_ends_in_lanes_spec
+#print axioms Refinement.Simd.reject_bad_lengths
+#print axioms Refinement.Simd.verify_of_sized_eq
 #no_axiom_declared Extracted Refinement
 
 end Audit

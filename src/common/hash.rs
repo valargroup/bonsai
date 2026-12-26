@@ -169,13 +169,13 @@ impl Hashes {
     }
 }
 
-/// Writes the input of an F or H call into a lane block: the address, then the nodes. F takes
-/// one node and H two.
+/// Writes the address followed by one node (F) or two (H) into a lane block.
 #[cfg(feature = "simd")]
 pub(crate) fn write_input(block: &mut [u8; 64], address: &Address, nodes: &[&[u8]]) {
     block[..address.len()].copy_from_slice(address);
-    for (slot, node) in block[address.len()..].chunks_mut(N).zip(nodes) {
-        slot.copy_from_slice(&node[..N]);
+    block[address.len()..address.len() + N].copy_from_slice(&nodes[0][..N]);
+    if nodes.len() == 2 {
+        block[address.len() + N..address.len() + 2 * N].copy_from_slice(&nodes[1][..N]);
     }
 }
 
