@@ -21,6 +21,7 @@ import BonsaiProof.Compression.ProfileTarget
 import BonsaiProof.Compression.LiteShort
 import BonsaiProof.Compression.LiteEndpointHit
 import BonsaiProof.Compression.LiteParentHit
+import BonsaiProof.Compression.LitePrivate
 import BonsaiProof.Compression.LiteBinary
 import BonsaiProof.Compression.LiteHidden
 import BonsaiProof.Compression.LiteTargets
@@ -496,6 +497,9 @@ on the run that records the source of each fresh compression. -/
 #print axioms BonsaiProof.Compression.Lite.parent_public
 #print axioms BonsaiProof.Compression.Lite.short_hit_le
 #print axioms BonsaiProof.Compression.Lite.advantage_le_private
+#print axioms BonsaiProof.Compression.Lite.Master.capture_le
+#print axioms BonsaiProof.Compression.Lite.Receipt.prepared_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_expanded
 #print axioms BonsaiProof.Compression.Lite.SearchBudget.real
 #print axioms BonsaiProof.Compression.Lite.SearchBudget.transcript
 #print axioms BonsaiProof.Compression.Lite.issued_unique

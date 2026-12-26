@@ -287,6 +287,28 @@ public charges already spend two units. Adding separate estimates for
 private events will require a larger coefficient unless the proof also
 transfers query counts across the comparisons.
 
+[LiteMaster](BonsaiProof/Compression/LiteMaster.lean) handles the shared
+master key using the standard proof's hidden BLAKE2b chains. The two
+derivations start with the same 36-byte key. The role byte makes their
+final points distinct. In the deferred game the two final answers are
+independent, and truncating each answer gives a uniform 18-byte value.
+[LiteExpand](BonsaiProof/Compression/LiteExpand.lean) applies the comparison
+after the parameter hash and before building the top tree.
+
+To use this comparison for a prepared digest we need to recognize the
+event using only the output and the paid first samples.
+[LiteReceipt](BonsaiProof/Compression/LiteReceipt.lean) keeps the inner
+digest alongside the chosen randomizer and digest. Erasing this extra
+field recovers the original signing computation, including failures.
+[LiteMonitor](BonsaiProof/Compression/LiteMonitor.lean) proves the same
+erasure property across adaptive requests. This avoids making any extra
+hash query that could change the first owner.
+
+The resulting [advantage_le_expanded](BonsaiProof/Compression/LitePrivate.lean)
+replaces the prepared part with its probability after key expansion plus
+at most $q/2^{288}+2^{-157}$. The opening event still uses the original
+keys. The two probabilities are in different experiments.
+
 The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
 in the middle query range. It then gives a security level of
@@ -595,8 +617,8 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 ## Remaining proof obligations
 
-1. Connect master-key derivation, the private PRF and the two secret
-   families to the comparison oracles. Preserve paid calls and prove
+1. Connect the private PRF and the two secret families to the
+   comparison oracles. Preserve paid calls and prove
    that the actual signer opens only entries allowed by `MayOpen`.
 2. Charge each prepared point to its first paid sample and the first
    search for its framed message. Prove the public predecessor and
