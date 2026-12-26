@@ -154,7 +154,7 @@ inductive hash.Kind where
 | ForsSecret : hash.Kind
 
 /-- [zpq_blake2_160::fors::public_key_from_signature::{closure}]
-    Source: 'src/common/fors.rs', lines 17:59-19:9 -/
+    Source: 'src/common/fors.rs', lines 21:59-23:9 -/
 @[reducible]
 def fors.public_key_from_signature.closure := hash.Position
 

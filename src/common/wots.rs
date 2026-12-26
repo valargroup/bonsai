@@ -50,6 +50,15 @@ pub(crate) fn public_key_from_digits(
     digits: &Digits,
     signature: &mut Reader,
 ) -> Node {
+    #[cfg(feature = "simd")]
+    if crate::lanes::available() {
+        let mut values = [[0; N]; WOTS_CHAINS];
+        for value in values.iter_mut() {
+            *value = signature.node();
+        }
+        chain_ends_in_lanes(hashes, key, digits, &mut values);
+        return compress_endpoints(hashes, key, &values);
+    }
     let mut endpoints = [[0; N]; WOTS_CHAINS];
     for index in 0..WOTS_CHAINS {
         endpoints[index] = chain(
@@ -62,6 +71,37 @@ pub(crate) fn public_key_from_digits(
         );
     }
     compress_endpoints(hashes, key, &endpoints)
+}
+
+/// Walks each chain value from step `digits[chain]` to the chain end in SIMD lanes: at each
+/// step, every chain that has reached it takes that step, with the same hash at the same
+/// address as [`chain`]. Allocates nothing.
+#[cfg(feature = "simd")]
+pub(crate) fn chain_ends_in_lanes(
+    hashes: &Hashes,
+    key: Position,
+    digits: &Digits,
+    values: &mut [Node; WOTS_CHAINS],
+) {
+    use super::hash::{truncate, write_input};
+    let mut inputs = [[0; 64]; WOTS_CHAINS];
+    let mut digests = [[0; 32]; WOTS_CHAINS];
+    let mut chains = [0; WOTS_CHAINS];
+    for step in 0..WOTS_MAX_DIGIT {
+        let mut count = 0;
+        for (chain, value) in values.iter().enumerate() {
+            if digits[chain] <= step {
+                let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
+                write_input(&mut inputs[count], &address, &[&value[..]]);
+                chains[count] = chain;
+                count += 1;
+            }
+        }
+        hashes.f_many(&inputs[..count], &mut digests[..count]);
+        for (&chain, digest) in chains[..count].iter().zip(&digests) {
+            values[chain] = truncate(digest);
+        }
+    }
 }
 
 /// Recovers the one-time public key from a signature over `message`, or `None` when the
