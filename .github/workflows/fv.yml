@@ -1,18 +1,18 @@
 name: FV
 
 # The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
-# Lean build, the check that the Lean specification reproduces vectors/kat.json, and the check
+# Lean build, the check that the Lean specification reproduces the public vectors, and the check
 # that the Lean model of the Rust verifier and of the Rust signer in fv/Extracted/ is the one that
-# Aeneas generates from the crate. It runs when fv/, vectors/kat.json, the crate (src/, Cargo.*)
+# Aeneas generates from the crate. It runs when fv/, the public vectors, the crate (src/, Cargo.*)
 # or this workflow changes. The filter applies to the whole workflow: the extraction job needs
 # src/ and Cargo.*, and a change to them alone also runs the other jobs, whose builds then come
 # from the caches.
 on:
   push:
     branches: [main]
-    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "vectors/lite/**", "tests/fixtures/lite/**", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
   pull_request:
-    paths: ["fv/**", "vectors/kat.json", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "vectors/lite/**", "tests/fixtures/lite/**", "src/**", "Cargo.*", ".github/workflows/fv.yml"]
   workflow_dispatch:
 
 permissions:
@@ -118,6 +118,8 @@ jobs:
       # Regenerates vectors/kat.json from the specification and compares it byte for byte.
       - name: Check the test vectors
         run: lake exe vectors --check ../vectors/kat.json
+      - name: Replay Bonsai Lite records in both key modes
+        run: lake exe liteVectors ..
 
       - name: Save dependency cache
         if: github.ref == 'refs/heads/main' && steps.deps-cache.outputs.cache-hit != 'true'

@@ -1,3 +1,4 @@
+import BonsaiProof.Compression.BytePrefix
 import BonsaiProof.Compression.ItsrBad
 
 /-!
@@ -11,8 +12,8 @@ determined by its value.
 
 - `ivT`, `blkT`, `tPt`, `tMsg`: the initial chaining value, the seed block, and the point and the
   message of a call of T.
-- `OnT c x`: the chaining value of `x` is the value of a chain of at most nine blocks after a
-  seed block from `ivT`, and the counter of `x` is that of a compression after the chain.
+- `OnT c x`: the chaining value of `x` is the value of a chain from the seed block, and the
+  counter of `x` marks a following block without wrapping.
 - `IsFinT c S m x`: `x` is the final compression of the chain of T over the message `m` under
   the seed `S`, read from the table.
 - `chainCv_update`: a chain that one new point completes passes through that point, and either
@@ -63,10 +64,10 @@ theorem counter_inj_small {a b : ℕ} (ha : a < 2 ^ 128) (hb : b < 2 ^ 128)
 
 /-! ## Chains in a table -/
 
-/-- `x` is on a chain of T: its chaining value is the value of a chain of at most nine blocks after
-a seed block from `ivT`, and its counter is that of a compression after the chain. -/
+/-- A chain of T followed by a compression at byte offset `n`. The 128-bit counter
+must represent that offset exactly. This is the only size restriction on the chain. -/
 def OnT (c : compSpec.QueryCache) (x : Input UInt64) : Prop :=
-  ∃ (S : Node) (d : List (Vector UInt64 16)) (n : ℕ), d.length ≤ 9 ∧
+  ∃ (S : Node) (d : List (Vector UInt64 16)) (n : ℕ), n < 2 ^ 128 ∧
     128 * (d.length + 1) < n ∧ n ≤ 128 * (d.length + 2) ∧ x.t = counter n ∧
     chainCv (bTab c) ivT 0 (blkT S :: d) = some x.h
 
@@ -137,8 +138,8 @@ theorem chainCv_update {C C' : Input UInt64 → Option CvB} {x : Input UInt64} {
 
 /-- The counter of a point on a chain of T is not the counter of a compression after the chain
 of an `OnT` point. -/
-theorem counter_ne_onT {i n k : ℕ} (hi : i < k + 1) (hk : k ≤ 9) (hn : 128 * (k + 1) < n)
-    (hn' : n ≤ 128 * (k + 2)) :
+theorem counter_ne_onT {i n k : ℕ} (hi : i < k + 1) (hn : n < 2 ^ 128)
+    (h : 128 * (k + 1) < n) :
     (counter (0 + (i + 1) * 128) : Fin (2 ^ (2 * Word.w UInt64))) ≠ counter n := fun e => by
   have := counter_inj_small (by omega) (by omega) e
   omega
@@ -181,7 +182,7 @@ theorem onT_record_self (hx : s.cache (.blake2b x) = none)
   obtain ⟨i, hi, -, ht', -⟩ := chainCv_update (bTab_record_ne (o := o) (u := u))
     bTab_record_self hx _ _ _ _ hc hc'
   simp only [List.length_cons] at hi
-  exact counter_ne_onT hi hd h1 h2 (ht'.symm.trans ht)
+  exact counter_ne_onT hi hd h1 (ht'.symm.trans ht)
 
 end Record
 
@@ -244,19 +245,19 @@ theorem pairHit_of_record {s : OCache} (hcov : s.Covered) (o : Bool) {x : Input 
 
 /-- **The bad event of T.** A program that logs at most `N` compressions of BLAKE2b, those of its
 honest hashes included, reaches a bad state with probability at most `(2 N² + N) / 2^512`. -/
-theorem prEvent_badT_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
-    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ N) :
-    Pr{let z ← runO oa OwnedCache.empty}[BadT z.2] ≤
+theorem prEvent_badT_owned_le {α : Type} (oa : OracleComp oSpec α) {N : ℕ}
+    (hL : ∀ z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty), (bLog z.2.log).length ≤ N) :
+    Pr{let z ← (simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty}[BadT z.2] ≤
       (N * N : ℕ) * (1 / 2 ^ 512) + ((1 : ℕ) * (1 / 2 ^ 512) * N +
         (N * N : ℕ) * (1 / 2 ^ 512)) := by
-  have hN : ∀ z ∈ support (runO oa OwnedCache.empty), pairCount linkB z.2.log ≤ N * N :=
+  have hN : ∀ z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty), pairCount linkB z.2.log ≤ N * N :=
     fun z hz => (pairCount_linkB_le z.2.log).trans (Nat.mul_le_mul (hL z hz) (hL z hz))
   have h1 := prEvent_pairHit_le (link := linkB) (hit := hitEq)
-    (fun e e' _ u' => prEvent_hitEq_le e e' u') (simulateQ rhoO oa) hN
-  have h2 := prEvent_hitIv_le (iv := fun _ : Unit => ivT) [ivT]
+    (fun e e' _ u' => prEvent_hitEq_le e e' u') oa hN
+  have h2 := prEvent_hitIv_owned_le (iv := fun _ : Unit => ivT) [ivT]
     (fun _ => List.mem_singleton_self _) prEvent_cvB_eq_le hL
   have h3 := prEvent_pairHit_le (link := linkB) (hit := hitH)
-    (fun e e' _ u' => prEvent_hitH_le e e' u') (simulateQ rhoO oa) hN
+    (fun e e' _ u' => prEvent_hitH_le e e' u') oa hN
   refine (prEvent_mono_of_support _ _ (fun z => PairHit linkB hitEq z.2 ∨
     (HitIv (fun _ : Unit => ivT) z.2 ∨ PairHit linkB hitH z.2)) fun z hz hb => ?_).trans ?_
   · rcases hb with hb | ⟨x, hx⟩ | hb
@@ -266,43 +267,19 @@ theorem prEvent_badT_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
   · refine (prEvent_or_le _ _ _).trans (add_le_add h1 ?_)
     exact (prEvent_or_le _ _ _).trans (add_le_add h2 h3)
 
+theorem prEvent_badT_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
+    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ N) :
+    Pr{let z ← runO oa OwnedCache.empty}[BadT z.2] ≤
+      (N * N : ℕ) * (1 / 2 ^ 512) + ((1 : ℕ) * (1 / 2 ^ 512) * N +
+        (N * N : ℕ) * (1 / 2 ^ 512)) :=
+  prEvent_badT_owned_le (simulateQ rhoO oa) hL
+
 /-! ## The digest of a uniform answer -/
-
-/-- 64 bytes as a node and 44 more bytes. -/
-def join64 (r : Node) (c : Vector UInt8 44) : Vector UInt8 64 := r ++ c
-
-theorem first20_join64 (r : Node) (c : Vector UInt8 44) : first20 (join64 r c) = r := by
-  ext i hi
-  simp [first20, join64, Vector.getElem_append_left hi]
-
-theorem join64_bijective : Function.Bijective (Function.uncurry join64) := by
-  refine Function.Injective.bijective_of_nat_card_le (fun p q h => ?_) (le_of_eq ?_)
-  · obtain ⟨r, c⟩ := p
-    obtain ⟨r', c'⟩ := q
-    have e := congrArg Vector.toArray h
-    simp only [Function.uncurry_apply_pair, join64, Vector.toArray_append] at e
-    obtain ⟨e1, e2⟩ := Array.append_inj e (by simp)
-    rw [Vector.toArray_inj.mp e1, Vector.toArray_inj.mp e2]
-  · have h8 : Nat.card UInt8 = 2 ^ 8 := by
-      rw [Nat.card_eq_fintype_card, ← FinEnum.card_eq_fintypeCard, FinEnum.card_UInt8]
-    rw [Nat.card_prod, Nat.card_arrayVector, Nat.card_arrayVector, Nat.card_arrayVector, h8]
-    norm_num
 
 /-- The first 20 of 64 uniform bytes take a value with probability `2^-160`. -/
 theorem prEvent_first20_le (d : Node) :
-    Pr{let v ← ($ᵗ Vector UInt8 64 : ProbComp _)}[first20 v = d] ≤ 1 / 2 ^ 160 := by
-  have h1 := SampleableType.evalDistEq_uniformSample_pair_of_bijective join64_bijective
-  have h2 : first20 <$> (do
-      let r ← ($ᵗ Node : ProbComp Node)
-      let c ← ($ᵗ Vector UInt8 44 : ProbComp _)
-      pure (join64 r c)) =ᵈ ($ᵗ Node : ProbComp Node) := by
-    simp only [map_bind, map_pure, first20_join64]
-    refine (EvalDistEq.bind_right _ fun r => OracleComp.EvalDistEq.bind_const _ _).trans ?_
-    rw [bind_pure]
-  have e := h1.prEvent_eq fun v => first20 v = d
-  rw [← e, ← prEvent_map _ first20 (· = d), h2.prEvent_eq fun w => w = d,
-    SampleableType.prEvent_uniformSample_eq_singleton_natCard, WotsCAntichain.natCard_node,
-    one_div, Nat.cast_pow, Nat.cast_ofNat]
+    Pr{let v ← ($ᵗ Vector UInt8 64 : ProbComp _)}[first20 v = d] ≤ 1 / 2 ^ 160 :=
+  (BytePrefix.target (show 20 ≤ 64 by decide) d).le
 
 /-- The first 20 digest bytes of a uniform answer of BLAKE2b take a value with probability at
 most `2^-160`. -/

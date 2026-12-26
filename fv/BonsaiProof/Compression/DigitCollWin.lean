@@ -1,3 +1,4 @@
+import BonsaiProof.Numerics.IcmEvents
 import BonsaiProof.Compression.DigitCollCount
 import BonsaiProof.Compression.ChainColl
 import BonsaiProof.Compression.EventAssembly
@@ -13,10 +14,8 @@ twin of `game3` with the digit hash planted (`digTwin`) fixes these digests in i
 and its first stage evaluates G only at the signed node of every key. So the forged first block
 of G is not in the table after the first stage, and the forged evaluation is a second preimage of
 the digit hash with a fresh first block: `prEvent_gWin_le` bounds it by `2^-160` times the class
-count of the finals of G and the three terms of second order of `gErr`.
+count of all compressions of G.
 
-- `gErr`: the summands of second order of the digit hash (moved here from `Release.lean`, which
-  imports this file).
 - `costS_signedNode`, `safePt_gShape_of_clsG`, `cache_signedNode`: the signed nodes of the first stage
   make no compression of G.
 - `InvD`, `invD_digStep`, `invD_mapM`, `invD_digFirst`: **the first blocks of G in the table after
@@ -25,7 +24,7 @@ count of the finals of G and the three terms of second order of `gErr`.
   two high bytes of the counter, so one target has at most `2^16` first blocks
   (`card_firstsOf_le`).
 - `digT`, `digsT`, `DWin`, `prEvent_dWin_le`: **a win of the twin has probability at most
-  `2^-160` times the class count of the finals of G, plus `gErr q`.**
+  `2^-160` times the class count of G.**
 - `dWin_of_digitCollN`: **a digit-hash collision at another node on an outcome of `game3` is a win
   of the twin.**
 - `prEvent_digitColl_le_twin`, `avg_digitColl_le_twin`, `avg_digitColl_le`: **`Events.digit`.**
@@ -39,11 +38,34 @@ open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
   BonsaiSpec.Security.Compression BonsaiSpec.Security.Notions BonsaiProof.Scheme
   BonsaiProof.StandardModel BonsaiProof.ROM
 
-/-- The summands of second order of the digit hash G: its 256-bit chaining values. -/
-noncomputable def gErr (q : ℕ) : ℝ≥0∞ :=
-  1 / 2 ^ 160 * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q * q) +
-    (Generic.TargetCounts.qG Generic.TargetCounts.bonsai * 2 ^ 16 : ℕ) * (1 / 2 ^ 256) * q +
-    1 / 2 ^ 256 * q * (Generic.TargetCounts.qG Generic.TargetCounts.bonsai * (1 / 2 ^ 160) * q)
+open Numerics.IcmEvents
+
+/-- Numerical hypotheses of the chain bound. Leave the target count symbolic until here. -/
+theorem digit_budget {q : ℕ} (hq : q ≤ 2 ^ 160) :
+    let N := Generic.TargetCounts.qG Generic.TargetCounts.bonsai
+    (1 / 2 ^ 256 : ℝ≥0∞) * q * N ≤ 1 ∧
+    (1 / 2 ^ 160 : ℝ≥0∞) * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q) +
+      (N * 2 ^ 16 : ℕ) * (1 / 2 ^ 256) + 1 / 2 ^ 256 * q * N *
+        (1 / 2 ^ 160 * (2 ^ 32 : ℕ)) ≤ 1 / 2 ^ 160 := by
+  intro N
+  have h : (1 / 2 ^ 256 : ℝ≥0∞) * q ≤ 1 / 2 ^ 96 := by
+    rw [mul_comm]
+    exact natCast_mul_inv_le ((Nat.mul_le_mul_right _ hq).trans_eq (by norm_num))
+  have he := inv_two_pow_add 96 160
+  constructor
+  · refine (mul_le_mul_left h _).trans ?_
+    rw [mul_comm]
+    exact (natCast_mul_inv_le (n := N) (m := 0) (by
+      unfold N; rw [Generic.TargetCounts.bonsai_qG]; norm_num)).trans_eq (by norm_num)
+  · refine (add_le_add (add_le_add (mul_le_mul_right h _) le_rfl)
+      (mul_le_mul_left (mul_le_mul_left h _) _)).trans ?_
+    have hc : ((2 ^ 32 + N * 2 ^ 16 + N * 2 ^ 32 : ℕ) : ℝ≥0∞) * (1 / 2 ^ 96) ≤ 1 :=
+      (natCast_mul_inv_le (m := 0) (by unfold N; rw [Generic.TargetCounts.bonsai_qG]; norm_num)).trans_eq
+        (by norm_num)
+    refine le_trans (le_of_eq ?_) (mul_le_of_le_one_left' (a := (1 / 2 ^ 160 : ℝ≥0∞)) hc)
+    rw [he]
+    simp only [Nat.cast_add, Nat.cast_mul]
+    ring
 
 /-! ## The signed nodes of the first stage make no compression of G -/
 
@@ -257,14 +279,14 @@ def DWin (a : DFirst) (b : Stage2Out × RecL) : Prop :=
 
 variable (mode : Mode) (A : Security.Compression.Adversary)
 
-/-- **The bound of a win of the twin**: `2^-160` times the class count of the finals of G, plus
-`gErr q`. -/
-theorem prEvent_dWin_le {q qs : ℕ} (hA : A.QueryBound q qs) :
+/-- A win of the twin costs one unit per compression of G. -/
+theorem prEvent_dWin_le {q qs : ℕ} (hA : A.QueryBound q qs) (hq : q ≤ 2 ^ 160) :
     Pr{let z ← runO (digTwin mode A) OwnedCache.empty}[DWin z.1.1 z.1.2] ≤
-      1 / 2 ^ 160 * classCount gFinal (digTwin mode A) + gErr q := by
+      1 / 2 ^ 160 * classCount gShape (digTwin mode A) := by
   refine prEvent_gWin_le (digFirst mode) (fun a => recd (plantStage clsG mode A (toP a)))
     (fun a => a.1) digT digsT (q := q) (nT := Generic.TargetCounts.qG Generic.TargetCounts.bonsai)
     (N₁ := Generic.TargetCounts.qG Generic.TargetCounts.bonsai * 2 ^ 16)
+    (digit_budget hq).1 (digit_budget hq).2
     (fun a => allQ_run_recImpl (safe_plantStage (fun _ => rfl) safePt_gShape_of_clsG mode A (toP a)) [])
     (fun a => isQueryBoundP_run_recImpl (isQueryBoundP_stage2 (direct_rootM clsG mode _)
       (direct_sgnM clsG mode _) hA mode _) [])
@@ -470,13 +492,12 @@ theorem avg_digitColl_le_twin :
   rw [avg_evalAt, run'_implR_eq, prEvent_map]
 
 /-- **`Events.digit`: the digit-hash collisions at another node of `game3` in the compression
-model**, with the recorded count of `game3` of the finals of G and the summands of second order
-of G. -/
-theorem avg_digitColl_le {q qs : ℕ} (hA : A.QueryBound q qs) :
+model**, with the recorded count of `game3` of G. -/
+theorem avg_digitColl_le {q qs : ℕ} (hA : A.QueryBound q qs) (hq : q ≤ 2 ^ 160) :
     avgEv mode A (fun H mode o => DigitCollNEv H mode o ∧ ¬ AnyExhaustedEv H mode o) ≤
-      1 / 2 ^ 160 * g3CountW mode A (fun x => if gFinal x = true then 1 else 0) + gErr q :=
-  (avg_digitColl_le_twin mode A).trans ((prEvent_dWin_le mode A hA).trans (add_le_add
-    (mul_le_mul_right ((classCount_digTwin_le mode A gFinal).trans
-      (digCountW_le mode A hA (W := 1) fun x => by split <;> simp)) _) le_rfl))
+      1 / 2 ^ 160 * g3CountW mode A (fun x => if gShape x = true then 1 else 0) :=
+  (avg_digitColl_le_twin mode A).trans ((prEvent_dWin_le mode A hA hq).trans
+    (mul_le_mul_right ((classCount_digTwin_le mode A gShape).trans
+      (digCountW_le mode A hA (W := 1) fun x => by split <;> simp)) _))
 
 end BonsaiProof.Compression

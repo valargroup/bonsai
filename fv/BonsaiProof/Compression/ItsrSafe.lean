@@ -63,20 +63,43 @@ theorem hashWith_final (key person msg : Array UInt8) :
         x.t = counter (if key.size = 0 then msg.size else msg.size + bb UInt64)) :=
   allQueriesSatisfy_bind (final_or_counter _ _ _ _) fun _ => allQueriesSatisfy_pure _ _
 
-/-- A query that is not final, or has a counter other than 104, is no final of D. -/
-theorem dFinal_of_counter {x : Input UInt64} {tl : ℕ}
-    (hne : (counter tl : Fin (2 ^ (2 * Word.w UInt64))) ≠ counter 104)
-    (h : x.f = false ∨ x.t = counter tl) : dFinal (.blake2b x) = false := by
-  rcases h with h | h
-  · simp [dFinal, h]
-  · simp [dFinal, h, hne]
+/-- A final from the digest IV at a specified one-block length. -/
+def digestFinal (n : ℕ) : Security.Compression.Query → Bool
+  | .blake2s _ => false
+  | .blake2b x => x.f && decide (x.t = counter n) && decide (x.h = ivD)
 
-/-- A counter below `2^128` is another counter than 104 if it is another number. -/
-theorem counter_ne_104 {n : ℕ} (hn : n < 2 ^ 128) (h : n ≠ 104) :
-    (counter n : Fin (2 ^ (2 * Word.w UInt64))) ≠ counter 104 := fun e => by
-  have : n % 2 ^ 128 = 104 % 2 ^ 128 := congrArg Fin.val e
-  rw [Nat.mod_eq_of_lt hn] at this
-  exact h (by simpa using this)
+/-- A keyed hash cannot end at a counter below its key block. An unkeyed
+hash of exactly that length uses just one block, so its IV separates it
+from D. This applies to both digest layouts. -/
+theorem hashWith_outside_digest {n : ℕ} (hn : 0 < n) (hb : n < 128)
+    (key person msg : Bytes) (hs : msg.size < 2 ^ 127)
+    (hiv : key.size = 0 → msg.size = n → initState 0 64 person ≠ ivD) :
+    AllQueriesSatisfy (hashWith compressB 64 key person msg :
+      OracleComp Security.Compression.gameSpec _)
+      (fun q => ∀ x, q = .inr x → digestFinal n x = false) := by
+  by_cases he : key.size = 0 ∧ msg.size = n
+  · obtain ⟨hk, hm⟩ := he
+    have hi := hiv hk hm
+    simp at hk
+    subst key
+    have h : (blocks #[] msg : List (Vector UInt64 16)) = [block msg 0] :=
+      blocks_single (by omega) (by rw [hm]; exact hb.le)
+    simp only [hashWith, BLAKE2With, h, Array.size_empty]
+    refine allQueriesSatisfy_bind ?_ fun _ => allQueriesSatisfy_pure _ _
+    exact (allQueriesSatisfy_query_iff _ _).2 fun y hy => by
+      cases hy
+      simp [digestFinal, hi]
+  · refine (hashWith_final key person msg).mono ?_
+    rintro _ hx (_ | x) rfl
+    · rfl
+    rcases hx x rfl with hf | ht
+    · simp [digestFinal, hf]
+    have hne : x.t ≠ counter n := by
+      intro e
+      have h := congrArg Fin.val (ht.symm.trans e)
+      change (if key.size = 0 then msg.size else msg.size + 128) % 2 ^ 128 = n % 2 ^ 128 at h
+      split at h <;> omega
+    simp [digestFinal, hne]
 
 /-- **The points with short inputs outside the honest D**: BLAKE2s; BLAKE2b with fewer than
 `2^127` bytes, and, for an unkeyed input of 104 bytes, another initial state than that of
@@ -102,50 +125,20 @@ theorem safePt_dFinal : ∀ {p : Point}, OkD p → SafePt dFinal p
       | blake2s _ => rfl
       | blake2b y => exact absurd rfl (hx y)
   | .blake2b person msg, ⟨hs, h104⟩ => by
-    by_cases e : msg.size = 104
-    · have hb : (blocks #[] msg : List (Vector UInt64 16)) = [block msg 0] :=
-        blocks_single (by omega) (by rw [e]; decide)
-      refine safePt_of_all (Q := fun q => ∀ x, q = .inr (.blake2b x) →
-        x.h = initState 0 64 person.toArray) ?_ fun x hx => ?_
-      · change AllQueriesSatisfy (hashWith compressB 64 #[] person.toArray msg :
-          OracleComp Security.Compression.gameSpec _) _
-        simp only [hashWith, BLAKE2With, hb, Array.size_empty]
-        refine allQueriesSatisfy_bind ?_ fun _ => allQueriesSatisfy_pure _ _
-        exact (allQueriesSatisfy_query_iff _ _).2 fun y hy => by cases hy; rfl
-      · cases x with
-        | blake2s _ => rfl
-        | blake2b y =>
-          have hy := hx y rfl
-          simp [dFinal, hy, ivD] at h104 ⊢
-          intro _ _
-          exact h104 e
-    · refine safePt_of_all (hashWith_final _ _ _) fun x hx => ?_
-      cases x with
-      | blake2s _ => rfl
-      | blake2b y =>
-        refine dFinal_of_counter ?_ (hx y rfl)
-        simp only [Array.size_empty, ↓reduceIte]
-        exact counter_ne_104 (by omega) e
+    refine safePt_of_all (hashWith_outside_digest (n := 104) (by decide) (by decide)
+      #[] person.toArray msg hs (fun _ => h104)) ?_
+    intro x hx
+    cases x <;> exact hx _ rfl
   | .blake2bKey40 key person msg, hs => by
-    refine safePt_of_all (hashWith_final _ _ _) fun x hx => ?_
-    cases x with
-    | blake2s _ => rfl
-    | blake2b y =>
-      refine dFinal_of_counter ?_ (hx y rfl)
-      have hk : key.toArray.size = 40 := by simp
-      have hbb : bb UInt64 = 128 := rfl
-      rw [ite_eq_right (by rw [hk]; decide), hbb]
-      exact counter_ne_104 (by simp only [OkD] at hs; omega) (by omega)
+    refine safePt_of_all (hashWith_outside_digest (n := 104) (by decide) (by decide)
+      key.toArray person.toArray msg hs (by simp)) ?_
+    intro x hx
+    cases x <;> exact hx _ rfl
   | .blake2bKey20 key person msg, hs => by
-    refine safePt_of_all (hashWith_final _ _ _) fun x hx => ?_
-    cases x with
-    | blake2s _ => rfl
-    | blake2b y =>
-      refine dFinal_of_counter ?_ (hx y rfl)
-      have hk : key.toArray.size = 20 := by simp
-      have hbb : bb UInt64 = 128 := rfl
-      rw [ite_eq_right (by rw [hk]; decide), hbb]
-      exact counter_ne_104 (by simp only [OkD] at hs; omega) (by omega)
+    refine safePt_of_all (hashWith_outside_digest (n := 104) (by decide) (by decide)
+      key.toArray person.toArray msg hs (by simp)) ?_
+    intro x hx
+    cases x <;> exact hx _ rfl
 
 /-- The initial states of the first digest stage and of D differ. -/
 theorem ivI_ne_ivD : ivI ≠ ivD := by

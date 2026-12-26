@@ -12,8 +12,8 @@ address of the class with nodes that the first stage did not evaluate, whose val
 of the first evaluation of T at that address in the first stage. Its chain is in the table at the
 end. The final compression of the chain does not show the address, so the hit reads the table
 at the time of the query: the answer of a final compression on the chain of T at an address hits
-the value at that address (`hitT`). In a table without collisions there is one such address, so
-a hit has probability at most `2^-160` (`HistHit.lean`).
+the value at that address (`tHit`). In a table without collisions there is one such address, so
+a hit has probability at most `2^(-8w)` for a target of `w` bytes (`HistHit.lean`).
 
 - `TAddr`, `clsT`: the addresses and the calls of T that the memo answers.
 - `okT`, `goodS_twin`: after the twin, the honest finals on a chain of T are the finals of calls
@@ -21,14 +21,8 @@ a hit has probability at most `2^-160` (`HistHit.lean`).
 - `tArg`, `firstT`, `tvT`: the value of the first evaluation of T at an address in a trace.
 - `TCached`, `hashWith_cached`, `holdsT_stage2`: the entries of T of the trace of the
   verification are in the table.
-- `tShape`, `hitT`, `prEvent_hitT_le`: the class of the final compressions of T over `n` nodes,
-  and the hit.
-- `chainCv_cut`: in a state without pairs `hitH`, a chain that ends before an entry was in the
-  state when the entry was sampled.
-- `PWinT`, `histHit_of_pWinT`: **a win of the twin in a state that is not bad is a hit along the
-  log of the second stage.**
-- `prEvent_pWinT_le`: **a win of the twin has probability at most `2^-160` times the class count
-  of the twin, plus the probability of `BadT`.**
+- `tShape` selects the standard final counters. `tHit`, `prEvent_tHit_le` and
+  `prEvent_histT_le` work for any query class and output width.
 -/
 
 open OracleSpec OracleComp ENNReal
@@ -235,61 +229,81 @@ def tShape (n : ℕ) : Security.Compression.Query → Bool
   | .blake2b x => x.f && decide (x.t = counter (tlT n))
   | .blake2s _ => false
 
-/-- **The hit**: the answer of a final compression with the counter of T over `n` nodes, on the
-chain of T at an address in a table without collisions, has the value `tvf` at that address. -/
-def tHit (n : ℕ) (S : Node) (tvf : Address → Node) (s : OCache) :
-    (x : Security.Compression.Query) → x.Out → Prop
-  | .blake2b x, u => x.t = counter (tlT n) ∧ TableInj (bTab s.cache) ∧
-      (∀ y, bTab s.cache y ≠ some ivT) ∧
-      ∃ A X, IsFinT s.cache S (tMsg A X) x ∧ first20 (digest 64 u) = tvf A
+/-! ## One target per address
+
+For this calculation the payload following the address may be any bytes. The seed
+block and the position of the address are what matter. A class restricts which
+queries pay for a hit, for example to the counter of the FORS or WOTS compression.
+-/
+
+section Targets
+
+variable {w : ℕ} (hw : w ≤ 64) (cls : Security.Compression.Query → Bool)
+  (S : Node) (tv : Address → Vector UInt8 w)
+
+/-- A final of T in the class hits the target determined by its address. -/
+def tHit (s : OCache) : (x : Security.Compression.Query) → x.Out → Prop
+  | .blake2b x, u => cls (.blake2b x) = true ∧ TableInj (bTab s.cache) ∧
+      (∀ y, bTab s.cache y ≠ some ivT) ∧ ∃ (A : Address) (data : Bytes),
+      IsFinT s.cache S (A.encode ++ data) x ∧ BytePrefix.take hw (digest 64 u) = tv A
   | .blake2s _, _ => False
 
-theorem tShape_of_tHit {n : ℕ} {S : Node} {tvf : Address → Node} {s : OCache}
-    {x : Security.Compression.Query} {u : x.Out} (h : tHit n S tvf s x u) : tShape n x = true := by
+theorem isFinT_fields {c : compSpec.QueryCache} (hC : TableInj (bTab c))
+    (hiv : ∀ y, bTab c y ≠ some ivT) {S S' : Node} {A A' : Address} {data data' : Bytes}
+    {x : Input UInt64} (h : IsFinT c S (A.encode ++ data) x)
+    (h' : IsFinT c S' (A'.encode ++ data') x) :
+    S = S' ∧ A = A' ∧ data = data' := by
+  have e := isFinT_inj hC hiv h h'
+  simp only [tPt, Point.blake2b.injEq] at e
+  obtain ⟨hs, hm⟩ := Array.append_inj e.2 (by simp)
+  obtain ⟨ha, hd⟩ := Array.append_inj hm (by simp)
+  exact ⟨Vector.toArray_inj.mp (Array.append_inj hs (by simp)).1,
+    Encodings.address_encode_injective ha, hd⟩
+
+/-- Each fresh compression has at most one address to hit, including when
+several payload lengths are allowed in the same class. -/
+theorem prEvent_tHit_le (s : OCache) (x : Security.Compression.Query) :
+    Pr{let u ← ($ᵗ compSpec.Range x : ProbComp _)}[tHit hw cls S tv s x u] ≤
+      if cls x then 1 / 2 ^ (8 * w) else 0 := by
   cases x with
-  | blake2s _ => exact h.elim
+  | blake2s => exact (prEvent_eq_zero_of_forall_mem_support _ _ fun _ _ h => h).le.trans zero_le
   | blake2b x =>
-    obtain ⟨ht, -, -, A, X, ⟨d, b, -, -, -, hf, -⟩, -⟩ := h
-    simp [tShape, ht, hf]
+    by_cases hex : ∃ u, tHit hw cls S tv s (.blake2b x) u
+    · obtain ⟨_, hx, hC, hiv, A, d, h₀, -⟩ := hex
+      rw [ite_eq_left hx]
+      have he := digest64_uniform.prEvent_eq fun v => BytePrefix.take hw v = tv A
+      rw [prEvent_map, BytePrefix.target] at he
+      refine le_trans ?_ he.le
+      refine prEvent_mono _ _ _ ?_
+      rintro u ⟨-, -, -, A', d', h, hu⟩
+      rwa [(isFinT_fields hC hiv h₀ h).2.1]
+    · exact (prEvent_eq_zero_of_forall_mem_support _ _ fun u _ h => hex ⟨u, h⟩).le.trans zero_le
 
-/-- In a table without collisions and without an answer `ivT`, a hit at a final compression of
-BLAKE2b is a value at one address. -/
-theorem prEvent_tHitB_le (n : ℕ) (S : Node) (tvf : Address → Node) (s : OCache)
-    (x : Input UInt64) (hC : TableInj (bTab s.cache)) (hiv : ∀ y, bTab s.cache y ≠ some ivT)
-    (A₀ : Address) (X₀ : Array Node) (h₀ : IsFinT s.cache S (tMsg A₀ X₀) x) :
-    Pr{let u ← ($ᵗ CvB : ProbComp CvB)}[tHit n S tvf s (.blake2b x) u] ≤ 1 / 2 ^ 160 := by
-  have hev : ∀ u : CvB, tHit n S tvf s (.blake2b x) u → first20 (digest 64 u) = tvf A₀ := by
-    intro u hu
-    obtain ⟨-, -, -, A, X, h, hd⟩ := hu
-    have e := isFinT_inj hC hiv h h₀
-    rw [← point_T, ← point_T] at e
-    obtain ⟨-, eA, -⟩ := Call.T.inj (Encodings.point_injective e)
-    rw [← eA]
-    exact hd
-  exact (prEvent_mono _ _ _ hev).trans (prEvent_first20_digest_le _)
+/-- An arbitrary continuation after the targets have been fixed. Keep the
+expected class count so that the release proof can still share query costs. -/
+theorem prEvent_histT_le {α : Type} (oa : OracleComp oSpec α) {s : OCache}
+    (hl : s.Logged) (hc : s.Covered) :
+    Pr{let z ← (simulateQ (ownedRomImpl Bool compSpec) oa).run s}[
+        HistHit (after hon s (tHit hw cls S tv)) z.2] ≤
+      1 / 2 ^ (8 * w) * (∑' z, Pr{let y ← (simulateQ (ownedRomImpl Bool compSpec) oa).run s}[y = z] *
+        (freshClassCount hon cls s z.2 : ℝ≥0∞)) := by
+  have hh := prEvent_histHit_le (hit := after hon s (tHit hw cls S tv))
+    (w := afterW hon s fun _ x => if cls x then 1 / 2 ^ (8 * w) else 0)
+    (fun t e h₁ h₂ hx => prEvent_after_le (fun t x _ _ _ => prEvent_tHit_le hw cls S tv t x)
+      t e h₁ h₂ hx)
+    (fun t e => by
+      unfold afterW
+      split
+      · dsimp only
+        split <;> simp
+      · simp)
+    oa hl hc (hitCount_after_self hl)
+  refine hh.trans (le_of_eq ?_)
+  rw [← ENNReal.tsum_mul_left]
+  refine tsum_congr fun z => ?_
+  rw [hitSum_afterW_ind]
+  ring
 
-/-- **A hit has probability at most `2^-160`**: in a table without collisions and without an
-answer `ivT`, one address has its chain of T at the final compression. -/
-theorem prEvent_tHit_le (n : ℕ) (S : Node) (tvf : Address → Node) (s : OCache)
-    (x : Security.Compression.Query) :
-    Pr{let u ← ($ᵗ compSpec.Range x : ProbComp (compSpec.Range x))}[tHit n S tvf s x u] ≤
-      if tShape n x = true then 1 / 2 ^ 160 else 0 := by
-  by_cases hx : tShape n x = true
-  · rw [ite_eq_left hx]
-    cases x with
-    | blake2s _ =>
-      exact le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun _ _ h => h) zero_le
-    | blake2b x =>
-      by_cases hex : TableInj (bTab s.cache) ∧ (∀ y, bTab s.cache y ≠ some ivT) ∧
-          ∃ A X, IsFinT s.cache S (tMsg A X) x
-      · obtain ⟨hC, hiv, A₀, X₀, h₀⟩ := hex
-        exact prEvent_tHitB_le n S tvf s x hC hiv A₀ X₀ h₀
-      · refine le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun u _ hu => hex ?_)
-          zero_le
-        obtain ⟨-, hC, hiv, A, X, h, -⟩ := hu
-        exact ⟨hC, hiv, A, X, h⟩
-  · rw [ite_eq_right hx]
-    refine le_of_eq_of_le (prEvent_eq_zero_of_forall_mem_support _ _ fun u _ hu => hx ?_) le_rfl
-    exact tShape_of_tHit hu
+end Targets
 
 end BonsaiProof.Compression

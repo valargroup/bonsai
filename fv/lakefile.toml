@@ -1,7 +1,7 @@
 # Lean formalization of Bonsai. The layout is described in fv/README.md.
 name = "BonsaiFV"
 version = "0.1.0"
-defaultTargets = ["BonsaiSpec", "BonsaiProof", "Refinement", "vectors"]
+defaultTargets = ["BonsaiSpec", "BonsaiProof", "Refinement", "vectors", "liteVectors"]
 
 [leanOptions]
 autoImplicit = false
@@ -25,7 +25,7 @@ subDir = "backends/lean"
 # Executable specification: the hash-generic scheme and its BLAKE2 instance. Imports only Std.
 [[lean_lib]]
 name = "BonsaiSpec"
-globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+"]
+globs = ["BonsaiSpec.Scheme.+", "BonsaiSpec.Concrete.+", "BonsaiSpec.Lite"]
 
 # Everything else: games, notions, oracle declaration, statements and the proofs under BonsaiProof/.
 # Imports Mathlib and VCVio.
@@ -52,3 +52,7 @@ globs = [
 [[lean_exe]]
 name = "vectors"
 root = "Vectors"
+
+[[lean_exe]]
+name = "liteVectors"
+root = "LiteVectors"

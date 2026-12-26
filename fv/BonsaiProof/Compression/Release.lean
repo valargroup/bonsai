@@ -36,9 +36,8 @@ and for charging `t² ≤ 2t/5`. The case `q = 0` uses `advantage_eq_zero`.
   classes.
 - `g3CountW_le_mul`: a weighted count of `game3` is at most the largest weight times `q`.
 - `pErr`, `iErr`, `tErr`, `kErr`: the terms of the 512-bit chaining values of the hops. The
-  summands of second order of G, `gErr`, are defined in `DigitCollWin.lean`.
-- `etaIcm`, `eta_le`: the terms of lower order.
-- `etaIcm_le`, `gErr_le_47`: the lower-order terms and the G and K contributions.
+  digit hash uses its own class budget.
+- `etaIcm_le`: the lower-order terms.
 - `cost_range`, `cost_range_nat`: the common range where `c t ≤ 1`.
 - `eventBounds`, `events_of`: **every event of `game3` in the compression model**, with its
   bound.
@@ -64,12 +63,7 @@ local macro:max "𝟙" cls:term:max : term => `(fun x => if $cls x = true then 1
 
 section Weights
 
-theorem gFinal_blake2b (y : Input UInt64) : gFinal (.blake2b y) = false := rfl
-
-theorem gFinal_of_counter_ne {y : Input UInt32} (h : y.t ≠ counter 66) :
-    gFinal (.blake2s y) = false := by
-  rw [gFinal, gFin, ite_eq_right fun hp => h hp.2.1]
-  rfl
+theorem digitShape_blake2b (y : Input UInt64) : gShape (.blake2b y) = false := rfl
 
 theorem udShape_iff {K : Address → Prop} {y : Input UInt32} {A : Address} {X : Node}
     (hf : y.f = true) (ht : y.t = counter 106) (hm : y.m = fBlock A X) :
@@ -130,7 +124,7 @@ noncomputable def wEv (mode : Mode) (wD : ℕ) (x : Security.Compression.Query) 
     wD * (if dFinal x = true then 1 else 0) + 2 * (if fShape x = true then 1 else 0) +
     (if hShape x = true then 1 else 0) + (if sibShape mode x = true then 1 else 0) +
     (if tShape 18 x = true then 1 else 0) + (if tShape 53 x = true then 1 else 0) +
-    2 * (if udShape chainK x = true then 1 else 0) + (if gFinal x = true then 1 else 0)
+    2 * (if udShape chainK x = true then 1 else 0) + (if gShape x = true then 1 else 0)
 
 /-- **The weights at one query.** For a weight of at most 2 on the finals of D, the classes of
 one query have at most the weight 2 together, and the two classes of hidden inputs at most the
@@ -146,7 +140,7 @@ theorem weightsEv_le (mode : Mode) {wD : ℕ} (hwD : wD ≤ 2) (x : Security.Com
     obtain ⟨hd, ht⟩ := tShape_dFinal_disjoint y
     have hk : ∀ K : Address → Prop, udShape K (.blake2b y) = false := fun K => udShape_blake2b y
     simp only [wEv, hk, secShape_blake2b, fShape_blake2b, hShape_blake2b, sibShape_blake2b,
-      gFinal_blake2b]
+      digitShape_blake2b]
     by_cases h1 : dFinal (.blake2b y) = true
     · simp only [h1, (hd h1).1, (hd h1).2, keyShape_of_dFinal h1, ↓reduceIte, Bool.false_eq_true]
       omega
@@ -166,8 +160,8 @@ theorem weightsEv_le (mode : Mode) {wD : ℕ} (hwD : wD ≤ 2) (x : Security.Com
         hShape_of_counter_ne (by rw [hc]; exact counter_106_ne_126)
       have hS : sibShape mode (.blake2s y) = false :=
         sibShape_of_counter_ne (by rw [hc]; exact counter_106_ne_126)
-      have hG : gFinal (.blake2s y) = false :=
-        gFinal_of_counter_ne (by rw [hc]; exact fun e => counter_66_ne e.symm)
+      have hG : gShape (.blake2s y) = false :=
+        by simp [gShape, hf, hc, counter_66_ne.symm]
       simp only [hH, hS, hG]
       by_cases hm : ∃ (A : Address) (X : Node), y.m = fBlock A X
       · obtain ⟨A, X, hm⟩ := hm
@@ -208,8 +202,14 @@ theorem weightsEv_le (mode : Mode) {wD : ℕ} (hwD : wD ≤ 2) (x : Security.Com
           sibShape_of_counter_ne (by rw [hg]; exact counter_66_ne_126)
         simp only [hH, hS, Bool.false_eq_true, ↓reduceIte, zero_add]
         split_ifs <;> omega
-      · simp only [gFinal_of_counter_ne hg, Bool.false_eq_true, ↓reduceIte, add_zero]
-        split_ifs <;> omega
+      · by_cases hf : y.f = true
+        · simp only [gShape, hf, hg, decide_false, Bool.not_true, Bool.false_and, Bool.true_and,
+            Bool.or_self, Bool.false_eq_true, ↓reduceIte, add_zero]
+          split_ifs <;> omega
+        · have hH : hShape (.blake2s y) = false := by simp [hShape, hf]
+          have hS : sibShape mode (.blake2s y) = false := by simp [sibShape, hf]
+          simp only [hH, hS, Bool.false_eq_true, ↓reduceIte, zero_add]
+          split_ifs <;> omega
 
 end Weights
 
@@ -271,35 +271,6 @@ theorem keyErr_eq (q qs : ℕ) :
   nth_rewrite 1 [e]
   rw [Nat.cast_add, e2]
   ring
-
-/-- **The size of the summands of second order of G and of `K`**: below `2^-47 · t` for
-`q ≤ 2^160`. The largest part is the second preimage of a chaining value of the first stage,
-`q_G · 2^16 · q / 2^256`. -/
-theorem gErr_le_47 {q : ℕ} (hq : q ≤ 2 ^ 160) :
-    gErr q + (q : ℝ≥0∞) * (1 / 2 ^ 160) * (1 / 2 ^ 160) ≤
-      1 / 2 ^ 47 * ((q : ℝ≥0∞) * (1 / 2 ^ 160)) := by
-  let N := Generic.TargetCounts.qG Generic.TargetCounts.bonsai
-  let t := (q : ℝ≥0∞) * (1 / 2 ^ 160)
-  have ht : t ≤ 1 :=
-    (natCast_mul_inv_le (m := 0) (by rw [pow_zero, mul_one]; exact hq)).trans_eq (by norm_num)
-  have hcoeff : ((2 ^ 32 + N * 2 ^ 16 + N + 1 : ℕ) : ℝ≥0∞) * (1 / 2 ^ 96) ≤ 1 / 2 ^ 47 :=
-    natCast_mul_inv_le (by unfold N; rw [Generic.TargetCounts.bonsai_qG]; norm_num)
-  have he : (1 : ℝ≥0∞) / 2 ^ 256 = 1 / 2 ^ 96 * (1 / 2 ^ 160) := inv_two_pow_add 96 160
-  calc
-    gErr q + (q : ℝ≥0∞) * (1 / 2 ^ 160) * (1 / 2 ^ 160)
-        = (((2 ^ 32 + N : ℕ) : ℝ≥0∞) * t + ((N * 2 ^ 16 : ℕ) : ℝ≥0∞)) *
-            (1 / 2 ^ 96) * t + t * (1 / 2 ^ 160) := by
-          rw [gErr, he, Nat.cast_add]
-          unfold N t
-          ring
-    _ ≤ (((2 ^ 32 + N : ℕ) : ℝ≥0∞) * 1 + ((N * 2 ^ 16 : ℕ) : ℝ≥0∞)) *
-            (1 / 2 ^ 96) * t + t * (1 / 2 ^ 96) := by
-          have hi : (1 : ℝ≥0∞) / 2 ^ 160 ≤ 1 / 2 ^ 96 := inv_two_pow_le (by decide)
-          gcongr
-    _ = ((2 ^ 32 + N * 2 ^ 16 + N + 1 : ℕ) : ℝ≥0∞) * (1 / 2 ^ 96) * t := by
-          simp only [Nat.cast_add, Nat.cast_one]
-          ring
-    _ ≤ _ := mul_le_mul_left hcoeff t
 
 set_option exponentiation.threshold 600 in
 /-- **The terms of lower order are at most `t / 2^10`** for an adversary with `1 ≤ q ≤ 2^160`
@@ -467,14 +438,14 @@ noncomputable def eventBounds (A : Security.Compression.Adversary) (q qs : ℕ) 
   otsKey := 1 / 2 ^ 160 * g3CountW mode A 𝟙(tShape 53) + tErr q qs
   leaf := 1 / 2 ^ 160 * g3CountW mode A 𝟙fShape
   chain := 1 / 2 ^ 160 * g3CountW mode A 𝟙(udShape chainK)
-  digit := 1 / 2 ^ 160 * g3CountW mode A 𝟙gFinal + gErr q
+  digit := 1 / 2 ^ 160 * g3CountW mode A 𝟙gShape
   hiddenChain := walkErr mode A
   unrevealed := openErr mode A
   exhausted := 1 / 2 ^ 173
 
 /-- **Every field of `Events`** with the bounds `eventBounds`, from a bound of the covered
 digest. -/
-theorem events_of (hA : A.QueryBound q qs) {Cov : ℝ≥0∞} (hcov : avgEv mode A CoveredEv ≤ Cov) :
+theorem events_of (hq : q ≤ 2 ^ 160) (hA : A.QueryBound q qs) {Cov : ℝ≥0∞} (hcov : avgEv mode A CoveredEv ≤ Cov) :
     Events mode A (eventBounds mode A q qs Cov) where
   key := hop_key_closed hA
   seedPrf := hop_seed_prf hA mode
@@ -485,7 +456,7 @@ theorem events_of (hA : A.QueryBound q qs) {Cov : ℝ≥0∞} (hcov : avgEv mode
   otsKey := avg_otsKeyColl_le mode A hA
   leaf := avg_leafColl_le mode A hA
   chain := avg_chainColl_le mode A hA
-  digit := avg_digitColl_le mode A hA
+  digit := avg_digitColl_le mode A hA hq
   hiddenChain := avg_hiddenChain_le mode A
   unrevealed := avg_unrevealed_le mode A
   exhausted := avg_anyExhausted_le mode A
@@ -514,7 +485,7 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
   have ht' := cost_range hc ht
   have hq : q ≤ 2 ^ 160 := by have := cost_range_nat ht'; omega
   set t : ℝ≥0∞ := (q : ℝ≥0∞) * (1 / 2 ^ 160) with ht_def
-  refine (advantage_le_of_events (events_of mode hA hcov)).trans ?_
+  refine (advantage_le_of_events (events_of mode hq hA hcov)).trans ?_
   -- The counts of the classes in `game3`, times `2^-160`.
   set Gs := 1 / 2 ^ 160 * g3CountW mode A 𝟙secShape
   set Gk := 1 / 2 ^ 160 * g3CountW mode A 𝟙keyShape
@@ -525,7 +496,7 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
   set Gr := 1 / 2 ^ 160 * g3CountW mode A 𝟙(tShape 18)
   set Go := 1 / 2 ^ 160 * g3CountW mode A 𝟙(tShape 53)
   set Gc := 1 / 2 ^ 160 * g3CountW mode A 𝟙(udShape chainK)
-  set Gg := 1 / 2 ^ 160 * g3CountW mode A 𝟙gFinal
+  set Gg := 1 / 2 ^ 160 * g3CountW mode A 𝟙gShape
   have hS : 1 / 2 ^ 160 * classCount secShape (game2P mode A) ≤ Gs :=
     mul_le_mul_right (classCount_game2P_le mode A secShape) _
   have hP : prfErr mode A (kN q qs) (kN q qs) ≤ Gk + pErr q qs :=
@@ -535,7 +506,7 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
   have hsplit : (eventBounds mode A q qs
         (wD * Gd + Rc + iErr q qs)).total ≤
       (Gs + Gk + wD * Gd + Gf + Gh + Gb + Gr + Go + Gc + Gg) + (walkErr mode A + openErr mode A) +
-        (Rc + (gErr q + t * (1 / 2 ^ 160)) +
+        (Rc + t * (1 / 2 ^ 160) +
           (kErr q qs + pErr q qs + iErr q qs + (tErr q qs + tErr q qs) +
             (0 + 0 + 1 / 2 ^ 173))) := by
     calc (eventBounds mode A q qs (wD * Gd + Rc + iErr q qs)).total
@@ -543,12 +514,12 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
             (1 / 2 ^ 160 * classCount secShape (game2P mode A) +
               prfErr mode A (kN q qs) (kN q qs)) +
             ((wD * Gd + Rc + iErr q qs) + Gh + Gb + (Gr + tErr q qs) + (Go + tErr q qs) + Gf +
-              Gc + (Gg + gErr q) + walkErr mode A + openErr mode A + 1 / 2 ^ 173) := by
+              Gc + Gg + walkErr mode A + openErr mode A + 1 / 2 ^ 173) := by
           rw [EventBounds.total, ht_def, ← keyErr_eq]
           rfl
       _ ≤ (t * (1 / 2 ^ 160) + kErr q qs) + (Gs + (Gk + pErr q qs)) +
             ((wD * Gd + Rc + iErr q qs) + Gh + Gb + (Gr + tErr q qs) + (Go + tErr q qs) + Gf +
-              Gc + (Gg + gErr q) + walkErr mode A + openErr mode A + 1 / 2 ^ 173) := by gcongr
+              Gc + Gg + walkErr mode A + openErr mode A + 1 / 2 ^ 173) := by gcongr
       _ = _ := by ring
   refine hsplit.trans (Numerics.IcmEvents.total_le hcs ht' (a := Gc + Gf) ?_ ?_ ?_)
   · -- `T + a ≤ 2 t`: the weight 2 at one query.
@@ -558,7 +529,7 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
           2 * g3CountW mode A 𝟙fShape + g3CountW mode A 𝟙hShape +
           g3CountW mode A 𝟙(sibShape mode) + g3CountW mode A 𝟙(tShape 18) +
           g3CountW mode A 𝟙(tShape 53) + 2 * g3CountW mode A 𝟙(udShape chainK) +
-          g3CountW mode A 𝟙gFinal := by
+          g3CountW mode A 𝟙gShape := by
       unfold wEv
       simp only [g3CountW_add, g3CountW_mul, Nat.cast_ofNat]
     rw [e] at hw
@@ -567,7 +538,7 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
             wD * g3CountW mode A 𝟙dFinal + 2 * g3CountW mode A 𝟙fShape +
             g3CountW mode A 𝟙hShape + g3CountW mode A 𝟙(sibShape mode) +
             g3CountW mode A 𝟙(tShape 18) + g3CountW mode A 𝟙(tShape 53) +
-            2 * g3CountW mode A 𝟙(udShape chainK) + g3CountW mode A 𝟙gFinal) := by ring
+            2 * g3CountW mode A 𝟙(udShape chainK) + g3CountW mode A 𝟙gShape) := by ring
       _ ≤ 1 / 2 ^ 160 * (((2 : ℕ) : ℝ≥0∞) * q) := mul_le_mul_right hw _
       _ = 2 * t := by
           rw [ht_def]
@@ -584,8 +555,8 @@ theorem advantage_le_eventSum (hA : A.QueryBound q qs) (hqs : qs ≤ 2 ^ 28) (hq
       _ ≤ _ := add_le_add (add_le_add le_rfl (prefix_pair_le q _)) (mul_le_mul_left he _)
   · -- `R ≤ (sc + 1/512) t`: the covered digests and the two small terms.
     rw [ENNReal.coe_add, coe_inv_512, add_mul, add_mul, add_assoc]
-    refine add_le_add hRc (add_le_add ((gErr_le_47 hq).trans
-      (mul_le_mul_left (inv_two_pow_le (by decide : 10 ≤ 47)) _)) ?_)
+    rw [mul_comm t (1 / 2 ^ 160)]
+    refine add_le_add hRc (add_le_add (mul_le_mul_left (inv_two_pow_le (by decide : 10 ≤ 160)) _) ?_)
     exact (eta_le hqs (E := 0) zero_le).trans (etaIcm_le hq1 hq hqs)
 
 /-- Convert a coverage rate of `n / 2^165` into `n/32` units of the target rate. -/

@@ -16,6 +16,21 @@ import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.LeakageCount
 import BonsaiProof.Compression.Release
+import BonsaiProof.Compression.StandardScheme
+import BonsaiProof.Compression.ProfileTarget
+import BonsaiProof.Compression.LiteShort
+import BonsaiProof.Compression.LiteEndpointHit
+import BonsaiProof.Compression.LiteParentHit
+import BonsaiProof.Compression.LitePrivate
+import BonsaiProof.Compression.LitePrfCost
+import BonsaiProof.Compression.LiteBinary
+import BonsaiProof.Compression.LiteHidden
+import BonsaiProof.Compression.LiteTargets
+import BonsaiProof.Compression.LiteSeed
+import BonsaiProof.Compression.LitePrepared
+import BonsaiProof.Compression.ProfileCommit
+import BonsaiProof.Compression.ProfileSearch
+import BonsaiProof.Compression.LiteFrontier
 import Extracted.Types
 import Extracted.TypesExternal
 import Extracted.FunsExternal
@@ -408,10 +423,14 @@ bound. It is not part of the security theorems. -/
 
 The main results of `BonsaiProof/Compression/`: an adversary of cost zero; the weights of the
 classes of compression queries; the split of a win into the events of `game3`, with every event
-bounded, among them the hidden chain values; and the bounds that `custody_releaseC` and
+bounded, including the two-block target bound and the hidden chain values; and the bounds that `custody_releaseC` and
 `regular_releaseC` state. -/
 
 #print axioms BonsaiProof.Compression.advantage_eq_zero
+#print axioms BonsaiProof.ROM.chain_budget
+#print axioms BonsaiProof.ROM.prEvent_chainWin_le
+#print axioms BonsaiProof.Compression.digit_budget
+#print axioms BonsaiProof.Compression.avg_digitColl_le
 #print axioms BonsaiProof.Compression.weightsEv_le
 #print axioms BonsaiProof.Compression.advantage_le_of_events
 #print axioms BonsaiProof.Compression.events_of
@@ -419,6 +438,110 @@ bounded, among them the hidden chain values; and the bounds that `custody_releas
 #print axioms BonsaiProof.Compression.walkErr_le
 #print axioms BonsaiProof.Compression.custodyBoundIcm
 #print axioms BonsaiProof.Compression.regularBoundIcm
+
+/-! ## The compression experiment of a byte-level scheme
+
+The experiment of `BonsaiSpec/Security/CompressionScheme.lean`: at `standard` its statement is the
+release statement of the compression model, and for every scheme the advantage is a probability
+on the run that records the source of each fresh compression. -/
+
+#print axioms BonsaiProof.Compression.standard_securityLevelC_iff
+#print axioms BonsaiProof.Compression.SchemeGame.project
+#print axioms BonsaiProof.Compression.SchemeGame.budget
+#print axioms BonsaiProof.Compression.SchemeGame.advantage_eq_zero_of_reject
+#print axioms BonsaiProof.Compression.SchemeGame.run_eq_tables
+#print axioms BonsaiProof.Compression.SchemeGame.standard_at
+#print axioms BonsaiProof.Compression.SchemeGame.project_transcript
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_real
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_le
+#print axioms BonsaiProof.Compression.ProfileTables.keyGen_at
+#print axioms BonsaiProof.Compression.ProfileTables.sign_at
+#print axioms BonsaiProof.Compression.ProfileTables.verify_at
+#print axioms BonsaiProof.Scheme.ProfileExtraction.extract_keyGen
+#print axioms BonsaiProof.Compression.ProfileT.keeps
+#print axioms BonsaiProof.Compression.ProfileT.new_of_call
+#print axioms BonsaiProof.Compression.ProfileT.new_le
+#print axioms BonsaiProof.Compression.ProfileT.target_le
+
+/-! ## Bonsai Lite in the compression model (intermediate results) -/
+
+#print axioms BonsaiProof.Compression.Lite.keep_tag
+#print axioms BonsaiProof.Compression.Lite.fresh_acceptance
+#print axioms BonsaiProof.Compression.Lite.outer_fresh
+#print axioms BonsaiProof.Compression.Lite.charge_mono
+#print axioms BonsaiProof.Compression.Lite.security_curve
+#print axioms BonsaiProof.Compression.Lite.frontier_140
+#print axioms BonsaiProof.Compression.Lite.target_margin
+#print axioms BonsaiProof.Scheme.ProfileExtraction.signed_unique
+#print axioms BonsaiProof.Compression.ProfileT.roots_unique
+#print axioms BonsaiProof.Compression.ProfileT.ends_unique
+#print axioms BonsaiProof.Compression.ProfileT.new_of_changed
+#print axioms BonsaiProof.Compression.ProfileT.planted
+#print axioms BonsaiProof.Compression.ProfileT.plant_cost_profiles
+#print axioms BonsaiProof.Compression.ProfileB.outer_length
+#print axioms BonsaiProof.Compression.ProfileT.known
+#print axioms BonsaiProof.Compression.ProfileVisits.verify_calls
+#print axioms BonsaiProof.Compression.ProfileVisits.loop
+#print axioms BonsaiProof.Compression.ProfileT.hit_le
+#print axioms BonsaiProof.Compression.ProfileT.lite_hit_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_short
+#print axioms BonsaiProof.Compression.Resample.paid_le
+#print axioms BonsaiProof.Compression.ProfilePaid.public_le
+#print axioms BonsaiProof.Compression.ProfileStable.sign
+#print axioms BonsaiProof.Compression.Lite.matches_le
+#print axioms BonsaiProof.Compression.Lite.digit_hit_le
+#print axioms BonsaiProof.Compression.Lite.split_fg
+#print axioms BonsaiProof.Compression.Lite.fg_hit_le
+#print axioms BonsaiProof.Compression.TreeStable.full_eq
+#print axioms BonsaiProof.Compression.TreeStable.pruned_eq
+#print axioms BonsaiProof.Compression.ProfileVisits.path_step
+#print axioms BonsaiProof.Compression.Lite.parent_public
+#print axioms BonsaiProof.Compression.Lite.short_hit_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_private
+#print axioms BonsaiProof.Compression.Lite.Master.capture_le
+#print axioms BonsaiProof.Compression.Lite.Receipt.prepared_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_expanded
+#print axioms BonsaiProof.Compression.OwnedKey.compare
+#print axioms BonsaiProof.Compression.Lite.Prf.risk_le
+#print axioms BonsaiProof.Compression.Lite.Prf.advantage_le_ideal
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.real
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.transcript
+#print axioms BonsaiProof.Compression.Lite.issued_unique
+#print axioms BonsaiProof.Compression.Lite.fors_hidden
+#print axioms BonsaiProof.Compression.Lite.wots_hidden
+#print axioms BonsaiProof.Compression.Lite.seed_comparison
+#print axioms BonsaiProof.Compression.Lite.changed_or_guess
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.ownership
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.prior_collision
+#print axioms BonsaiProof.Compression.ProfileB.length
+#print axioms BonsaiProof.Compression.Lite.wide_bound
+#print axioms BonsaiProof.Compression.Lite.advantage_le_residual
+#print axioms BonsaiProof.Compression.Lite.hidden_bound
+#print axioms BonsaiProof.Compression.Lite.Prepared.prepared_le
+#print axioms BonsaiProof.Compression.Lite.security_140_of_comparison
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.search
+#print axioms BonsaiProof.Compression.OutsideDigest.signAt
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.keyGen
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.sign
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.space
+#print axioms BonsaiProof.Compression.Lite.trial_floor
+#print axioms BonsaiProof.Compression.Lite.extract_binary
+#print axioms BonsaiProof.Compression.Lite.extract_leaf
+#print axioms BonsaiProof.Compression.Lite.endpoint_fields
+#print axioms BonsaiProof.Compression.Lite.missing_of_uncovered
+#print axioms BonsaiProof.Compression.Lite.cases_of_win
+#print axioms BonsaiProof.Compression.Lite.uncovered_le_cases
+#print axioms BonsaiProof.Compression.Lite.security_of_cases
+#print axioms BonsaiProof.Compression.Lite.opening_bound
+#print axioms BonsaiProof.Compression.Lite.antichain
+#print axioms BonsaiProof.Compression.Lite.digit_compression
+#print axioms BonsaiProof.Compression.Lite.digest_compression
+#print axioms BonsaiProof.Compression.Lite.tree_compression
+#print axioms BonsaiProof.Compression.Lite.advantage_eq_zero
+#print axioms BonsaiProof.Compression.Lite.coverage_sharp
+#print axioms BonsaiProof.Compression.QueryCharge.Local.bound
+#print axioms BonsaiProof.lite_custody_of_comparison
+#print axioms BonsaiProof.lite_regular_of_comparison
 
 /-! ## The serial standard Bonsai model
 

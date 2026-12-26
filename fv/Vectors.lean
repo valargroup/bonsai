@@ -1,4 +1,5 @@
 import BonsaiSpec.Concrete.Scheme
+import BonsaiSpec.Lite
 
 /-!
 # Test vectors
@@ -309,11 +310,14 @@ def custodySameInputsComment : String :=
   "Key derivation binds the mode, so the public seed matches 32-byte-message but the public " ++
   "root and the signature differ."
 
-/-- Fails unless `Concrete.verify` returns the recorded `valid` for each case. -/
+/-- Check both the original verifier and the profile verifier on all standard vectors. -/
 def selfCheck (cases : Array Case) : Except String (Array Case) := do
   for c in cases do
     unless Concrete.verify c.publicKey c.context c.message c.signature == c.valid do
       throw s!"{c.name}: verify does not return the recorded valid ({c.valid})"
+    unless (Profile.standard.verify Lite.blake2 c.publicKey c.context c.message c.signature).run ==
+        c.valid do
+      throw s!"{c.name} failed with the standard parameters of the profile verifier"
   return cases
 
 /-- Computes the cases in tasks and returns them in file order. Each key is generated once; the
