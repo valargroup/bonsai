@@ -1,3 +1,4 @@
+import BonsaiProof.Compression.LiteRecord
 import BonsaiProof.Compression.LiteHistory
 import BonsaiProof.Compression.LiteBinary
 
@@ -40,8 +41,7 @@ theorem profile_verify_logged (p : Profile)
 
 namespace Lite
 
-theorem heights : Heights profile := by
-  simp [Heights, Profile.layers, profile, Profile.lite]
+theorem heights : Heights profile := lite_separated.1
 
 /-- A fresh message with a qualifying digest and a concrete FORS or layer
 witness. This predicate no longer refers to the win bit or verifier. -/
@@ -95,19 +95,20 @@ theorem cases_of_win {g : Table} {mode : Mode} {A : BonsaiSpec.Security.Compress
 /-- Only the real signing log determines whether a FORS index was selected.
 A missing index yields a hidden opening when the extracted FORS secrets are
 genuine. Failures of the record conditions remain separate obligations. -/
-def Remaining (g : Table) (mode : Mode) (n : ℕ) (z : Transcript scheme × Cache) : Prop :=
-  ∃ D, Extracted g z.1 D ∧ (¬ Accounted g mode n z.2 z.1 D ∨ ∃ i, Missing g z.1 D i)
+def Remaining (g : Table) (mode : Mode) (z : Transcript scheme × Cache) : Prop :=
+  ∃ D, Extracted g z.1 D ∧ (¬ Accounted g mode z.2 z.1 D ∨ ∃ i, Missing g z.1 D i)
 
 /-- Keep the first-access record even as we replace a win by the extracted
-cases. A failure of any side condition of coverage stays in this event. -/
-theorem uncovered_le_cases (g : Table) (mode : Mode) (n : ℕ) (A : Adversary) :
+cases. The real signing budget discharges the history length condition. -/
+theorem uncovered_le_cases (g : Table) (mode : Mode) {q n : ℕ} {A : Adversary}
+    (ha : scheme.QueryBound A q n) :
     Pr{let z ← atTable g scheme mode A}[z.1 = true ∧ ¬ Cover mode n z.2] ≤
-      Pr{let z ← transcriptAt scheme g mode A}[Remaining g mode n z] := by
+      Pr{let z ← transcriptAt scheme g mode A}[Remaining g mode z] := by
   rw [project_transcript, prEvent_map]
   refine prEvent_mono_of_support _ _ _ fun z hz h => ?_
   obtain ⟨D, he⟩ := cases_of_win hz h.1
-  exact ⟨D, he, or_iff_not_imp_left.mpr fun ha =>
-    missing_of_uncovered he.1 (not_not.mp ha) h.2⟩
+  exact ⟨D, he, or_iff_not_imp_left.mpr fun hown =>
+    missing_of_uncovered he.1 (SearchBudget.transcript ha hz).selections (not_not.mp hown) h.2⟩
 
 end Lite
 end BonsaiProof.Compression

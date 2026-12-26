@@ -176,12 +176,12 @@ theorem security_of_cases (mode : Mode) {limit u : ℕ}
     (hu : charge mode limit ≤ u) (extra : ℝ≥0)
     (hr : ∀ (A : Adversary) (q n : ℕ), scheme.QueryBound A q n →
       n ≤ limit → 2 ≤ q → q + 2 ^ 116 ≤ 2 ^ 143 →
-      (avg fun g => Pr{let z ← transcriptAt scheme g mode A}[Remaining g mode n z]) ≤
+      (avg fun g => Pr{let z ← transcriptAt scheme g mode A}[Remaining g mode z]) ≤
         q * (2 * (1 / 2 ^ 144)) + 1 / 2 ^ 154 + extra * (q : ℝ≥0∞) / 2 ^ 144) :
     scheme.SecurityLevelC mode limit (coefficient u + extra) 0 fun _ _ => 0 := by
   apply security_of_uncovered mode hu
   intro A q n hA hn hq hm
-  exact (avg_mono fun g => uncovered_le_cases g mode n A).trans (hr A q n hA hn hq hm)
+  exact (avg_mono fun g => uncovered_le_cases g mode hA).trans (hr A q n hA hn hq hm)
 
 /-- The joint simulation supplies the residual estimate with zero extra cost. -/
 theorem security_of_comparison_at {mode : Mode} {limit u : ℕ}
