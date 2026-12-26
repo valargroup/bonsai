@@ -366,9 +366,13 @@ theorem node_beq (a b : Std.Array U8 20#usize) : (node a == node b) = decide (a.
     have h2 : a.val ≠ b.val := fun h => hab (by rwa [Std.Array.eq_iff])
     simp [h1, h2]
 
+abbrev LayerIter := core.iter.adapters.enumerate.Enumerate (core.array.iter.IntoIter Usize 3#usize)
+abbrev LayerState := LayerIter × hash.Reader × Std.Array U8 20#usize × U32
+
 /-- The layer loop of `verify_sized`, from layer `iter.count`: it equals the remaining layers
 of `verifySignature`. The `debug_assert!` holds because the reader is empty after layer 2. The
-slice `root` holds the bytes of the node `rootA`. -/
+slice `root` holds the bytes of the node `rootA`. Both extractions use this proof. They need
+only agree on a single step at each reachable reader and iterator position. -/
 theorem verify_sized_loop_spec (root : Slice U8) (rootA : Std.Array U8 20#usize)
     (hroot : root.val = rootA.val) (hashes : hash.Hashes) (S : Node)
     (hS : HashesRel hashes S) (sig : Slice U8) (hlen : sig.length = 7812)
@@ -376,17 +380,19 @@ theorem verify_sized_loop_spec (root : Slice U8) (rootA : Std.Array U8 20#usize)
     (hcount : iter.count.val ≤ 3) (hrest : iter.iter.rest = heightsList.drop iter.count.val)
     (signature : hash.Reader)
     (hsig : signature.val = sig.val.drop (layerOffset iter.count.val))
-    (signed : Std.Array U8 20#usize) (index : U32) :
-    verify.verify_sized_loop iter root hashes signature signed index ⦃ r =>
+    (signed : Std.Array U8 20#usize) (index : U32)
+    (body : LayerState → Result (ControlFlow LayerState Bool))
+    (step_eq : ∀ (it : LayerIter) (r : hash.Reader) v i, it.count.val ≤ 3 →
+      it.iter.rest = heightsList.drop it.count.val →
+      r.val = sig.val.drop (layerOffset it.count.val) →
+      body (it, r, v, i) = verify.verify_sized_loop.body root hashes it r v i) :
+    loop body (iter, signature, signed, index) ⦃ r =>
       r = layersFrom S (node rootA) (ofSlice sig) (3 - iter.count.val) (u32 index)
         (node signed) ⦄ := by
-  unfold verify.verify_sized_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : core.iter.adapters.enumerate.Enumerate
-      (core.array.iter.IntoIter Usize 3#usize) × hash.Reader × Std.Array U8 20#usize × U32) =>
+    (measure := fun (q : LayerState) =>
       3 - q.1.count.val)
-    (inv := fun (q : core.iter.adapters.enumerate.Enumerate
-      (core.array.iter.IntoIter Usize 3#usize) × hash.Reader × Std.Array U8 20#usize × U32) =>
+    (inv := fun (q : LayerState) =>
       q.1.count.val ≤ 3 ∧ q.1.iter.rest = heightsList.drop q.1.count.val ∧
       q.2.1.val = sig.val.drop (layerOffset q.1.count.val) ∧
       layersFrom S (node rootA) (ofSlice sig) (3 - q.1.count.val) (u32 q.2.2.2)
@@ -394,6 +400,7 @@ theorem verify_sized_loop_spec (root : Slice U8) (rootA : Std.Array U8 20#usize)
         layersFrom S (node rootA) (ofSlice sig) (3 - iter.count.val) (u32 index) (node signed))
   · rintro ⟨iter, signature, signed, index⟩ ⟨hcount, hrest, hsig, heq⟩
     simp only at hcount hrest hsig heq ⊢
+    rw [step_eq iter signature signed index hcount hrest hsig]
     by_cases hlt : iter.count.val < 3
     · obtain ⟨ho1, ho2⟩ := layerOffset_eq ⟨iter.count.val, hlt⟩
       simp only at ho1 ho2
@@ -512,7 +519,8 @@ theorem verify_sized_spec (public_key : Std.Array U8 40#usize) (mwc : hash.Messa
   rw [hS] at hashes_post signed_post
   apply WP.spec_mono (verify_sized_loop_spec root (Std.Array.from root.val hrl) (by simp) hashes
     _ hashes_post signature.to_slice (by simp) iter (by simp [iter_count])
-    (by simp [iter_iter, ii_post, iter_count]) signature2 ?_ signed digest.index)
+    (by simp [iter_iter, ii_post, iter_count]) signature2 ?_ signed digest.index
+    (fun q => verify.verify_sized_loop.body root hashes q.1 q.2.1 q.2.2.1 q.2.2.2) (by intros; rfl))
   · intro r hr
     have hproofs : (Vector.ofFn fun t : Fin 18 => ForsProof.read (ofSlice signature1)
         (220 * t)) = Vector.ofFn fun t : Fin 18 => ForsProof.read (ofArray signature)

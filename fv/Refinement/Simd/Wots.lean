@@ -192,7 +192,6 @@ theorem gather_spec (k : hash.Position) (p : Position)
   · refine ⟨rfl, by simp, ?_⟩
     constructor <;> simp
 
-
 /-- Completing the unfinished suffix of each chain would give the same
 endpoints as completing all the original signature values. -/
 def Endpoints (seed : Node) (p : Position) (digits : Digits) (initial cur : Values)
@@ -217,12 +216,10 @@ private theorem Endpoints.advance {s : hash.Hashes} {seed : Node} {p : Position}
     have he := sc.1 i hi
     rw [hashed i hi] at he
     have hf := lane_f s seed hs _ (node cur.val[cs.val[i]!.val]!) _ (g.packed i hi)
-    have ht := truncate_spec (lanes.Prefix.digest s.lanes 42 ins.val[i]!).to_slice (by simp)
-    obtain ⟨r, hr', hr⟩ := WP.spec_exists (WP.spec_and ht hf)
-    have eq : next.val[cs.val[i]!.val]! = r := by
-      rw [Std.Array.eq_iff, he, hr', Std.Array.val_to_slice]
-    rw [eq, max_eq_left h, max_eq_left (Nat.le.step h), chain_succ _ _ _ _ _ _ hlt]
-    rw [hr]
+    have eq := node_eq_nodeAt next.val[cs.val[i]!.val]!
+      (lanes.Prefix.digest s.lanes 42 ins.val[i]!).val 0 he
+    rw [eq.trans (truncated _ _ hf), max_eq_left h, max_eq_left (Nat.le.step h),
+      chain_succ _ _ _ _ _ _ hlt]
   · have unchanged := sc.2 j hj fun i hi he => h (he ▸ g.active i hi)
     rw [unchanged, max_eq_right (by omega), max_eq_right (by omega)]
 
@@ -286,5 +283,93 @@ theorem chain_ends_in_lanes_spec (s : hash.Hashes) (seed : Node) (hs : HashesRel
       intro j hj
       rw [← inv j hj, chain_done _ _ _ _ _ _ (by scalar_tac)]
   · simp [Endpoints]
+
+abbrev ChainIter := core.slice.iter.IterMut (Std.Array U8 20#usize)
+
+/-- Reading into the mutable iterator fills the prefix already visited.
+The delayed writes leave the unvisited suffix untouched. -/
+theorem read_chains (it : ChainIter) (hi : it.i = 0) (hl : it.slice.length = 53)
+    (sig : Slice U8) (hs : 1060 ≤ sig.length) :
+    wots.public_key_from_digits_loop0 it (fun x => x) sig ⦃ rest out =>
+      rest.val = sig.val.drop 1060 ∧ out.slice.length = 53 ∧
+      ∀ j < 53, node out.slice.val[j]! = nodeAt (ofSlice sig) (20 * j) ⦄ := by
+  unfold wots.public_key_from_digits_loop0
+  apply loop.spec_decr_nat
+    (measure := fun (q : ChainIter × (ChainIter → ChainIter) × Slice U8) => 53 - q.1.i)
+    (inv := fun (q : ChainIter × (ChainIter → ChainIter) × Slice U8) =>
+      q.1.slice.length = 53 ∧ q.1.i ≤ 53 ∧ q.2.2.val = sig.val.drop (20 * q.1.i) ∧
+      ∀ a : ChainIter, a.slice.length = 53 → (q.2.1 a).slice.length = 53 ∧
+        ∀ j < 53, node (q.2.1 a).slice.val[j]! =
+          if j < q.1.i then nodeAt (ofSlice sig) (20 * j) else node a.slice.val[j]!)
+  · rintro ⟨cur, back, reader⟩ ⟨hc, hn, hr, hb⟩
+    simp only at hc hn hr hb ⊢
+    unfold wots.public_key_from_digits_loop0.body
+    apply WP.spec_bind (core.slice.iter.IteratorIterMut.next.spec cur)
+    rintro ⟨o, next, write⟩ ⟨hsl, hnone, ho⟩
+    simp only [uncurry]
+    cases o with
+    | none =>
+      have he : cur.i = 53 := by omega
+      obtain ⟨hl', hf⟩ := hb next (by rw [hsl, hc])
+      simp only [WP.spec_ok, hnone]
+      exact ⟨by rw [hr, he], hl', fun j hj => by simpa [he, hj] using hf j hj⟩
+    | some x =>
+      obtain ⟨hlt, -, hnext, hw⟩ := ho
+      have hlen : reader.length = sig.length - 20 * cur.i := by simp [Slice.length, hr]
+      step as ⟨v, rest, hv, hrest⟩
+      · omega
+      simp only [hw]
+      refine ⟨by rw [hsl, hc], by omega, ?_, ?_, by omega⟩
+      · rw [hrest, hr, hnext, List.drop_drop]
+        congr 1
+      · intro a ha
+        obtain ⟨hlen', hf⟩ := hb { a with slice := a.slice.setAtNat cur.i v } (by simp [ha])
+        refine ⟨hlen', fun j hj => ?_⟩
+        rw [hf j hj, hnext]
+        simp only [Slice.getElem!_Nat_setAtNat _ _ _ _ (by omega : cur.i < a.slice.length)]
+        have hv' := node_eq_nodeAt v sig.val (20 * cur.i) (by rw [hv, hr])
+        rcases lt_trichotomy j cur.i with h | rfl | h
+        · simp [h, Nat.lt_succ_of_lt h]
+        · simp [hv', ofSlice]
+        · simp [h.not_ge, h.ne', h.not_gt]
+  · exact ⟨hl, by simp [hi], by simp [hi], fun _ ha => ⟨ha, by simp [hi]⟩⟩
+
+theorem digits_eq (d : Dispatch) (s : hash.Hashes) (seed : Node) (hs : HashesRel s seed)
+    (k : hash.Position) (p : Position) (hk : PosRel k p) (ds : Digits)
+    (sig : Slice U8) (hlen : 1060 ≤ sig.length) :
+    @wots.public_key_from_digits d s k ds sig =
+      zpq_blake2_160.wots.public_key_from_digits (scalar s) k ds sig := by
+  unfold wots.public_key_from_digits
+  simp only [lanes.available, bind_ok]
+  split
+  · apply key_eq (public_key_from_digits_spec _ _ hs.base k p hk ds
+      (fun i => ds.val[i]!.val) (fun _ _ => rfl) sig hlen)
+    simp only [lift, Std.Array.to_slice_mut, core.slice.Slice.iter_mut, bind_ok]
+    step with read_chains as ⟨rest, out, hr, hl, hv⟩
+    step with chain_ends_in_lanes_spec s seed hs k p hk ds as ⟨eps, he⟩
+    apply WP.spec_bind (compress_endpoints_spec _ _ hs.base k p hk eps)
+    intro r h
+    simp only [WP.spec_ok]
+    refine ⟨?_, hr⟩
+    simp only [Std.Array.from_slice_val (n := 53#usize) _ out.slice (by simpa using hl)] at he
+    rw [h, nodes_eq_ofFn eps _ (fun j hj => (he j hj).trans (by rw [hv j hj]))]
+    rfl
+  · rfl
+
+/-- Includes rejection at either digit check, with the same reader position. -/
+theorem wots_eq (d : Dispatch) (s : hash.Hashes) (seed : Node) (hs : HashesRel s seed)
+    (k : hash.Position) (p : Position) (hk : PosRel k p) (m : Std.Array U8 20#usize)
+    (sig : Slice U8) (hlen : 1064 ≤ sig.length) :
+    @wots.public_key_from_signature d s k m sig =
+      zpq_blake2_160.wots.public_key_from_signature (scalar s) k m sig := by
+  unfold wots.public_key_from_signature zpq_blake2_160.wots.public_key_from_signature
+  obtain ⟨⟨ctr, rest⟩, e, -, hr⟩ := exists_ok_of_spec
+    (Reader.take_spec sig zpq_blake2_160.layout.WOTS_COUNTER_BYTES (by simp [global_simps]; scalar_tac))
+  have hl : 1060 ≤ rest.length := by simp [Slice.length, hr, global_simps]; scalar_tac
+  have hd : ∀ ds, @wots.public_key_from_digits d s k ds rest =
+      zpq_blake2_160.wots.public_key_from_digits (scalar s) k ds rest :=
+    fun ds => digits_eq d s seed hs k p hk ds rest hl
+  simp only [e, bind_ok, uncurry, hd]
+  rfl
 
 end Refinement.Simd

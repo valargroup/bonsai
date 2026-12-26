@@ -78,7 +78,8 @@ structure HashesRel (s : hash.Hashes) (seed : Node) : Prop where
 /-- The extracted constructor prepares the same seed block for both paths. -/
 @[step]
 theorem hashes_new_spec (seed : Std.Array U8 20#usize) :
-    hash.Hashes.new seed ⦃ s => HashesRel s (Refinement.node seed) ⦄ := by
+    hash.Hashes.new seed ⦃ s => HashesRel s (Refinement.node seed) ∧
+      zpq_blake2_160.hash.Hashes.new seed = ok (scalar s) ⦄ := by
   have eq : hash.Hashes.new seed = (do
       let h ← zpq_blake2_160.hash.Hashes.new seed
       ok ⟨h.pk_seed, h.short, h.long, ⟨(noPersonalization : Vector UInt8 8).toArray, h.short.input⟩⟩) := by
@@ -91,9 +92,9 @@ theorem hashes_new_spec (seed : Std.Array U8 20#usize) :
     iterate 3 (apply congrArg; funext)
     split <;> simp [*]
     rfl
-  rw [eq]
-  step*
-  exact ⟨h_post, rfl, h_post.short_input⟩
+  obtain ⟨h, he, hrel⟩ := exists_ok_of_spec (Hashes.new_spec seed)
+  simp only [eq, he, bind_ok, WP.spec_ok]
+  exact ⟨⟨hrel, rfl, hrel.short_input⟩, rfl⟩
 
 private theorem truncate_digest (d : Vector UInt8 32) (r : Std.Array U8 20#usize)
     (hr : r.val = (toArray (n := 32#usize) d rfl).to_slice.val.take 20) :
@@ -121,5 +122,22 @@ theorem lane_h (s : hash.Hashes) (seed : Node) (hs : HashesRel s seed)
   unfold lanes.Prefix.digest at r_post
   rw [truncate_digest _ _ r_post]
   simp [Hashes.H, Call.point, Hashes.blake2, hs.person, hs.input, hb, Array.append_assoc]
+
+/-- Both walks use the first node of each digest, even when the lane
+buffer holds bytes beyond that prefix. -/
+theorem truncated (d : Digest) (x : Node)
+    (hx : hash.truncate d.to_slice ⦃ r => node r = x ⦄) : nodeAt (ofArray d) 0 = x := by
+  obtain ⟨v, he, hv⟩ := WP.spec_exists (WP.spec_and (truncate_spec d.to_slice (by simp)) hx)
+  exact (node_eq_nodeAt v d.val 0 (by simpa using he)).symm.trans hv
+
+/-- A key and the remaining bytes uniquely determine the result for each reader. -/
+theorem key_eq {a b : Result (Std.Array U8 20#usize × Slice U8)} {v : Node} {l : List U8}
+    (hb : b ⦃ k r => node k = v ∧ r.val = l ⦄)
+    (ha : a ⦃ k r => node k = v ∧ r.val = l ⦄) : a = b := by
+  obtain ⟨⟨x, r⟩, ea, hx, hr⟩ := exists_ok_of_spec ha
+  obtain ⟨⟨y, t⟩, eb, hy, ht⟩ := exists_ok_of_spec hb
+  have hrt : r = t := by rw [Slice.eq_iff, hr, ht]
+  subst t
+  rw [ea, eb, node_injective (hx.trans hy.symm)]
 
 end Refinement.Simd

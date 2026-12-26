@@ -1,4 +1,5 @@
 import Refinement.Statements
+import Refinement.Simd.Verify
 import Refinement.Sign
 import Refinement.KeyGen
 import BonsaiProof.Scheme.Functional
@@ -7,9 +8,9 @@ import BonsaiProof.Scheme.Functional
 # Refinement of standard Bonsai
 
 These statements compare the Aeneas model of `src/common/` with the BLAKE2 instance of the
-specification. Extraction enables only `sign`. It selects the serial implementation, excludes
-Lite and tracing, and stops before LLVM optimization and machine code. See `fv/README.md`
-for the translation assumptions and hand-written models.
+specification. The serial extraction enables only `sign`. A second extraction enables `simd`
+for verification and includes both CPU dispatch outcomes. Both exclude Lite and tracing
+and stop before LLVM optimization and machine code. See `fv/README.md` for the assumptions.
 
 `Statements.lean` defines the shared key, signing and build predicates. `Readers.lean` and
 `Bytes.lean` interpret the Rust values. `Audit.lean` checks every theorem below with `#release`.
@@ -39,6 +40,26 @@ def VerifyRefines : Prop :=
 input, and does not panic, overflow or diverge. The proof is `verify_eq` of
 `Refinement/Verify.lean`. -/
 theorem verify_refines : VerifyRefines := verify_eq
+
+/-- The verifier built with `simd` has the same result as the original scalar verifier
+on every input, whether CPU detection selects batching or the scalar fallback. -/
+def VerifySimdEq : Prop :=
+  ∀ (d : zpq_blake2_160.Simd.Dispatch) (pk m ctx sig : Slice U8),
+    @zpq_blake2_160.Simd.verify.verify d pk m ctx sig =
+      zpq_blake2_160.verify.verify pk m ctx sig
+
+/-- **Verifier equivalence.** The proof checks the extracted batching code and assumes
+the selected BLAKE2s backend computes the modeled digest in each lane. -/
+theorem verify_simd_eq : VerifySimdEq := Refinement.Simd.verify_eq
+
+/-- Both dispatch paths return the specified verdict, including on malformed inputs. -/
+def VerifySimdRefines : Prop :=
+  ∀ (d : zpq_blake2_160.Simd.Dispatch) (pk m ctx sig : Slice U8),
+    @zpq_blake2_160.Simd.verify.verify d pk m ctx sig =
+      Result.ok (BonsaiSpec.Concrete.verify (ofSlice pk) (ofSlice ctx) (ofSlice m) (ofSlice sig))
+
+theorem verify_simd_refines : VerifySimdRefines :=
+  fun d pk m ctx sig => (verify_simd_eq d pk m ctx sig).trans (verify_refines pk m ctx sig)
 
 /-- Every key with the prepared hashes, public seed and cached tree described by `KeyBuilt`
 signs as the specification key read from its fields. `SignsAs` covers successful signatures,

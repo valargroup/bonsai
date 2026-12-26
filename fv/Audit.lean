@@ -42,6 +42,7 @@ import Refinement.Statements
 import Refinement.Theorems
 import Refinement.Simd.Hash
 import Refinement.Simd.Wots
+import Refinement.Simd.Fors
 import Refinement.Simd.Verify
 
 /-!
@@ -101,11 +102,9 @@ axioms.
   security level, so it has no `#release` line.
 - A section prints the axioms of the bounds of the random-oracle model that the security
   theorems add up, and the next section those of the main results of the compression model.
-- The last section checks the refinement of the Rust verifier, the Rust signer and Rust key
-  generation: the `#release` lines of `Refinement.verify_refines`, `Refinement.sign_refines`,
-  `Refinement.key_gen_refines`, `Refinement.key_gen_sign_refines` and
-  `Refinement.key_gen_sign_verify` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
-  modules of both models and their refinement proofs. The SIMD results are not release theorems.
+- The last sections check the release statements of `Refinement/Theorems.lean` for serial key
+  generation, signing and verification, verifier equivalence and SIMD verification. The final
+  `#no_axiom_declared` covers both models and their refinement proofs.
 -/
 
 namespace Audit
@@ -126,6 +125,8 @@ def releaseStatements : List (Name × Name) :=
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
     (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
     (``Refinement.VerifyRefines, `Refinement.Theorems),
+    (``Refinement.VerifySimdEq, `Refinement.Theorems),
+    (``Refinement.VerifySimdRefines, `Refinement.Theorems),
     (``Refinement.SignRefines, `Refinement.Theorems),
     (``Refinement.KeyGenRefines, `Refinement.Theorems),
     (``Refinement.KeyGenSignRefines, `Refinement.Theorems),
@@ -434,11 +435,10 @@ parallel dispatch, erasure and generated machine code. -/
 #release Refinement.key_gen_sign_refines
 #release Refinement.key_gen_sign_verify
 
-/-! ## Partial SIMD refinement results -/
+/-! ## Standard Bonsai verifier with SIMD enabled -/
 
-#print axioms Refinement.Simd.chain_ends_in_lanes_spec
-#print axioms Refinement.Simd.reject_bad_lengths
-#print axioms Refinement.Simd.verify_of_sized_eq
+#release Refinement.verify_simd_eq
+#release Refinement.verify_simd_refines
 #no_axiom_declared Extracted Refinement
 
 end Audit
