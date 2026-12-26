@@ -39,7 +39,7 @@ REVIEWED_FILES = (
 # lemmas about the specification and the standard-model theorem. The refinement of the Rust
 # verifier and of the Rust signer is among them.
 STANDARD_MODEL = (
-    "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Security.Notions",
+    "BonsaiSpec.Scheme", "BonsaiSpec.Concrete", "BonsaiSpec.Lite", "BonsaiSpec.Security.Notions",
     "BonsaiProof.Generic", "BonsaiProof.Numerics", "BonsaiProof.Scheme",
     "BonsaiProof.StandardModel", "Extracted", "Refinement",
 )

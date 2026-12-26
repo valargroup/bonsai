@@ -99,8 +99,8 @@ theorem map_query (point : Point) : F (H.query point) = (H.map F).query point :=
 @[simp] theorem map_paramHash : F H.paramHash = (H.map F).paramHash :=
   map_query F H (Call.paramHash).point
 
-@[simp] theorem map_rootFromPath (parent : Nat → Nat → Node → Node → m Node) (height index : Nat)
-    (node : Node) (path : List Node) :
+@[simp] theorem map_rootFromPath {α : Type} (parent : Nat → Nat → α → α → m α) (height index : Nat)
+    (node : α) (path : List α) :
     F (rootFromPath parent height index node path) =
       rootFromPath (fun h i L R => F (parent h i L R)) height index node path := by
   induction path generalizing height index node with
@@ -225,7 +225,7 @@ omit [LawfulMonad m] [LawfulMonad n] in
 
 /-! ### Key generation -/
 
-@[simp] theorem map_subtree (leaf : Nat → m Node) (parent : Nat → Nat → Node → Node → m Node)
+@[simp] theorem map_subtree {α : Type} (leaf : Nat → m α) (parent : Nat → Nat → α → α → m α)
     (x h i : Nat) :
     F (subtree leaf parent x h i) =
       subtree (fun i => F (leaf i)) (fun h i L R => F (parent h i L R)) x h i := by
@@ -233,8 +233,8 @@ omit [LawfulMonad m] [LawfulMonad n] in
   | zero => simp [subtree]
   | succ h ih => natural [subtree, ih]
 
-@[simp] theorem map_prunedSubtree (leaf : Nat → m Node)
-    (parent : Nat → Nat → Node → Node → m Node) (sibling : Nat → m Node) (built x h : Nat) :
+@[simp] theorem map_prunedSubtree {α : Type} (leaf : Nat → m α)
+    (parent : Nat → Nat → α → α → m α) (sibling : Nat → m α) (built x h : Nat) :
     F (prunedSubtree leaf parent sibling built x h) =
       prunedSubtree (fun i => F (leaf i)) (fun h i L R => F (parent h i L R))
         (fun h => F (sibling h)) built x h := by
