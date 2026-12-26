@@ -309,6 +309,23 @@ replaces the prepared part with its probability after key expansion plus
 at most $q/2^{288}+2^{-157}$. The opening event still uses the original
 keys. The two probabilities are in different experiments.
 
+[OwnedKey](BonsaiProof/Compression/OwnedKey.lean) treats both uses of
+the 18-byte PRF key as a single lazy function indexed by role and message.
+[LitePrf](BonsaiProof/Compression/LitePrf.lean) shows that using the real
+key in this program gives exactly the preceding prepared event.
+[LitePrfCost](BonsaiProof/Compression/LitePrfCost.lean) proves the cost of
+replacing this function. A public hash starts at an unkeyed IV, and
+every later block uses a previous answer. Thus an honest block can only
+test the PRF key if an answer hit a keyed IV. The full-width error
+accounts for this possibility.
+
+After this step the two public charges and the PRF charge sum to
+$3q/2^{144}$. The remaining terms are coverage, the prepared probability
+with the lazy function, the real opening probability, and at most
+$q/2^{288}+2^{-157}+3\\cdot 2^{-222}$ in smaller errors. In particular,
+this additive route cannot by itself establish the two-unit estimates
+in the table. It can still give a security level at the same budgets.
+
 The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
 in the middle query range. It then gives a security level of
@@ -617,8 +634,7 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 ## Remaining proof obligations
 
-1. Connect the private PRF and the two secret families to the
-   comparison oracles. Preserve paid calls and prove
+1. Connect the two secret families to the opening comparison. Preserve paid calls and prove
    that the actual signer opens only entries allowed by `MayOpen`.
 2. Charge each prepared point to its first paid sample and the first
    search for its framed message. Prove the public predecessor and

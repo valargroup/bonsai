@@ -75,24 +75,25 @@ theorem sign_eq [LawfulMonad m] (ctx M : Bytes) :
     refine bind_congr fun x => ?_
     rcases x with _ | ⟨c,e⟩ <;> simp [forget]
 
+theorem map_sign {m n : Type → Type} [Monad m] [Monad n] [LawfulMonad m] [LawfulMonad n]
+    (f : m →ᵐ n) (J : Profile.Hash m) (ctx M : Bytes) :
+    f (sign p J k ctx M) = sign p (mapHash f J) k ctx M := by
+  have ht (msg : Bytes) (c : UInt32) : f (trial p J k msg c) =
+      trial p (mapHash f J) k msg c := by simp [trial, mapHash]
+  have hs (R : p.Value) (D : Digest512) : f (p.signAt J k R D) = p.signAt (mapHash f J) k R D := by
+    unfold Profile.signAt
+    repeat' profile_step
+  unfold sign
+  split
+  · simp only [MonadHom.mmap_bind, Scheme.map_smallestCounter, ht]
+    refine bind_congr fun x => ?_
+    rcases x with _ | ⟨_,_⟩ <;> simp only [MonadHom.mmap_bind, MonadHom.mmap_pure, hs]
+  · simp
+
 theorem sign_at (g : Table) (ctx M : Bytes) :
     simulateQ (tableImpl g) (sign p hashes k ctx M) =
       pure (sign p (atHash g) k ctx M).run := by
-  have aux {m n : Type → Type} [Monad m] [Monad n] [LawfulMonad m] [LawfulMonad n]
-      (f : m →ᵐ n) (J : Profile.Hash m) :
-      f (sign p J k ctx M) = sign p (mapHash f J) k ctx M := by
-    have ht (msg : Bytes) (c : UInt32) : f (trial p J k msg c) =
-        trial p (mapHash f J) k msg c := by simp [trial, mapHash]
-    have hs (R : p.Value) (D : Digest512) : f (p.signAt J k R D) = p.signAt (mapHash f J) k R D := by
-      unfold Profile.signAt
-      repeat' profile_step
-    unfold sign
-    split
-    · simp only [MonadHom.mmap_bind, Scheme.map_smallestCounter, ht]
-      refine bind_congr fun x => ?_
-      rcases x with _ | ⟨_,_⟩ <;> simp only [MonadHom.mmap_bind, MonadHom.mmap_pure, hs]
-    · simp
-  rw [← _root_.simulateQ'_apply, aux, map_at, ← aux]
+  rw [← _root_.simulateQ'_apply, map_sign, map_at, ← map_sign]
   rfl
 
 theorem selected (g : Table) (ctx M msg : Bytes) (hm : messageWithContext ctx M = some msg)
