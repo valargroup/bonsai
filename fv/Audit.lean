@@ -19,6 +19,11 @@ import BonsaiProof.Compression.Release
 import BonsaiProof.Compression.StandardScheme
 import BonsaiProof.Compression.ProfileTarget
 import BonsaiProof.Compression.LiteBinary
+import BonsaiProof.Compression.LiteHidden
+import BonsaiProof.Compression.LiteTargets
+import BonsaiProof.Compression.LiteSeed
+import BonsaiProof.Compression.LitePrepared
+import BonsaiProof.Compression.ProfileCommit
 import BonsaiProof.Compression.ProfileSearch
 import BonsaiProof.Compression.LiteFrontier
 import Extracted.Types
@@ -462,6 +467,24 @@ on the run that records the source of each fresh compression. -/
 #print axioms BonsaiProof.Compression.Lite.security_curve
 #print axioms BonsaiProof.Compression.Lite.frontier_140
 #print axioms BonsaiProof.Compression.Lite.target_margin
+#print axioms BonsaiProof.Scheme.ProfileExtraction.signed_unique
+#print axioms BonsaiProof.Compression.ProfileT.roots_unique
+#print axioms BonsaiProof.Compression.ProfileT.ends_unique
+#print axioms BonsaiProof.Compression.ProfileT.new_of_changed
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.real
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.transcript
+#print axioms BonsaiProof.Compression.Lite.issued_unique
+#print axioms BonsaiProof.Compression.Lite.fors_hidden
+#print axioms BonsaiProof.Compression.Lite.wots_hidden
+#print axioms BonsaiProof.Compression.Lite.seed_comparison
+#print axioms BonsaiProof.Compression.Lite.changed_or_guess
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.ownership
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.prior_collision
+#print axioms BonsaiProof.Compression.ProfileB.length
+#print axioms BonsaiProof.Compression.Lite.wide_bound
+#print axioms BonsaiProof.Compression.Lite.advantage_le_residual
+#print axioms BonsaiProof.Compression.Lite.hidden_bound
+#print axioms BonsaiProof.Compression.Lite.Prepared.prepared_le
 #print axioms BonsaiProof.Compression.Lite.security_140_of_comparison
 #print axioms BonsaiProof.Compression.Lite.SearchBudget.search
 #print axioms BonsaiProof.Compression.OutsideDigest.signAt

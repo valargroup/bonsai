@@ -88,8 +88,9 @@ leaves both counters at zero. After selection, every FORS
 or WOTS operation either uses BLAKE2s, has a key block, or starts with
 a full seed block. None can make a final BLAKE2b call at 100 bytes.
 The same lemma applies to the 104-byte class of the standard profile.
-The adversary loop, ownership of each point and the distributional
-comparisons remain separate obligations.
+[LiteRecord](BonsaiProof/Compression/LiteRecord.lean) propagates these
+two budgets through the adaptive loop and final verification. It works
+both on the lazy cache and at each fixed table.
 
 ## What Lean proves along the shared route
 
@@ -148,9 +149,49 @@ request's selected digest at the same table, even if a later signing
 step failed. Outside coverage, either a history check failed or some
 FORS endpoint was never selected. The address determines the position,
 tree number and index by `endpoint_fields`. In the genuine FORS
-case the signature then supplies that missing secret. The checks are
-the history length, membership of the candidate among paid tags and
-membership of every selected tag among kept honest tags.
+case the signature then supplies that missing secret. The history length is already bounded. It remains to explain the
+two possible failures of first ownership.
+
+### Why first ownership matters
+
+Suppose the adversary computes an outer digest, then asks for a signature
+whose search encounters that exact input. The cache records the first
+caller. The signer can use the digest without adding it to honest history.
+Conversely the candidate may reuse a point the signer computed earlier.
+
+[FixedTrace](BonsaiProof/Compression/FixedTrace.lean) proves that a
+deterministic subcomputation can be replayed against the final cache.
+[LiteDigestTrace](BonsaiProof/Compression/LiteDigestTrace.lean) uses this
+to recover each selected digest and the candidate's digest. The first
+ownership failure above yields a specific prepared point. For the second,
+[LiteOrigin](BonsaiProof/Compression/LiteOrigin.lean) finds the exact
+signing trial, including rejected trials. The outer block determines the
+randomizer and inner digest. Freshness forces the two framed messages
+to differ, yet their inner hashes at the same public key and randomizer
+agree. Both computations are in the real cache. The shared BLAKE2b
+injectivity lemma therefore implies the standard event `Bad512`.
+
+[ProfileB](BonsaiProof/Compression/ProfileB.lean) counts long-hash
+compressions by vector length and layer height. A pruned subtree can
+charge a single derived sibling to its missing leaves. Short hashes cost
+zero in this count. [LiteWide](BonsaiProof/Compression/LiteWide.lean)
+proves that the real BLAKE2b log has at most $2^{144}$ entries for
+$n\le 2^{21}$ and $q+2^{116}\le 2^{143}$. The standard bound of
+$(3N^2+N)/2^{512}$ at this log length gives at most $2^{-222}$.
+
+### Why revisiting a key gives a single target
+
+[ProfileInputs](BonsaiProof/Scheme/ProfileInputs.lean) proves that the
+address fixes the node signed by a WOTS key. At the bottom, the FORS
+roots ignore the choice of leaves opened. Higher up, equal positions
+imply equal tree numbers below. The result applies to both profiles.
+[LiteTargets](BonsaiProof/Compression/LiteTargets.lean) uses the first
+accepted digit digest at that node. Every visit therefore reveals the
+same subset of starts, or none if the counter exhausts. A match with a
+later qualifying digest would be too weak for this argument.
+[ProfileCommit](BonsaiProof/Compression/ProfileCommit.lean) also proves
+uniqueness of the two honest T vectors at a fixed table. This leaves
+the separate question of when those values become known in a game.
 
 ### Charge both T lengths once
 
@@ -173,7 +214,21 @@ show that the concrete event yields a changed input in that cache.
 ### How the estimates compose
 
 [LiteReduction](BonsaiProof/Compression/LiteReduction.lean) removes coverage
-on the real record first. The lemma `security_of_cases` needs an estimate
+on the real record first. Its unconditional lemma `advantage_le_residual`
+bounds the real advantage in the range above by
+
+$$
+q u(n) / 2^{154} + \Pr[\text{Residual}] + 2^{-222}.
+$$
+
+The probability averages the actual transcript over complete tables.
+[LiteSplit](BonsaiProof/Compression/LiteSplit.lean) and `residual_le`
+leave three events. A signer can select an earlier paid point, the
+verifier can supply a changed input at a target, or it can supply a
+start that the signing history never released. This inequality does
+not establish a bit level until those three events are bounded.
+
+The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
 in the middle query range. It then gives a security level of
 $144-\log_2(c+e)$ bits at the chosen signing budget, where $c=c(n,0)$
@@ -345,6 +400,16 @@ one index type containing both endpoint families. It proves the probability
 of an opening failure is bounded by the expected number of logged endpoint
 queries divided by $N$. This holds for every program using the interface.
 
+[LiteSeed](BonsaiProof/Compression/LiteSeed.lean) compares starts derived
+from one uniform seed with an independent lazy table, charging the expected
+number of public seed tests divided by $N$. The challenge for a hidden start
+can populate its cell before an ordinary query. Such a guess is a cache hit.
+[LiteHidden](BonsaiProof/Compression/LiteHidden.lean) keeps the complete
+query transcript for the event and proves that at most $q$ ordinary endpoint
+calls give probability at most $q/N$ in the independent-start experiment.
+These two lemmas concern different handlers. Connecting them to the real
+program requires the derivation of the seed and a simulation of the signer.
+
 To use this lemma, draw the public seed compression state first and cache
 that specific reply in the simulator. Return it on every repeat. Ask for a
 challenge once per live endpoint and memoize the whole response. Any paid
@@ -376,8 +441,12 @@ fresh, since a new message and counter give a new keyed input. There
 are at most $q+2^{116}$ randomizers in recorded D blocks. A randomizer
 outside that set forces a fresh D input whatever I returns. Lean checks
 the [fixed-cache calculation](BonsaiProof/Compression/LiteTrial.lean) for
-independent randomizer and outer draws. The simulator must supply those
-draws or stop this accounting on a wide exception. Consequently
+independent randomizer and outer draws. [LitePrepared](BonsaiProof/Compression/LitePrepared.lean) extends this
+through the stopped search with the two actual lazy message hashes and
+an independent uniform randomizer per attempt. A continuation after
+the prepared answer may choose whether to run the search. The simulator
+must still relate those independent draws to the keyed hash and show
+that each prepared query can be charged for only one message. Consequently
 
 $$
 r_{i+1}+(p/2)r_i\le r_i, \qquad
@@ -467,18 +536,18 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 ## Remaining proof obligations
 
-1. Instantiate `ProfileT.target_le` with the live roots and endpoints
-   for the generated key. Establish uniqueness of each honest input by
-   address, including repeated requests, and bound the outer log.
-2. Prove the analogous F, H and G charges. Relate the seeded secret
-   derivations to the shared opening experiment. Bound key guesses and
-   full-width exceptions, including accesses to derived siblings.
-3. Prove the three history checks outside charged exceptions. Relate
-   the inner message hash to its prefix, then lift the fresh-trial
-   calculation through the stopped signing search in both modes.
-   Account for prepared digest points and for failed signing requests.
-4. Sum the bounds for `Remaining` and apply `security_of_cases`.
-   If two comparisons each spend the full budget, add their costs.
-   Recovering the smaller joint coefficient requires a common distribution
-   or a proof transferring the relevant counts. Audit both unconditional
-   statements before promoting either to a release.
+1. Construct the live target computation. Show that a changed input
+   in the verifier yields a cached hit against a target known before
+   the paid query. Handle F, H, G and T, including derived siblings.
+   The extra precomputation needs its own log bound.
+2. Connect master-key derivation, the private PRF and the two secret
+   families to the comparison oracles. Preserve paid calls and prove
+   that the actual signer opens only entries allowed by `MayOpen`.
+3. Charge each prepared point to its first paid sample and the first
+   search for its framed message. Prove the public predecessor and
+   private randomizer laws, including the full-width exceptions in the
+   modified game.
+4. Bound `Residual` and compose the costs. Recovering the proposed
+   coefficient requires a common distribution or a proof transferring
+   the relevant counts. Audit both unconditional statements before
+   promoting either to a release.
