@@ -319,12 +319,40 @@ every later block uses a previous answer. Thus an honest block can only
 test the PRF key if an answer hit a keyed IV. The full-width error
 accounts for this possibility.
 
-After this step the two public charges and the PRF charge sum to
-$3q/2^{144}$. The remaining terms are coverage, the prepared probability
-with the lazy function, the real opening probability, and at most
-$q/2^{288}+2^{-157}+3\\cdot 2^{-222}$ in smaller errors. In particular,
-this additive route cannot by itself establish the two-unit estimates
-in the table. It can still give a security level at the same budgets.
+### Charging a prepared point only once
+
+[LitePreparedGame](BonsaiProof/Compression/LitePreparedGame.lean) closes
+the prepared-digest estimate. The adversary may wait to see an answer
+before deciding whether to request the corresponding message.
+
+1. [LitePredecessor](BonsaiProof/Compression/LitePredecessor.lean)
+   reads the public cache at payment. Outside the wide failures, a
+   matching inner hash at the end must already be readable here. A
+   fresh intermediate answer cannot complete an old chain or fill in
+   the inner digest stored at the end of a Lite outer block. Thus the
+   paid input identifies at most one framed message.
+2. [LiteReady](BonsaiProof/Compression/LiteReady.lean) tracks each
+   message separately. Its counters are all fresh or its search
+   result is fixed under every extension of the caches, including
+   exhaustion. A fixed success already has its outer point in the
+   cache, so a fresh payment cannot create another chance to select it.
+3. [LiteFuture](BonsaiProof/Compression/LiteFuture.lean) follows the
+   adaptive conversation up to the first request for this message.
+   If the acceptance probability is $p$, the stopping bound for its
+   search is $2/(p\,2^{144})$ for the specified randomizer. A rejected
+   paid answer cannot be selected. [LitePayment](BonsaiProof/Compression/LitePayment.lean)
+   averages over the fresh answer, cancelling $p$.
+4. [LiteCharge](BonsaiProof/Compression/LiteCharge.lean) splits at the
+   first paid sample. A cache hit, a signing request and an ordinary
+   random draw cannot create a new paid point. The sum including
+   verification is at most $2q/2^{144}$ plus $2^{-221}$ for wide failures.
+
+For $q\le 2^{142}$ and $n\le 2^{21}$, `advantage_le_opening` now
+bounds actual advantage by the coverage term, $5q/2^{144}$, the real
+opening probability, and $q/2^{288}+2^{-157}+3\cdot 2^{-222}+2^{-221}$.
+The five units come from two public estimates, one private function
+comparison and two for prepared points. This additive proof uses a
+different coefficient from the proposed joint calculation above.
 
 The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
@@ -636,11 +664,7 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 1. Connect the two secret families to the opening comparison. Preserve paid calls and prove
    that the actual signer opens only entries allowed by `MayOpen`.
-2. Charge each prepared point to its first paid sample and the first
-   search for its framed message. Prove the public predecessor and
-   private randomizer laws, including the full-width exceptions in the
-   modified game.
-3. Bound `PrivateEvent` and compose the costs. Recovering the proposed
+2. Bound `PrivateEvent` and compose the costs. Recovering the proposed
    coefficient requires a common distribution or a proof transferring
    the relevant counts. Audit both unconditional statements before
    promoting either to a release.
