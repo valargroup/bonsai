@@ -102,8 +102,8 @@ Bit `h` of `x` chooses the side of the selected leaf: if it is 0 the leaf is bel
 path is `pathLeft` followed by the sibling `right`; if it is 1 the leaf is below `right`, and the
 path is `pathRight` followed by the sibling `left`. At height 0 the node is `leafAt i` and the
 path is empty. -/
-def subtree (leafAt : Nat → m Node) (hashParent : Nat → Nat → Node → Node → m Node) (x : Nat) :
-    (h i : Nat) → m (Node × AuthPath h)
+def subtree {α : Type} (leafAt : Nat → m α) (hashParent : Nat → Nat → α → α → m α) (x : Nat) :
+    (h i : Nat) → m (α × Vector α h)
   | 0, i => do
     return (← leafAt i, #v[])
   | h + 1, i => do
@@ -146,8 +146,8 @@ is not an authentication path of `x`; a regular key signs only at leaves in the 
 key. A regular key has `h = 16` and `built = 9` in the top tree (leaves 0 to 511, siblings at
 heights 9 to 15), and `h = 8` and `built = 7` in the lower trees (leaves 0 to 127, one sibling at
 height 7). -/
-def prunedSubtree (leafAt : Nat → m Node) (hashParent : Nat → Nat → Node → Node → m Node)
-    (siblingAt : Nat → m Node) (built x : Nat) : (h : Nat) → m (Node × AuthPath h)
+def prunedSubtree {α : Type} (leafAt : Nat → m α) (hashParent : Nat → Nat → α → α → m α)
+    (siblingAt : Nat → m α) (built x : Nat) : (h : Nat) → m (α × Vector α h)
   | 0 => subtree leafAt hashParent x 0 0
   | h + 1 =>
     if h + 1 ≤ built then subtree leafAt hashParent x (h + 1) 0
@@ -176,8 +176,8 @@ height 0           s0      node
 The result is `n3`. From a leaf of a tree and the path that `subtree` returns for it, the result
 is the root that `subtree` returns (`rootFromPath_subtree` in `BonsaiProof/Scheme/SpecLemmas.lean`).
 -/
-def rootFromPath (hashParent : Nat → Nat → Node → Node → m Node) :
-    (height index : Nat) → (node : Node) → (path : List Node) → m Node
+def rootFromPath {α : Type} (hashParent : Nat → Nat → α → α → m α) :
+    (height index : Nat) → (node : α) → (path : List α) → m α
   | _, _, node, [] => pure node
   | height, index, node, sibling :: rest => do
     let above ←
