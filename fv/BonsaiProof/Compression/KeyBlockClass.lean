@@ -279,11 +279,11 @@ theorem countP_cls_le_bLog (hcls : FromIv iv cls)
 /-- **The table holds an answer that is the initial chaining value of a root** with probability
 at most that of a value of a uniform chaining value, for each root and each logged compression
 of BLAKE2b. -/
-theorem prEvent_hitIv_le (ivs : List CvB) (hivs : ∀ r, iv r ∈ ivs) {δ : ℝ≥0∞}
+theorem prEvent_hitIv_owned_le (ivs : List CvB) (hivs : ∀ r, iv r ∈ ivs) {δ : ℝ≥0∞}
     (hδ : ∀ h : CvB, Pr{let u ← ($ᵗ CvB : ProbComp CvB)}[u = h] ≤ δ) {α : Type}
-    {oa : OracleComp xSpec α} {nL : ℕ}
-    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ nL) :
-    Pr{let z ← runO oa OwnedCache.empty}[HitIv iv z.2] ≤ ivs.length * δ * nL := by
+    {oa : OracleComp oSpec α} {nL : ℕ}
+    (hL : ∀ z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty), (bLog z.2.log).length ≤ nL) :
+    Pr{let z ← (simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty}[HitIv iv z.2] ≤ ivs.length * δ * nL := by
   have hε : ∀ x, Pr{let u ← ($ᵗ compSpec.Range x : ProbComp (compSpec.Range x))}[
       hitL ivs x u] ≤ ivs.length * δ := fun x => by
     cases x with
@@ -298,7 +298,7 @@ theorem prEvent_hitIv_le (ivs : List CvB) (hivs : ∀ r, iv r ∈ ivs) {δ : ℝ
     | blake2s y => exact h.elim
     | blake2b y => rfl
   have hC := (credit_freshHit (honest := fun _ : Bool => false) hε hcls'
-    (OwnedCache.empty : OCache)).prEvent_le (simulateQ rhoO oa) OwnedCache.empty
+    (OwnedCache.empty : OCache)).prEvent_le oa OwnedCache.empty
     (not_freshBad_self logged_empty)
   refine (prEvent_mono_of_support _ _ _ fun z hz h => ?_).trans (hC.trans ?_)
   · have hcov : z.2.Covered := covered_of_mem_support_run _ covered_empty hz
@@ -312,6 +312,13 @@ theorem prEvent_hitIv_le (ivs : List CvB) (hivs : ∀ r, iv r ∈ ivs) {δ : ℝ
     exact List.countP_mono_left fun e _ he => by
       simp only [Bool.and_eq_true] at he
       exact he.2
+
+theorem prEvent_hitIv_le (ivs : List CvB) (hivs : ∀ r, iv r ∈ ivs) {δ : ℝ≥0∞}
+    (hδ : ∀ h : CvB, Pr{let u ← ($ᵗ CvB : ProbComp CvB)}[u = h] ≤ δ) {α : Type}
+    {oa : OracleComp xSpec α} {nL : ℕ}
+    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ nL) :
+    Pr{let z ← runO oa OwnedCache.empty}[HitIv iv z.2] ≤ ivs.length * δ * nL :=
+  prEvent_hitIv_owned_le ivs hivs hδ (oa := simulateQ rhoO oa) hL
 
 /-- **The logged points of the class.** For a program that keeps the invariant and logs at most
 `nL` compressions of BLAKE2b, the expected number of logged points of the class is at most the

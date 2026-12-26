@@ -83,16 +83,67 @@ theorem hiv_cut {s : OCache} (l : List (Bool × Security.Compression.Query))
     (h : ∀ y, bTab s.cache y ≠ some ivT) : ∀ y, bTab (s.cut l).cache y ≠ some ivT :=
   fun y hy => h y (cut_cache_eq_some hy).2
 
-/-- The final of a short chain of T is on a chain of T. -/
+/-- A final with a non-wrapping counter is on its chain of T. -/
 theorem onT_of_isFinT {c : compSpec.QueryCache} {S : Node} {m : Bytes} {x : Input UInt64}
-    (hm : m.size ≠ 0) (hlen : m.size ≤ 1152) (h : IsFinT c S m x) : OnT c x := by
+    (hm : m.size ≠ 0) (hlen : 128 + m.size < 2 ^ 128) (h : IsFinT c S m x) : OnT c x := by
   obtain ⟨d, b, hdb, -, ht, -, hc⟩ := h
   have hl := congrArg List.length hdb
   rw [length_blocks_unkeyed, List.length_append, List.length_singleton] at hl
   have hbb : bb UInt64 = 128 := rfl
   rw [hbb] at hl
   simp only [hm, ↓reduceIte] at hl
-  exact ⟨S, d, 128 + m.size, by omega, by omega, by omega, ht, hc⟩
+  exact ⟨S, d, 128 + m.size, hlen, by omega, by omega, ht, hc⟩
+
+/-- **From a new T input to a paid hit.** The initial stage contains only honest
+queries. The invariant `Ok` accounts for every honest final after that stage.
+If the verifier supplies an input outside this set with the target value, then
+the final compression was first sampled by a paid query. The chain leading
+to it was already present at that time, outside `BadT`. -/
+theorem histHit_of_freshT {w : ℕ} (hw : w ≤ 64) (cls : Security.Compression.Query → Bool)
+    (S : Node) (tv : Address → Vector UInt8 w) {s₀ s : OCache}
+    {Ok : compSpec.QueryCache → Input UInt64 → Prop}
+    (hcov : s₀.Covered) (hh : ∀ e ∈ s₀.log, e.1 = true) (hsub : s₀.log ⊆ s.log)
+    (hs : GoodTS Ok s) (hb : ¬ BadT s)
+    {A : Address} {data : Bytes} {v : Digest512}
+    (ht : TCached s S (A.encode ++ data) v) (hv : BytePrefix.take hw v = tv A)
+    (hlen : 128 + (A.encode ++ data).size < 2 ^ 128)
+    (hctr : TCtr (counter (128 + (A.encode ++ data).size)))
+    (hcls : ∀ x : Input UInt64, x.f = true → x.t = counter (128 + (A.encode ++ data).size) →
+      cls (.blake2b x) = true)
+    (hout : ∀ x, IsFinT s.cache S (A.encode ++ data) x → ¬ Ok s.cache x) :
+    HistHit (after hon s₀ (tHit hw cls S tv)) s := by
+  have hi : TableInj (bTab s.cache) := by
+    by_contra h
+    exact hb (.inl h)
+  have hiv : ∀ y, bTab s.cache y ≠ some ivT := fun y h => hb (.inr (.inl ⟨y, h⟩))
+  have hm : (A.encode ++ data).size ≠ 0 := by simp
+  obtain ⟨x, u, hfin, hu, rfl⟩ := isFinT_of_tCached hm ht
+  have hon := onT_of_isFinT hm hlen hfin
+  have hno := hout x hfin
+  obtain ⟨d, b, hdb, hmb, htc, hf, hch⟩ := hfin
+  have hnh : (true, Security.Compression.Query.blake2b x) ∉ s.log := fun he =>
+    hno ((hs.2.2.resolve_left hb) _ he rfl x rfl hf (htc.symm ▸ hctr) hon)
+  obtain ⟨o, ho⟩ := hs.2.1 (.blake2b x) (by
+    change (bTab s.cache x).isSome = true
+    rw [hu]
+    rfl)
+  have hof : o = false := by cases o <;> [rfl; exact absurd ho hnh]
+  subst hof
+  have hnew : s₀.cache (.blake2b x) = none := by
+    cases hc : s₀.cache (.blake2b x) with
+    | none => rfl
+    | some w =>
+      obtain ⟨o', ho'⟩ := hcov (.blake2b x) (by rw [hc]; rfl)
+      have he : o' = true := hh _ ho'
+      subst he
+      exact absurd (hsub ho') hnh
+  obtain ⟨l₁, l₂, hl⟩ := List.append_of_mem ho
+  refine ⟨l₁, (false, .blake2b x), l₂, hl, u, hu, rfl, hnew, hcls x hf htc,
+    tableInj_cut l₂ hi, hiv_cut l₂ hiv, A, data, ⟨d, b, hdb, hmb, htc, hf, ?_⟩, hv⟩
+  exact chainCv_cut hs.1 hs.2.1 (fun h => hb (.inr (.inr h))) hl (fun y e => by
+    injection e with e
+    rw [← e]
+    exact hf) _ hch ⟨false, x, List.mem_cons_self, rfl⟩
 
 /-! ## The win of the twin -/
 
@@ -106,9 +157,7 @@ def PWinT (n : ℕ) (mode : Mode) (a : PFirst) (b : Stage2Out × RecL) : Prop :=
       first20 v = tvT a.2.2.2 a.1 A
 
 theorem tCtr_tlT {n : ℕ} (hn : n = 18 ∨ n = 53) : TCtr (counter (tlT n)) := by
-  rcases hn with rfl | rfl
-  · exact .inl rfl
-  · exact .inr rfl
+  rcases hn with rfl | rfl <;> unfold TCtr <;> decide
 
 /-- **A win of the twin in a state that is not bad is a hit along the log of the second
 stage.** -/
@@ -118,33 +167,29 @@ theorem histHit_of_pWinT {n : ℕ} (hn : n = 18 ∨ n = 53) (mode : Mode)
     {z : (Stage2Out × RecL) × OCache}
     (hz : z ∈ support (runO (recd (plantStage (clsT mode) mode A y.1)) y.2))
     (hw : PWinT n mode y.1 z.1) (hb : ¬ BadT z.2) :
-    HistHit (after hon y.2 (tHit n y.1.1 (tvT y.1.2.2.2 y.1.1))) z.2 := by
+    HistHit (after hon y.2 (tHit (show 20 ≤ 64 by decide) (tShape n) y.1.1 (tvT y.1.2.2.2 y.1.1))) z.2 := by
   obtain ⟨A', X, hX, hA, hnot, v, hv, hfv⟩ := hw
   have hgood := goodS_twin mode A hy hz
   have hinj : TableInj (bTab z.2.cache) := fun a b w ha hb' => by
     by_contra hne
     exact hb (.inl fun h => hne (h a b w ha hb'))
   have hiv : ∀ y', bTab z.2.cache y' ≠ some ivT := fun y' h => hb (.inr (.inl ⟨y', h⟩))
-  have hph : ¬ PairHit linkB hitH z.2 := fun h => hb (.inr (.inr h))
-  -- the chain of the forged call is in the table
   have hst := mem_support_runO_of_recd hz
   have hT := holdsT_stage2 _ _ mode A y.1.1 y.2 hst _ hv y.1.1 A' X v rfl
-  have hm : (tMsg A' X).size ≠ 0 := tMsg_size_ne A' X
-  obtain ⟨x, u, hfin, hxu, hdu⟩ := isFinT_of_tCached hm hT
-  have hsz : (tMsg A' X).size = 22 + 20 * n := by rw [tMsg_size, hX]
-  have hxt : x.t = counter (tlT n) := by
-    obtain ⟨-, -, -, -, ht, -, -⟩ := hfin
-    rw [ht, hsz]
-    rfl
-  have hxf : x.f = true := by
-    obtain ⟨-, -, -, -, -, hf, -⟩ := hfin
-    exact hf
-  have hon : OnT z.2.cache x :=
-    onT_of_isFinT hm (by rw [hsz]; rcases hn with rfl | rfl <;> norm_num) hfin
-  -- no honest entry is the final of the forged call
-  have hnh : (true, Security.Compression.Query.blake2b x) ∉ z.2.log := by
-    intro he
-    have hok := (hgood.2.2.resolve_left hb) _ he rfl x rfl hxf (hxt ▸ tCtr_tlT hn) hon
+  have hsz : (A'.encode ++ concatNodes X).size = 22 + 20 * n := by
+    rw [← hX]
+    exact tMsg_size A' X
+  refine histHit_of_freshT _ _ _ _ (covered_of_mem_support_run _ covered_empty hy)
+    (fun _ => honest_of_plantFirst mode hy) (le_of_mem_support_run _ hz).1.subset hgood hb
+    (A := A') (data := concatNodes X) hT hfv ?_ ?_ ?_ ?_
+  · rw [hsz]
+    rcases hn with rfl | rfl <;> norm_num
+  · rw [hsz]
+    exact tCtr_tlT hn
+  · intro x hf ht
+    simp [tShape, hf, ht, hsz, tlT]
+  · intro x hfin hok
+    change IsFinT _ _ (tMsg A' X) _ at hfin
     rcases hok with ⟨q, hq, S', A'', X'', hp, h⟩ | ⟨S', A'', X'', hA'', h⟩
     · have e := isFinT_inj hinj hiv h hfin
       rw [← point_T, ← point_T] at e
@@ -155,38 +200,6 @@ theorem histHit_of_pWinT {n : ℕ} (hn : n = 18 ∨ n = 53) (mode : Mode)
       rw [← point_T, ← point_T] at e
       obtain ⟨-, eA, -⟩ := Call.T.inj (Encodings.point_injective e)
       exact hA'' (eA ▸ hA)
-  obtain ⟨o, ho⟩ := hgood.2.1 (.blake2b x) (by
-    change (bTab z.2.cache x).isSome = true
-    rw [hxu]
-    rfl)
-  have hof : o = false := by
-    cases o
-    · rfl
-    · exact absurd ho hnh
-  subst hof
-  have hnew : y.2.cache (.blake2b x) = none := by
-    cases hc : y.2.cache (.blake2b x) with
-    | none => rfl
-    | some w =>
-      exfalso
-      have hcov₁ : y.2.Covered := covered_of_mem_support_run _ covered_empty hy
-      obtain ⟨o', ho'⟩ := hcov₁ (.blake2b x) (by rw [hc]; rfl)
-      have h1 := honest_of_plantFirst mode hy ho'
-      simp only at h1
-      subst h1
-      exact hnh ((le_of_mem_support_run _ hz).1.subset ho')
-  obtain ⟨l₁, l₂, hl⟩ := List.append_of_mem ho
-  refine ⟨l₁, (false, .blake2b x), l₂, hl, u, hxu, rfl, hnew, hxt, tableInj_cut l₂ hinj,
-    hiv_cut l₂ hiv, A', X, ?_, ?_⟩
-  · obtain ⟨d, b, hdb, hmb, ht, hf, hc⟩ := hfin
-    refine ⟨d, b, hdb, hmb, ht, hf, ?_⟩
-    exact chainCv_cut hgood.1 hgood.2.1 hph hl (fun y' e => by
-      injection e with e
-      rw [← e]
-      exact hf) _ hc ⟨false, x, List.mem_cons_self, rfl⟩
-  · rw [hdu]
-    exact hfv
-
 /-! ## The bound -/
 
 /-- **The two stages, for an event of the final state.** If the second stage from every outcome
@@ -233,25 +246,10 @@ theorem prEvent_stage2T_le {n : ℕ} (hn : n = 18 ∨ n = 53) (mode : Mode)
         (freshClassCount hon (tShape n) y.2 z.2 : ℝ≥0∞)) := by
   have hlog : y.2.Logged := logged_of_mem_support_run _ logged_empty hy
   have hcov : y.2.Covered := covered_of_mem_support_run _ covered_empty hy
-  have hH := prEvent_histHit_le (hit := after hon y.2 (tHit n y.1.1 (tvT y.1.2.2.2 y.1.1)))
-    (w := afterW hon y.2 fun _ x => if tShape n x = true then 1 / 2 ^ 160 else 0)
-    (fun s e hl hc hx => prEvent_after_le (fun s x _ _ _ => prEvent_tHit_le n _ _ s x)
-      s e hl hc hx)
-    (fun s e => by
-      unfold afterW
-      split
-      · dsimp only
-        split <;> simp
-      · simp)
-    (simulateQ rhoO (recd (plantStage (clsT mode) mode A y.1))) hlog hcov
-    (hitCount_after_self hlog)
-  refine (prEvent_mono_of_support _ _ _ fun z hz h => histHit_of_pWinT hn mode A hy hz h.1 h.2).trans
-    (hH.trans (le_of_eq ?_))
-  rw [← ENNReal.tsum_mul_left]
-  refine tsum_congr fun z => ?_
-  rw [hitSum_afterW_ind]
-  unfold runO
-  ring
+  exact (prEvent_mono_of_support _ _ _ fun z hz h =>
+    histHit_of_pWinT hn mode A hy hz h.1 h.2).trans
+    (prEvent_histT_le (show 20 ≤ 64 by decide) (tShape n) y.1.1 (tvT y.1.2.2.2 y.1.1)
+      (simulateQ rhoO (recd (plantStage (clsT mode) mode A y.1))) hlog hcov)
 
 /-- **The bound of a win of the twin**: `2^-160` times the class count of the twin, plus the
 probability of the bad event of the 512-bit chaining values. -/
