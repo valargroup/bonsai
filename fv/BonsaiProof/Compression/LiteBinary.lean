@@ -144,23 +144,24 @@ def startAt (i : Chain) := (profile.F H k.S (r.pos.otsSecret i) k.seed).run
 def compressAt (xs : Chain → Node18) :=
   (profile.T H k.S r.pos.otsPublicKey (Vector.ofFn xs)).run
 
+theorem verified_endpoints (v : Node18) : endpoints profile H k.S sig r v =
+      Vector.ofFn (ends (stepAt H k r) v (supplied profile sig r)) := by
+  unfold ProfileExtraction.endpoints
+  erw [Vector.idRun_ofFnM]
+  apply congrArg (Vector.ofFn (n := profile.wotsChains) (α := profile.Value))
+  funext i
+  unfold ends
+  have h : (vec v)[i] = profile.wotsDigitAt v i := by simp [vec]
+  erw [h]
+  have d : profile.wotsDigitAt v i < 2 := (binary v i).isLt
+  rcases (show profile.wotsDigitAt v i = 0 ∨ profile.wotsDigitAt v i = 1 by omega) with e | e <;>
+    erw [e] <;> rfl
+
 theorem verified_leaf (v : Node18) :
     leafAt profile H k.S sig r v =
       compressAt H k r (ends (stepAt H k r) v (supplied profile sig r)) := by
-  have e : endpoints profile H k.S sig r v =
-      Vector.ofFn (ends (stepAt H k r) v (supplied profile sig r)) := by
-    unfold ProfileExtraction.endpoints
-    erw [Vector.idRun_ofFnM]
-    apply congrArg (Vector.ofFn (n := profile.wotsChains) (α := profile.Value))
-    funext i
-    unfold ends
-    have h : (vec v)[i] = profile.wotsDigitAt v i := by simp [vec]
-    erw [h]
-    have d : profile.wotsDigitAt v i < 2 := (binary v i).isLt
-    rcases (show profile.wotsDigitAt v i = 0 ∨ profile.wotsDigitAt v i = 1 by omega) with e | e <;>
-      erw [e] <;> rfl
   unfold ProfileExtraction.leafAt
-  erw [e]
+  erw [verified_endpoints H k sig r v]
   rfl
 
 theorem honest_leaf (v : Node18) :

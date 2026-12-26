@@ -18,6 +18,7 @@ import BonsaiProof.ROM.LeakageCount
 import BonsaiProof.Compression.Release
 import BonsaiProof.Compression.StandardScheme
 import BonsaiProof.Compression.ProfileTarget
+import BonsaiProof.Compression.LiteShort
 import BonsaiProof.Compression.LiteBinary
 import BonsaiProof.Compression.LiteHidden
 import BonsaiProof.Compression.LiteTargets
@@ -471,6 +472,15 @@ on the run that records the source of each fresh compression. -/
 #print axioms BonsaiProof.Compression.ProfileT.roots_unique
 #print axioms BonsaiProof.Compression.ProfileT.ends_unique
 #print axioms BonsaiProof.Compression.ProfileT.new_of_changed
+#print axioms BonsaiProof.Compression.ProfileT.planted
+#print axioms BonsaiProof.Compression.ProfileT.plant_cost_profiles
+#print axioms BonsaiProof.Compression.ProfileB.outer_length
+#print axioms BonsaiProof.Compression.ProfileT.known
+#print axioms BonsaiProof.Compression.ProfileVisits.verify_calls
+#print axioms BonsaiProof.Compression.ProfileVisits.loop
+#print axioms BonsaiProof.Compression.ProfileT.hit_le
+#print axioms BonsaiProof.Compression.ProfileT.lite_hit_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_short
 #print axioms BonsaiProof.Compression.Lite.SearchBudget.real
 #print axioms BonsaiProof.Compression.Lite.SearchBudget.transcript
 #print axioms BonsaiProof.Compression.Lite.issued_unique

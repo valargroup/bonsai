@@ -190,8 +190,7 @@ accepted digit digest at that node. Every visit therefore reveals the
 same subset of starts, or none if the counter exhausts. A match with a
 later qualifying digest would be too weak for this argument.
 [ProfileCommit](BonsaiProof/Compression/ProfileCommit.lean) also proves
-uniqueness of the two honest T vectors at a fixed table. This leaves
-the separate question of when those values become known in a game.
+uniqueness of the two honest T vectors at a fixed table.
 
 ### Charge both T lengths once
 
@@ -207,26 +206,47 @@ at either length costs at most one node guess per paid query in total.
 [ProfileTarget](BonsaiProof/Compression/ProfileTarget.lean) applies this
 to the byte experiment. With node width $w$ bytes and an outer log of
 at most $L$ BLAKE2b entries the bound is
-$q/2^{8w} + (2L^2+L)/2^{512}$. The caller must still supply the planted
-targets, prove the log bound and the invariant for honest finals, and
-show that the concrete event yields a changed input in that cache.
+$q/2^{8w} + (2L^2+L)/2^{512}$.
+
+[ProfilePlant](BonsaiProof/Compression/ProfilePlant.lean) computes both
+targets for every position before play. This is a proof device. It needs
+no prediction about future signing requests and costs fewer than $2^{72}$
+additional BLAKE2b calls. The number of short hashes in this private
+computation does not enter the T bound. [ProfileLog](BonsaiProof/Compression/ProfileLog.lean)
+includes key generation, private computation, adaptive signing and paid calls
+in the bound on the outer log.
+
+[ProfileHonestT](BonsaiProof/Compression/ProfileHonestT.lean) checks that
+every honest T call uses the prescribed vector. Changing which paths are
+opened never changes the roots. [ProfileAdaptiveT](BonsaiProof/Compression/ProfileAdaptiveT.lean)
+carries this fact through the adaptive game. Projecting away the inner
+record preserves both the program's answer and the outer cache.
+
+[ProfileVisits](BonsaiProof/Compression/ProfileVisits.lean) follows the
+verifier in the opposite direction. The first $j$ layers of the extracted
+climb determine the input passed to layer $j$ in the byte loop. This gives
+an actual interval of the verification for each call used in extraction.
+All its cache entries persist to the end of the run.
+[ProfileTHits](BonsaiProof/Compression/ProfileTHits.lean) then applies the
+shared bound to both T roles at once.
 
 ### How the estimates compose
 
 [LiteReduction](BonsaiProof/Compression/LiteReduction.lean) removes coverage
-on the real record first. Its unconditional lemma `advantage_le_residual`
-bounds the real advantage in the range above by
+and full-width exceptions on the real record first.
+[LiteShort](BonsaiProof/Compression/LiteShort.lean) removes the T matches
+using the extended record. Its unconditional lemma `advantage_le_short`
+bounds the real advantage in the middle query range by
 
 $$
-q u(n) / 2^{154} + \Pr[\text{Residual}] + 2^{-222}.
+q u(n) / 2^{154} + q/2^{144} + \Pr[\text{ShortResidual}] + 2 \cdot 2^{-222}.
 $$
 
-The probability averages the actual transcript over complete tables.
-[LiteSplit](BonsaiProof/Compression/LiteSplit.lean) and `residual_le`
-leave three events. A signer can select an earlier paid point, the
-verifier can supply a changed input at a target, or it can supply a
-start that the signing history never released. This inequality does
-not establish a bit level until those three events are bounded.
+Each record contributes one wide error. The remaining probability averages
+the actual transcript over complete tables. A signer can select an earlier
+paid point, the verifier can supply a changed input at a short-hash target
+or it can supply a start that the signing history never released. A bit
+level requires a bound on these three events.
 
 The lemma `security_of_cases` needs an estimate
 of at most $(2+e)q/2^{144}+2^{-154}$ for `Remaining`, averaged over tables
@@ -538,7 +558,7 @@ $144-\log_2 c$ gives the proposed levels in the table.
 
 1. Construct the live target computation. Show that a changed input
    in the verifier yields a cached hit against a target known before
-   the paid query. Handle F, H, G and T, including derived siblings.
+   the paid query. Handle F, H and G, including derived siblings.
    The extra precomputation needs its own log bound.
 2. Connect master-key derivation, the private PRF and the two secret
    families to the comparison oracles. Preserve paid calls and prove
@@ -547,7 +567,7 @@ $144-\log_2 c$ gives the proposed levels in the table.
    search for its framed message. Prove the public predecessor and
    private randomizer laws, including the full-width exceptions in the
    modified game.
-4. Bound `Residual` and compose the costs. Recovering the proposed
+4. Bound `ShortResidual` and compose the costs. Recovering the proposed
    coefficient requires a common distribution or a proof transferring
    the relevant counts. Audit both unconditional statements before
    promoting either to a release.
