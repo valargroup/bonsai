@@ -242,10 +242,8 @@ theorem forsKey_eq (D : Digest512) :
 def honest (D : Digest512) (secret : ℕ → p.Value) (t : Fin p.forsTreeCount) :=
   honestRoot (forsLeafAt p H S (forest p D)) (forsParentAt p H S (forest p D)) forsHeight secret t
 
-/-- The two possible hash collisions in the forest, a leaf collision, or
-all of the supplied secrets are genuine. The last case includes unopened
-leaves. Relating genuine openings to the signing log is a separate step. -/
-def ForsEvent (D : Digest512) (secret : ℕ → p.Value) : Prop :=
+/-- A second input at the roots hash, a path parent or a FORS leaf. -/
+def ForsChange (D : Digest512) (secret : ℕ → p.Value) : Prop :=
   let a := forest p D
   let F := forsLeafAt p H S a
   let P := forsParentAt p H S a
@@ -257,7 +255,14 @@ def ForsEvent (D : Digest512) (secret : ℕ → p.Value) : Prop :=
   (∃ t j L R, PathCollision P (node (fun x => F x (secret x)) P) 0 (X t)
     (F (X t) (secretAt p sig t)) (pathAt p sig t) j L R) ∨
   (∃ t, secretAt p sig t ≠ secret (X t) ∧
-    F (X t) (secretAt p sig t) = F (X t) (secret (X t))) ∨
+    F (X t) (secretAt p sig t) = F (X t) (secret (X t)))
+
+/-- The two possible hash collisions in the forest, a leaf collision, or
+all of the supplied secrets are genuine. The last case includes unopened
+leaves. Relating genuine openings to the signing log is a separate step. -/
+def ForsEvent (D : Digest512) (secret : ℕ → p.Value) : Prop :=
+  ForsChange p H S sig D secret ∨
+  let X := fun t => 2 ^ forsHeight * (t : Fin p.forsTreeCount).val + index p D t
   ∀ t, secretAt p sig t = secret (X t)
 
 /-- Top-down extraction. The two links identify the public root and the
@@ -279,6 +284,8 @@ theorem extract (D : Digest512) (top : p.Value) (secret : ℕ → p.Value)
   rcases hypertree_extraction _ _ _ hs hl hc with ⟨he, hclean⟩ | ⟨j, L, v, hj, hv, -, hb, -⟩
   · refine .inl ⟨?_, hclean⟩
     rw [hf, forsKey_eq] at he
+    unfold ForsEvent ForsChange
+    simp only [or_assoc]
     exact fors_extraction (forsLeafAt p H S (forest p D)) (forsParentAt p H S (forest p D))
       (compressRoots p H S (forest p D)) forsHeight secret (index p D) (secretAt p sig)
       (pathAt p sig) (index_lt p D) (by intro t; simp [pathAt, Profile.pathAt]) he

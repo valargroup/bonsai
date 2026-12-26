@@ -189,10 +189,9 @@ theorem firstDigits_some (p : Profile) (S : p.Value) (a : Position) (v u : p.Val
     exact ⟨by assumption, c, rfl⟩
   · contradiction
 
-/-- The three kinds of witnesses use the actual verifying bytes. The
-alternative to a changed T input or a G match is a zero on a hidden chain
-with either the start itself or a different preimage of its endpoint. -/
-def LeafEvent (signed v : Node18) : Prop :=
+/-- A changed T vector, a match to the issued G digest on a different
+node, or a second input at a chain endpoint. -/
+def LeafChange (signed v : Node18) : Prop :=
   let g := digitsAt profile H k.S sig r v
   let F := stepAt H k r
   let T := compressAt H k r
@@ -200,9 +199,18 @@ def LeafEvent (signed v : Node18) : Prop :=
   let σ := supplied profile sig r
   let issued := firstDigits H profile k.S r.pos signed
   (ends F g σ ≠ (fun i => F i (start i)) ∧ T (ends F g σ) = T (fun i => F i (start i))) ∨
-  (v ≠ signed ∧ ∃ c, (profile.G H k.S r.pos signed c).run = g) ∨
+  (v ≠ signed ∧ issued = some g) ∨
   ∃ i : Chain, (vec g)[i] = 0 ∧ Hidden issued i ∧
-    (σ i = start i ∨ (σ i ≠ start i ∧ F i (σ i) = F i (start i)))
+    σ i ≠ start i ∧ F i (σ i) = F i (start i)
+
+/-- The three kinds of witnesses use the actual verifying bytes. The
+alternative to a changed T input or a G match is a zero on a hidden chain
+with either the start itself or a different preimage of its endpoint. -/
+def LeafEvent (signed v : Node18) : Prop :=
+  LeafChange H k sig r signed v ∨
+    ∃ i : Chain, (vec (digitsAt profile H k.S sig r v))[i] = 0 ∧
+      Hidden (firstDigits H profile k.S r.pos signed) i ∧
+      supplied profile sig r i = startAt H k r i
 
 theorem extract_leaf (signed v : Node18)
     (hv : profile.validWotsDigits (digitsAt profile H k.S sig r v) = true)
@@ -214,8 +222,10 @@ theorem extract_leaf (signed v : Node18)
   have hi := firstDigits_some H profile k.S r.pos signed
   rcases extract_binary (stepAt H k r) (compressAt H k r) (startAt H k r)
       (supplied profile sig r) hv (fun u h => (hi u h).1) he with ht | hg | hf
-  · exact .inl ht
-  · exact .inr (.inl ⟨hne, (hi _ hg).2⟩)
-  · exact .inr (.inr hf)
+  · exact .inl (.inl ht)
+  · exact .inl (.inr (.inl ⟨hne, hg⟩))
+  · obtain ⟨i, hz, hh, hs | he⟩ := hf
+    · exact .inr ⟨i, hz, hh, hs⟩
+    · exact .inl (.inr (.inr ⟨i, hz, hh, he⟩))
 
 end BonsaiProof.Compression.Lite
