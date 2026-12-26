@@ -173,4 +173,34 @@ theorem replay {a : OracleComp gameSpec α} (ha : AllQueriesSatisfy a NoUnifC)
     rw [look_query_bind]
     exact Option.bind_eq_some_iff.mpr ⟨g x, extends_cache g hg hz he.1, ih _ (ha.2 _) hg hz⟩
 
+/-- A fixed continuation is also possible under lazy sampling when the
+prefix cache agrees with the table. This lets local cache invariants
+proved for the lazy experiment be reused inside a fixed transcript. -/
+theorem lazy_support {a : OracleComp Spec α} {z : α × Cache}
+    (hs : Good g s) (hz : z ∈ support (run g a s)) :
+    z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) a).run s) := by
+  induction a using OracleComp.inductionOn generalizing s with
+  | pure v => simpa [run] using hz
+  | query_bind t f ih =>
+    obtain ⟨y, hy, hz⟩ := (bind g).mp hz
+    rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, mem_support_bind_iff]
+    refine ⟨y, ?_, ih _ (preserves g hs hy).1 hz⟩
+    rcases t with i | ⟨o,x⟩
+    · rw [run, simulateQ_spec_query] at hy
+      change y ∈ support (simulateQ (tableImpl g) ((fun r => (r, s)) <$>
+        (liftM (gameSpec.query (.inl i)) : OracleComp gameSpec _))) at hy
+      rw [simulateQ_map, simulateQ_spec_query] at hy
+      rw [ownedRomImpl_run_inl]
+      exact hy
+    · rw [query, support_pure, Set.mem_singleton_iff] at hy
+      subst y
+      cases hx : s.cache x with
+      | none =>
+        rw [ownedRomImpl_run_of_none o hx, support_map]
+        exact ⟨g x, mem_support_uniformSample _, by simp [advance, hx]⟩
+      | some v =>
+        have he := (hs x (by simp [hx])).1
+        rw [ownedRomImpl_run_of_some o he, support_pure, Set.mem_singleton_iff]
+        simp [advance, hx]
+
 end BonsaiProof.Compression.SchemeGame.FixedTrace
