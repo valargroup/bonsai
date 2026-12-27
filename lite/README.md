@@ -1,6 +1,6 @@
 # Bonsai Lite
 
-`zpq-blake2-144` exposes the experimental 17-tree [Bonsai Lite profile](https://github.com/valargroup/bonsai/blob/main/docs/lite.md).
+`zpq-blake2-144` exposes the 17-tree [Bonsai Lite profile](https://github.com/valargroup/bonsai/blob/main/docs/lite.md).
 The name refers to the 144-bit nodes. Public keys are 36 bytes and signatures are
 8,954 bytes. Use public test inputs only. No signing budget has been established.
 

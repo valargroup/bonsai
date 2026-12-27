@@ -1,6 +1,6 @@
 //! Bonsai (ZPQ-B2SB-160) is a hash-based post-quantum signature scheme proposed for
 //! Zcash transparent outputs. The crate root always uses standard Bonsai.
-//! The optional `lite` feature adds experimental Bonsai Lite under `lite::`.
+//! The optional `lite` feature adds Bonsai Lite under `lite::`.
 //! See `docs/spec.md` and `docs/lite.md` for the respective formats.
 //!
 //! [`verify`] and [`is_canonical`] need no allocation and no standard library. The `sign`
@@ -39,7 +39,7 @@ mod hash;
 mod lanes;
 #[path = "common/layout.rs"]
 mod layout;
-/// Experimental Bonsai Lite. Both signing modes use [`lite::verify`].
+/// Bonsai Lite. Both signing modes use [`lite::verify`].
 #[cfg(feature = "lite")]
 pub mod lite;
 #[cfg(feature = "sign")]

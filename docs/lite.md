@@ -1,6 +1,6 @@
 # Bonsai Lite
 
-Bonsai Lite is an experimental two-layer profile. It starts from the profile
+Bonsai Lite is a two-layer profile. It starts from the profile
 benchmarked as W375 and uses one fewer FORS tree, one fewer forced zero bit and
 a top tree one level taller. It is opt-in and pending independent review.
 

@@ -12,7 +12,7 @@ description = "Bonsai (ZPQ-B2SB-160), a hash-based signature scheme for Zcash tr
 
 [features]
 default = ["std"]
-# Add experimental Bonsai Lite alongside the original API, including verifier-only builds.
+# Add Bonsai Lite alongside the original API, including verifier-only builds.
 lite = []
 std = ["sign"]
 # Key generation and signing. Verification alone needs no allocator.

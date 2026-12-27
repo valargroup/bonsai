@@ -15,7 +15,7 @@ The `verify` command continues to use standard Bonsai.
 | Profile | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
 | [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
-| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 8,954 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) | 36 bytes | 8,954 bytes | Regular and custody |
 
 Keep the profile, derivation revision and signing mode with the wallet's recovery
 information. The security notes and signing budgets for standard Bonsai apply

@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.87"
 license = "Apache-2.0"
 repository = "https://github.com/valargroup/bonsai"
-description = "Bonsai Lite, an experimental hash-based signature scheme with 144-bit nodes"
+description = "Bonsai Lite, a hash-based signature scheme with 144-bit nodes"
 categories = ["cryptography", "no-std"]
 
 [features]
