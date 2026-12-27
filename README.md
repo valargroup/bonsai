@@ -32,13 +32,13 @@ cargo run --quiet --locked --bin verify -- vectors/pk.bin vectors/130.msg vector
 The command prints `Signature verified.` The library verifier takes byte slices and needs no allocator or standard library. Disable default features for a verifier-only build. Pin the alpha in the `[dependencies]` section of Cargo.toml.
 
 ```toml
-zpq-blake2-160 = "=0.5.0-alpha.1"
+zpq-blake2-160 = "=0.5.0-alpha.2"
 ```
 
-To try Bonsai Lite, depend on this repository instead. The published 0.5.0-alpha.1 has the earlier Bonsai Lite parameters, with 9,134-byte signatures. Add a `rev` to pin a commit.
+To try Bonsai Lite, enable the `lite` feature. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
 
 ```toml
-zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai", features = ["lite"] }
+zpq-blake2-160 = { version = "=0.5.0-alpha.2", features = ["lite"] }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.
@@ -57,7 +57,7 @@ assert!(zpq_blake2_160::verify(&key.public_key(), b"message", b"example context"
 
 ## Compatibility
 
-Standard Bonsai in 0.5.0-alpha.1 can restore keys and verify signatures from 0.4.0, 0.4.0-rc.2 and 0.4.0-rc.3. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
+Standard Bonsai in 0.5.0-alpha.2 can restore keys and verify signatures from 0.4.0, 0.4.0-rc.2 and 0.4.0-rc.3. For a key created with 0.4.0-rc.1, pin `zpq-blake2-160 = "=0.4.0-rc.1"`. For a 0.3.0 key, pin `zpq-blake2-160 = "=0.3.0"`. The wire format carries no revision, so retain it with the key’s recovery information. Passing an empty context still uses the revised signature construction. For a new key on this revision, choose a fresh public seed or derive it on a path unique to the revision, mode and key index. [Key generation](docs/spec.md#4-key-generation)
 
 ## Tests
 
