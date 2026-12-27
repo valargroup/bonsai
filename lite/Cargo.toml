@@ -1,0 +1,19 @@
+[package]
+name = "zpq-blake2-144"
+version = "0.1.0-alpha.1"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+repository = "https://github.com/valargroup/bonsai"
+description = "Bonsai Lite, an experimental hash-based signature scheme with 144-bit nodes"
+categories = ["cryptography", "no-std"]
+
+[features]
+default = ["std"]
+std = ["sign", "bonsai/std"]
+sign = ["bonsai/sign"]
+trace = ["bonsai/trace"]
+simd = ["std", "bonsai/simd"]
+
+[dependencies]
+bonsai = { package = "zpq-blake2-160", path = "..", version = "=0.5.0-alpha.2", default-features = false, features = ["lite"] }

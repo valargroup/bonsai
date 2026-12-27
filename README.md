@@ -8,9 +8,9 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 ## Selecting a profile
 
-The crate root and the `verify` command always use standard Bonsai.
-To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
-`lite::SigningKey` or `lite::verify`. Enabling the feature leaves existing callers unchanged.
+Use `zpq-blake2-160` for standard Bonsai and [`zpq-blake2-144`](lite/README.md) for Bonsai Lite.
+The latter exposes the existing `zpq_blake2_160::lite` implementation at its crate root.
+The `verify` command continues to use standard Bonsai.
 
 | Profile | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
@@ -35,10 +35,10 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 zpq-blake2-160 = "=0.5.0-alpha.2"
 ```
 
-To try Bonsai Lite, enable the `lite` feature. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
+To try Bonsai Lite from this checkout, depend on the `lite` directory. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
 
 ```toml
-zpq-blake2-160 = { version = "=0.5.0-alpha.2", features = ["lite"] }
+zpq-blake2-144 = { path = "lite" }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.

@@ -1,0 +1,19 @@
+# Bonsai Lite
+
+`zpq-blake2-144` exposes the experimental 17-tree [Bonsai Lite profile](https://github.com/valargroup/bonsai/blob/main/docs/lite.md).
+The name refers to the 144-bit nodes. Public keys are 36 bytes and signatures are
+8,954 bytes. Use public test inputs only. No signing budget has been established.
+
+Disable default features for allocation-free verification. Enable `sign` for
+signing with an allocator. The default `std` feature includes signing.
+The optional `trace` and `simd` features forward to the shared implementation.
+
+```rust
+# #[cfg(feature = "sign")] {
+use zpq_blake2_144::{verify, KeyMode, SigningKey};
+
+let key = SigningKey::from_seed(KeyMode::Regular, &mut [7; 36], [8; 18]);
+let signature = key.sign(b"message", b"wallet").unwrap();
+assert!(verify(&key.public_key(), b"message", b"wallet", &signature));
+# }
+```

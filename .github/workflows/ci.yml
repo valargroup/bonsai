@@ -25,6 +25,12 @@ jobs:
           rustup toolchain install 1.87 --profile minimal
           rustup default stable
       - run: cargo fmt --check
+      - name: Check the standalone Bonsai Lite API
+        run: |
+          cargo fmt --check -p zpq-blake2-144
+          cargo +1.87 check --locked -p zpq-blake2-144 --no-default-features
+          cargo +1.87 check --locked -p zpq-blake2-144 --no-default-features --features sign,trace
+          cargo test --locked -p zpq-blake2-144 --all-features
       - name: Minimum supported Rust version
         run: cargo +1.87 check --locked --all-targets
       # Every feature but `simd`, which needs Rust 1.95.

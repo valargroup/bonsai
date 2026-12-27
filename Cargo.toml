@@ -46,3 +46,7 @@ opt-level = 3
 [[example]]
 name = "custody_timing"
 required-features = ["std"]
+
+[workspace]
+members = ["lite"]
+resolver = "2"
