@@ -1,7 +1,7 @@
 # Standard Bonsai changelog
 
 This file tracks `zpq-blake2-160`, including changes to its optional `lite` module.
-The [Bonsai Lite changelog](lite/CHANGELOG.md) tracks releases of `zpq-blake2-144`.
+The [Bonsai Lite changelog](../bonsai-lite/CHANGELOG.md) tracks releases of `zpq-blake2-144`.
 
 ## 0.5.0-alpha.2 (unreleased)
 
@@ -24,30 +24,30 @@ Existing callers continue to use standard Bonsai even when the `lite` feature is
 
 ### New features
 
-- The optional `lite` feature adds [Bonsai Lite](docs/lite.md) signing and verification under `lite::`. The `verify` command still uses standard Bonsai. Use public test inputs for Lite. Its signing budget has yet to be established.
+- The optional `lite` feature adds [Bonsai Lite](../../docs/lite.md) signing and verification under `lite::`. The `verify` command still uses standard Bonsai. Use public test inputs for Lite. Its signing budget has yet to be established.
 - Both profiles let a signer save public top-tree leaves with `SigningKey::top_leaves` and reload a key faster with `SigningKey::from_seed_and_top_leaves`. Restore checks the leaf count, the first leaf against the secret and the rebuilt root against the supplied public key. A mismatch returns `Error::TopLeavesMismatch`. The signer must authenticate the stored public key before signing.
 
 ### Other changes
 
 - Signing builds use RustCrypto BLAKE2 0.11 to wipe hash states and input buffers on drop. The signer also wipes the full BLAKE2s digest when deriving FORS and WOTS secrets and computing secret chain steps.
-- The [Lean proofs](fv/README.md#refinement-of-the-rust-code) relate the standard Rust verifier and signer to the specification. They assume a correctly prepared signing key. Key generation, restoration and Bonsai Lite are outside these proofs.
+- The [Lean proofs](../../fv/README.md#refinement-of-the-rust-code) relate the standard Rust verifier and signer to the specification. They assume a correctly prepared signing key. Key generation, restoration and Bonsai Lite are outside these proofs.
 
 ## 0.4.0 (2026-12-14)
 
 This release uses the same scheme, signing API and test vectors as 0.4.0-rc.3.
-The [security review status](README.md#bonsai) also applies to this release.
+The [security review status](../../README.md#bonsai) also applies to this release.
 
 ### Breaking changes since 0.3.0
 
 - FORS and XMSS parents use BLAKE2s-256. The revised parameter block commits to the hash choices and personalizations, and key generation derives both signing seeds from one 40-byte secret. The message digest and randomizer use native BLAKE2b personalization. Derived siblings and WOTS digits also use their native personalization fields.
 - `SigningKey::from_seed` and `SigningKey::from_seed_traced` replace the two-seed constructors. Pass the 40-byte secret by mutable reference. The constructor wipes that buffer on return or unwind.
 - Signing and verification now take a context of up to 255 bytes. Pass an empty context when the application has none. The signing methods return a `Result`, and the `verify` binary accepts an optional context file.
-- The Ledger test signer moved to the Zcash Ledger app. The [measurements](docs/measurements.md) retain the historical timings and the revision used to collect them.
+- The Ledger test signer moved to the Zcash Ledger app. The [measurements](../../docs/measurements.md) retain the historical timings and the revision used to collect them.
 
 ### Other changes
 
 - `is_canonical` lets a wallet check that a signature verifies and each one-time signature uses the smallest qualifying counter. The consensus `verify` function accepts any qualifying counter.
-- `SigningKey::mode` reports whether a key uses regular or custody mode. The [HSM guide](docs/hsm.md) describes both modes, and the vectors cover context boundaries and Zcash transaction digests in both modes.
+- `SigningKey::mode` reports whether a key uses regular or custody mode. The [HSM guide](../../docs/hsm.md) describes both modes, and the vectors cover context boundaries and Zcash transaction digests in both modes.
 
 ### Compatibility
 
@@ -64,8 +64,8 @@ The [security review status](README.md#bonsai) also applies to this release.
 - Wallets can use `is_canonical` before broadcasting to check that a signature verifies and each one-time signature uses the smallest qualifying counter. Consensus verification with `verify` still accepts any qualifying counter.
 - `SigningKey::mode` reports whether a key uses regular or custody mode.
 - `vectors/kat.json` adds three honest cases and leaves the existing ones unchanged. `zcash-digest-regular` and `zcash-digest-custody` sign a 32-byte digest under the context `ZcashT`, as Zcash does. `custody-same-inputs-as-32-byte-message` signs the inputs of `32-byte-message` with a custody key, so the two keys share a public seed and differ in the public root. Custody mode now has three cases.
-- [docs/hsm.md](docs/hsm.md) describes what a hardware security module must implement to sign: the inputs, the signing operation, the budgets its caller enforces, the memory and time of each mode, the builds and the vectors to reproduce.
-- Remove the Ledger test signer (`ledger/`), its host scripts and `vectors/ledger-bench.txt`. The Bonsai Ledger signer now lives in the Zcash Ledger app. The recorded Nano S Plus timings stay in the [measurements](docs/measurements.md), which point to the last commit with the firmware for reproduction.
+- [docs/hsm.md](../../docs/hsm.md) describes what a hardware security module must implement to sign: the inputs, the signing operation, the budgets its caller enforces, the memory and time of each mode, the builds and the vectors to reproduce.
+- Remove the Ledger test signer (`ledger/`), its host scripts and `vectors/ledger-bench.txt`. The Bonsai Ledger signer now lives in the Zcash Ledger app. The recorded Nano S Plus timings stay in the [measurements](../../docs/measurements.md), which point to the last commit with the firmware for reproduction.
 
 ## 0.4.0-rc.2 (2026-12-09)
 
@@ -101,7 +101,7 @@ The BLAKE2s parent hash and revised parameter block still require security revie
 
 ### Performance
 
-- Median signing time on a physical Ledger Nano S Plus fell from 11.253 s to 8.380 s across the same ten messages. Verification of a 32-byte message uses 654 BLAKE2s and 33 BLAKE2b compressions. See the [measurements](docs/measurements.md#blake2s-parents-in-fors-and-xmss).
+- Median signing time on a physical Ledger Nano S Plus fell from 11.253 s to 8.380 s across the same ten messages. Verification of a 32-byte message uses 654 BLAKE2s and 33 BLAKE2b compressions. See the [measurements](../../docs/measurements.md#blake2s-parents-in-fors-and-xmss).
 
 ## 0.3.0 (2026-12-06)
 
@@ -122,5 +122,5 @@ release was `zpq-sha2-160` 0.2.0.
 ### Compatibility
 
 Bonsai retains WOTS+C, 40-byte public keys and 7,812-byte signatures.
-Lengths alone cannot identify the suite. The [specification](docs/spec.md)
-and [test vectors](vectors/) describe the BLAKE2 version.
+Lengths alone cannot identify the suite. The [specification](../../docs/spec.md)
+and [test vectors](../../vectors/) describe the BLAKE2 version.

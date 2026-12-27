@@ -1,7 +1,7 @@
 {
   "steps": [{"name": "format", "argv": ["cargo", "fmt", "--all", "--check"]}],
   "focused": [
-    {"name": "reference-vectors", "paths": ["core/**", "lite/**", "Cargo.toml", "src/**", "tests/**", "vectors/**"], "argv": ["cargo", "test", "--locked", "--release", "--workspace", "--features", "lite"]},
+    {"name": "reference-vectors", "paths": ["crates/**", "Cargo.toml", "examples/**", "tests/**", "vectors/**"], "argv": ["cargo", "test", "--locked", "--release", "--workspace", "--features", "lite"]},
     {"name": "independent-verifier", "paths": ["host/**", "vectors/**"], "argv": ["python3", "-m", "unittest", "discover", "-s", "host"]},
     {"name": "host-scripts-compile", "paths": ["host/**"], "argv": ["python3", "-m", "compileall", "-q", "host"]}
   ]

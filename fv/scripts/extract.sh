@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates the standard Bonsai model from core/src/common/ with just the sign feature.
+# Regenerates the standard Bonsai model from crates/core/src/common/ with just the sign feature.
 # The roots below include verification, key generation, the public accessor and signing.
 #
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh           # rewrite the generated files
@@ -195,7 +195,7 @@ charon_args+=(--dest-file "$work/bonsai.llbc" -- "${CARGO_ARGS[@]}")
   mkdir "$work/standard"
   cp -R "$repo/core/src" "$repo/Cargo.lock" "$work/standard/"
   cd "$work/standard"
-  sed 's/^sign = \[/sign = ["standard", /' "$repo/core/Cargo.toml" > Cargo.toml
+  sed 's/^sign = \[/sign = ["standard", /' "$repo/crates/core/Cargo.toml" > Cargo.toml
   printf '\n[lib]\nname = "zpq_blake2_160"\n' >> Cargo.toml
   PATH="$AENEAS_BIN:$PATH" CARGO_TARGET_DIR="$repo/target/charon" \
     "$AENEAS_BIN/charon" "${charon_args[@]}"
@@ -253,8 +253,8 @@ if [ "$check" = 1 ]; then
       stale=1
     fi
   done
-  [ "$stale" = 0 ] || fail "fv/Extracted/ is out of date with core/src/; rerun fv/scripts/extract.sh"
-  echo "fv/Extracted/ matches core/src/; wrote ${TEMPLATES[*]} to target/aeneas/"
+  [ "$stale" = 0 ] || fail "fv/Extracted/ is out of date with crates/core/src/; rerun fv/scripts/extract.sh"
+  echo "fv/Extracted/ matches crates/core/src/; wrote ${TEMPLATES[*]} to target/aeneas/"
 else
   for file in "${GENERATED[@]}"; do
     cp "$work/final/$file" "$dest/$file"

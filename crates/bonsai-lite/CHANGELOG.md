@@ -1,7 +1,7 @@
 # Bonsai Lite changelog
 
 This file tracks `zpq-blake2-144`. Earlier Lite changes appear in the
-[`zpq-blake2-160` changelog](../CHANGELOG.md).
+[`zpq-blake2-160` changelog](../bonsai/CHANGELOG.md).
 
 ## 0.1.0-alpha.1 (unreleased)
 

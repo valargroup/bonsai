@@ -748,7 +748,7 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn vectors_on_disk_are_the_reference_signer_output() {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vectors");
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors");
     for (name, contents) in vector_files() {
         let path = directory.join(&name);
         if env::var_os("ZPQ_BLESS").is_some() {
