@@ -6,7 +6,7 @@ use zpq_blake2_160::{is_canonical, verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 fn vector(name: &str) -> Vec<u8> {
     fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("vectors")
+            .join("../../vectors")
             .join(name),
     )
     .unwrap()

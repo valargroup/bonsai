@@ -3,16 +3,16 @@ name: FV
 # The Lean formalization in fv/ (fv/README.md): the source checks of fv/scripts/ci_checks.py, the
 # Lean build, the check that the Lean specification reproduces vectors/kat.json, and the check
 # that the Lean model of the Rust verifier and of the Rust signer in fv/Extracted/ is the one that
-# Aeneas generates from the crate. It runs when fv/, vectors/kat.json, the crate (core/, src/, Cargo.*)
+# Aeneas generates from the crate. It runs when fv/, vectors/kat.json, the crate (crates/, Cargo.*)
 # or this workflow changes. The filter applies to the whole workflow: the extraction job needs
-# core/, src/ and Cargo.*, and a change to them alone also runs the other jobs, whose builds then come
+# crates/ and Cargo.*, and a change to them alone also runs the other jobs, whose builds then come
 # from the caches.
 on:
   push:
     branches: [main]
-    paths: ["fv/**", "vectors/kat.json", "src/**", "core/**", "Cargo.*", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "crates/**", "Cargo.*", ".github/workflows/fv.yml"]
   pull_request:
-    paths: ["fv/**", "vectors/kat.json", "src/**", "core/**", "Cargo.*", ".github/workflows/fv.yml"]
+    paths: ["fv/**", "vectors/kat.json", "crates/**", "Cargo.*", ".github/workflows/fv.yml"]
   workflow_dispatch:
 
 permissions:
@@ -171,5 +171,5 @@ jobs:
           rustup toolchain install nightly-2026-11-25 --profile minimal \
             -c rustc-dev,llvm-tools,rust-src
 
-      - name: Check that fv/Extracted/ matches core/src/
+      - name: Check that fv/Extracted/ matches crates/core/src/
         run: fv/scripts/extract.sh --check

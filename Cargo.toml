@@ -1,35 +1,7 @@
-[package]
-name = "zpq-blake2-160"
-version = "0.5.0-alpha.2"
-edition = "2021"
-rust-version = "1.87"
-license = "Apache-2.0"
-repository = "https://github.com/valargroup/bonsai"
-readme = "README.md"
-keywords = ["zcash", "post-quantum", "signature", "hash-based"]
-categories = ["cryptography", "no-std"]
-description = "Bonsai (ZPQ-B2SB-160), a hash-based signature scheme for Zcash transparent outputs"
-
-[features]
-default = ["std"]
-lite = ["zpq-blake2-core/lite"]
-std = ["sign", "zpq-blake2-core/std"]
-sign = ["zpq-blake2-core/sign"]
-trace = ["zpq-blake2-core/trace"]
-simd = ["std", "zpq-blake2-core/simd"]
-
-[dependencies]
-zpq-blake2-core = { path = "core", version = "=0.1.0-alpha.1", default-features = false, features = ["standard"] }
+[workspace]
+members = ["crates/bonsai", "crates/bonsai-lite", "crates/core"]
+resolver = "2"
 
 # Building a key and signing take a few hundred thousand hashes.
 [profile.test]
 opt-level = 3
-
-[[example]]
-name = "custody_timing"
-required-features = ["std"]
-
-[workspace]
-members = ["core", "lite"]
-default-members = [".", "core"]
-resolver = "2"
