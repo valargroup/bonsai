@@ -72,6 +72,10 @@ cargo test --locked --workspace --features lite
 python3 -m unittest discover -s host
 ```
 
+To test the release archives locally, run `cargo fetch --locked` and then
+`python3 tests/release.py` with Python 3.12 or newer and stable Cargo. The
+checks run offline and simulate each profile adopting a newer core first.
+
 ## Documentation
 
 - [Specification](docs/spec.md) for parameters, algorithms, and signature layout.

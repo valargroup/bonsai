@@ -11,7 +11,7 @@ The [Bonsai Lite changelog](../bonsai-lite/CHANGELOG.md) tracks releases of `zpq
 
 ### Other changes
 
-- Standard Bonsai now uses `zpq-blake2-core` directly. The optional `lite` module remains available. The two public crates can release independently.
+- Standard Bonsai now uses `zpq-blake2-core` directly. The optional `lite` module remains available. A compatible core update for Lite requires no new standard Bonsai release.
 - The optional `simd` feature adds a multi-lane BLAKE2s kernel on `commonware-simd`. It runs on CPUs with AVX-512, AVX2, NEON or SVE2, and other CPUs keep the scalar path. It needs Rust 1.95 and changes no key or signature. The default build and its minimum Rust version stay the same.
 - With `simd`, key setup and the two lower trees of each signature build one-time public keys in SIMD lanes.
 - With `simd`, signing builds the FORS trees in SIMD lanes.

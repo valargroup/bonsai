@@ -1,4 +1,5 @@
 //! Checks of the public verifier against the checked-in signatures.
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 use zpq_blake2_160::params::{FORS_PROOF_BYTES, FORS_TREES, N, WOTS_BYTES, WOTS_COUNTER_BYTES};
 use zpq_blake2_160::{is_canonical, verify, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
@@ -10,6 +11,16 @@ fn vector(name: &str) -> Vec<u8> {
             .join(name),
     )
     .unwrap()
+}
+
+#[test]
+fn shared_vectors_match_the_packaged_core_checksums() {
+    let sums = include_str!("../crates/core/vector-checksums.txt");
+    for line in sums.lines() {
+        let (expected, name) = line.split_once("  ").unwrap();
+        let actual = Sha256::digest(vector(name));
+        assert_eq!(format!("{actual:x}"), expected, "vectors/{name}");
+    }
 }
 
 #[test]
