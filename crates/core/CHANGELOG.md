@@ -1,6 +1,6 @@
 # Bonsai core changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.1 (2026-12-27)
 
 ### Added
 

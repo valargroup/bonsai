@@ -3,7 +3,7 @@
 This file tracks `zpq-blake2-144`. Earlier Lite changes appear in the
 [`zpq-blake2-160` changelog](../bonsai/CHANGELOG.md).
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.1 (2026-12-27)
 
 ### Added
 
