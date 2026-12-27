@@ -188,15 +188,17 @@ for item in "${EXCLUDE[@]}"; do
 done
 charon_args+=(--dest-file "$work/bonsai.llbc" -- "${CARGO_ARGS[@]}")
 
+# Keep the model's crate name and relative source paths stable. The public
+# standard crate selects the standard profile even with defaults disabled.
+# Reproduce that selection for Charon, using the actual core sources and lock.
+core="$repo/crates/core"
+mkdir "$work/standard"
+cp -R "$core/src" "$repo/Cargo.lock" "$work/standard/"
+sed 's/^sign = \[/sign = ["standard", /' "$core/Cargo.toml" > "$work/standard/Cargo.toml"
+printf '\n[lib]\nname = "zpq_blake2_160"\n' >> "$work/standard/Cargo.toml"
+
 (
-  # Keep the model's crate name and relative source paths stable. The public
-  # standard crate selects the standard profile even with defaults disabled.
-  # Reproduce that selection for Charon, using the actual core sources and lock.
-  mkdir "$work/standard"
-  cp -R "$repo/core/src" "$repo/Cargo.lock" "$work/standard/"
-  cd "$work/standard"
-  sed 's/^sign = \[/sign = ["standard", /' "$repo/crates/core/Cargo.toml" > Cargo.toml
-  printf '\n[lib]\nname = "zpq_blake2_160"\n' >> Cargo.toml
+  cd "$work/standard" || exit 1
   PATH="$AENEAS_BIN:$PATH" CARGO_TARGET_DIR="$repo/target/charon" \
     "$AENEAS_BIN/charon" "${charon_args[@]}"
 ) >"$work/charon.log" 2>&1 || {
