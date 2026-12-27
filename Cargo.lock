@@ -359,8 +359,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
+name = "zpq-blake2-144"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "zpq-blake2-core",
+]
+
+[[package]]
 name = "zpq-blake2-160"
 version = "0.5.0-alpha.2"
+dependencies = [
+ "zpq-blake2-core",
+]
+
+[[package]]
+name = "zpq-blake2-core"
+version = "0.1.0-alpha.1"
 dependencies = [
  "blake2",
  "commonware-simd",

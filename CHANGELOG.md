@@ -1,6 +1,9 @@
-# Changelog
+# Standard Bonsai changelog
 
-## 0.5.0-alpha.2 (2026-12-27)
+This file tracks `zpq-blake2-160`, including changes to its optional `lite` module.
+The [Bonsai Lite changelog](lite/CHANGELOG.md) tracks releases of `zpq-blake2-144`.
+
+## 0.5.0-alpha.2 (unreleased)
 
 ### Breaking changes
 
@@ -8,6 +11,7 @@
 
 ### Other changes
 
+- Standard Bonsai now uses `zpq-blake2-core` directly. The optional `lite` module remains available. The two public crates can release independently.
 - The optional `simd` feature adds a multi-lane BLAKE2s kernel on `commonware-simd`. It runs on CPUs with AVX-512, AVX2, NEON or SVE2, and other CPUs keep the scalar path. It needs Rust 1.95 and changes no key or signature. The default build and its minimum Rust version stay the same.
 - With `simd`, key setup and the two lower trees of each signature build one-time public keys in SIMD lanes.
 - With `simd`, signing builds the FORS trees in SIMD lanes.
@@ -20,7 +24,7 @@ Existing callers continue to use standard Bonsai even when the `lite` feature is
 
 ### New features
 
-- The optional `lite` feature adds experimental [Bonsai Lite](docs/lite.md) signing and verification under `lite::`. The `verify` command still uses standard Bonsai. Use public test inputs for Lite. Its signing budget has yet to be established.
+- The optional `lite` feature adds [Bonsai Lite](docs/lite.md) signing and verification under `lite::`. The `verify` command still uses standard Bonsai. Use public test inputs for Lite. Its signing budget has yet to be established.
 - Both profiles let a signer save public top-tree leaves with `SigningKey::top_leaves` and reload a key faster with `SigningKey::from_seed_and_top_leaves`. Restore checks the leaf count, the first leaf against the secret and the rebuilt root against the supplied public key. A mismatch returns `Error::TopLeavesMismatch`. The signer must authenticate the stored public key before signing.
 
 ### Other changes

@@ -1,6 +1,6 @@
 # Bonsai Lite
 
-Bonsai Lite is an experimental two-layer profile. It starts from the profile
+Bonsai Lite is a two-layer profile. It starts from the profile
 benchmarked as W375 and uses one fewer FORS tree, one fewer forced zero bit and
 a top tree one level taller. It is opt-in and pending independent review.
 
@@ -16,20 +16,20 @@ or fault-injection hardening.
 
 ## Selection and recovery
 
-Enable the `lite` Cargo feature and use the `lite` module for Bonsai Lite.
-The crate root and the `verify` command always select standard Bonsai. With default
+Use the `zpq-blake2-144` crate for Bonsai Lite.
+The `zpq-blake2-160` crate root and the `verify` command always select standard Bonsai. With default
 features disabled, verification uses no allocator. Add `sign` for signing with
 an allocator, or `std` for the standard library and parallel custody setup.
 The optional `trace` feature counts each profile separately.
 
 ```rust
-use zpq_blake2_160::lite::{self, KeyMode};
+use zpq_blake2_144::{verify, KeyMode, SigningKey};
 
 // Public test inputs only.
 let mut input = [7; 36];
-let key = lite::SigningKey::from_seed(KeyMode::Regular, &mut input, [8; 18]);
+let key = SigningKey::from_seed(KeyMode::Regular, &mut input, [8; 18]);
 let signature = key.sign(b"message", b"wallet").unwrap();
-assert!(lite::verify(&key.public_key(), b"message", b"wallet", &signature));
+assert!(verify(&key.public_key(), b"message", b"wallet", &signature));
 ```
 
 The wallet chooses the profile and mode at creation and retains both with the
@@ -42,15 +42,15 @@ the recovered public key against the expected key before use. A mode change
 creates a different key.
 
 A signer that loads keys often can skip most of that work. Store the public
-`lite::SigningKey::top_leaves` of a key once, then pass them with the same
-secret, mode and public key to `lite::SigningKey::from_seed_and_top_leaves`. It
+`SigningKey::top_leaves` of a key once, then pass them with the same
+secret, mode and public key to `SigningKey::from_seed_and_top_leaves`. It
 rejects leaves that aren't this secret's or don't hash to the public key's root.
 Those checks don't authenticate the public key against someone who can change
 the signer's storage, so the signer must do that itself before it signs.
 
 The application must select a verifier from the protocol it implements. Raw
 keys and signatures have no profile or mode tag. Both Bonsai Lite signing modes use
-`lite::verify`. An application must track usage across restores and devices. The
+`verify`. An application must track usage across restores and devices. The
 library does not keep a persistent usage counter.
 
 ## Parameters and encoding

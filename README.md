@@ -8,14 +8,17 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 ## Selecting a profile
 
-The crate root and the `verify` command always use standard Bonsai.
-To use **Bonsai Lite**, enable the `lite` Cargo feature and explicitly call
-`lite::SigningKey` or `lite::verify`. Enabling the feature leaves existing callers unchanged.
+See the [standard Bonsai changelog](CHANGELOG.md) and the [Bonsai Lite changelog](lite/CHANGELOG.md) for each crate’s release history.
+
+Use `zpq-blake2-160` for standard Bonsai and [`zpq-blake2-144`](lite/README.md) for Bonsai Lite.
+Both crates depend directly on [`zpq-blake2-core`](core/README.md) and can be released independently.
+The optional `zpq_blake2_160::lite` module remains available for existing callers.
+The `verify` command continues to use standard Bonsai.
 
 | Profile | Public key | Signature | Signing modes |
 | --- | ---: | ---: | --- |
 | [Bonsai](docs/spec.md) | 40 bytes | 7,812 bytes | Regular and custody |
-| [Bonsai Lite](docs/lite.md) (experimental) | 36 bytes | 8,954 bytes | Regular and custody |
+| [Bonsai Lite](docs/lite.md) | 36 bytes | 8,954 bytes | Regular and custody |
 
 Keep the profile, derivation revision and signing mode with the wallet's recovery
 information. The security notes and signing budgets for standard Bonsai apply
@@ -35,10 +38,10 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 zpq-blake2-160 = "=0.5.0-alpha.2"
 ```
 
-To try Bonsai Lite, enable the `lite` feature. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
+To try Bonsai Lite from this checkout, depend on the `lite` directory. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
 
 ```toml
-zpq-blake2-160 = { version = "=0.5.0-alpha.2", features = ["lite"] }
+zpq-blake2-144 = { path = "lite" }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.
@@ -63,7 +66,7 @@ Standard Bonsai in 0.5.0-alpha.2 can restore keys and verify signatures from 0.4
 
 ```sh
 cargo test --locked
-cargo test --locked --features lite
+cargo test --locked --workspace --features lite
 python3 -m unittest discover -s host
 ```
 
