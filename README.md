@@ -8,6 +8,8 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 
 ## Selecting a profile
 
+See the [standard Bonsai changelog](CHANGELOG.md) and the [Bonsai Lite changelog](lite/CHANGELOG.md) for each crate’s release history.
+
 Use `zpq-blake2-160` for standard Bonsai and [`zpq-blake2-144`](lite/README.md) for Bonsai Lite.
 The latter exposes the existing `zpq_blake2_160::lite` implementation at its crate root.
 The `verify` command continues to use standard Bonsai.

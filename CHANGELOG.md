@@ -1,6 +1,9 @@
-# Changelog
+# Standard Bonsai changelog
 
-## 0.5.0-alpha.2 (2026-12-27)
+This file tracks `zpq-blake2-160`, including changes to its optional `lite` module.
+The [Bonsai Lite changelog](lite/CHANGELOG.md) tracks releases of `zpq-blake2-144`.
+
+## 0.5.0-alpha.2 (unreleased)
 
 ### Breaking changes
 
