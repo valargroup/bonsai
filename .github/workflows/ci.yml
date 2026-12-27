@@ -35,6 +35,10 @@ jobs:
         run: cargo +1.87 check --locked --all-targets
       # Every feature but `simd`, which needs Rust 1.95.
       - run: cargo +1.87 check --locked --all-targets --features lite,trace
+      - name: Test unpacked vectors and independent core upgrades
+        run: |
+          cargo fetch --locked
+          python3 tests/release.py -v
       - name: Independent Python checks for Bonsai and Bonsai Lite
         run: python3 -m unittest discover -s host
 

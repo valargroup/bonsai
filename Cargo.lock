@@ -369,6 +369,7 @@ dependencies = [
 name = "zpq-blake2-160"
 version = "0.5.0-alpha.2"
 dependencies = [
+ "sha2",
  "zpq-blake2-core",
 ]
 

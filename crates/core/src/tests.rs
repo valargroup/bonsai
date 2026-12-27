@@ -748,17 +748,26 @@ fn vector_files() -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn vectors_on_disk_are_the_reference_signer_output() {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vectors");
+    // The crate ships these checksums. The workspace also checks the files in
+    // vectors/ against them, so both checks run without copying the fixtures.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let manifest = root.join("vector-checksums.txt");
+    let bless = env::var_os("ZPQ_BLESS").is_some();
+    let mut sums = String::new();
     for (name, contents) in vector_files() {
-        let path = directory.join(&name);
-        if env::var_os("ZPQ_BLESS").is_some() {
-            fs::write(&path, &contents).unwrap();
+        sums += &format!("{}  {name}\n", hex(&Sha256::digest(&contents)));
+        if bless {
+            fs::write(root.join("../../vectors").join(name), contents).unwrap();
         }
-        assert!(
-            fs::read(&path).ok().as_deref() == Some(contents.as_slice()),
-            "vectors/{name} is stale: run `ZPQ_BLESS=1 cargo test` and review the change"
-        );
     }
+    if bless {
+        fs::write(&manifest, &sums).unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(manifest).unwrap(),
+        sums,
+        "reference output changed: run ZPQ_BLESS=1 cargo test in the workspace and review the changes"
+    );
 }
 
 #[test]

@@ -1,0 +1,54 @@
+[package]
+name = "zpq-blake2-160"
+version = "0.5.0-alpha.2"
+edition = "2021"
+rust-version = "1.87"
+license = "Apache-2.0"
+repository = "https://github.com/valargroup/bonsai"
+readme = "README.md"
+keywords = ["zcash", "post-quantum", "signature", "hash-based"]
+categories = ["cryptography", "no-std"]
+description = "Bonsai (ZPQ-B2SB-160), a hash-based signature scheme for Zcash transparent outputs"
+
+[features]
+default = ["std"]
+lite = ["zpq-blake2-core/lite"]
+std = ["sign", "zpq-blake2-core/std"]
+sign = ["zpq-blake2-core/sign"]
+trace = ["zpq-blake2-core/trace"]
+simd = ["std", "zpq-blake2-core/simd"]
+
+[dependencies]
+zpq-blake2-core = { path = "../core", version = "0.1.0-alpha.1", default-features = false, features = ["standard"] }
+
+[dev-dependencies]
+sha2 = "0.10.9"
+
+[[example]]
+name = "custody_timing"
+path = "../../examples/custody_timing.rs"
+required-features = ["std"]
+
+[[test]]
+name = "lite_vectors"
+path = "../../tests/lite_vectors.rs"
+
+[[test]]
+name = "profiles"
+path = "../../tests/profiles.rs"
+
+[[test]]
+name = "rejection_cost"
+path = "../../tests/rejection_cost.rs"
+
+[[test]]
+name = "vectors"
+path = "../../tests/vectors.rs"
+
+[[test]]
+name = "verification_cost"
+path = "../../tests/verification_cost.rs"
+
+[[test]]
+name = "zeroize"
+path = "../../tests/zeroize.rs"

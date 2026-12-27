@@ -6,7 +6,7 @@ use zpq_blake2_160::lite::{self, Error, KeyMode};
 
 fn record(name: &str, bytes: &[u8]) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("vectors/lite")
+        .join("../../vectors/lite")
         .join(name);
     if std::env::var("BONSAI_LITE_BLESS").as_deref() == Ok("1") {
         std::fs::write(&path, bytes).unwrap();

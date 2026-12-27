@@ -2,16 +2,18 @@
 
 <img src="docs/bonsai.svg" alt="Bonsai tree" width="96">
 
-Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. A regular signer prepares 512 one-time keys. A custody signer prepares 65,536 for a longer signing lifetime. Both modes use the same verifier.
+This workspace contains standard Bonsai and Bonsai Lite. Both profiles share the same implementation.
+
+Standard Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed for Zcash transparent outputs. Public keys are **40 bytes** and signatures are **7,812 bytes**. A regular signer prepares 512 one-time keys. A custody signer prepares 65,536 for a longer signing lifetime. Both modes use the same verifier.
 
 **Security status.** The BLAKE2s parent hash, personalized message digest, randomizer, derived siblings and WOTS digit hash, and revised parameter block require review.
 
 ## Selecting a profile
 
-See the [standard Bonsai changelog](CHANGELOG.md) and the [Bonsai Lite changelog](lite/CHANGELOG.md) for each crate’s release history.
+See the [standard Bonsai changelog](crates/bonsai/CHANGELOG.md) and the [Bonsai Lite changelog](crates/bonsai-lite/CHANGELOG.md) for each crate’s release history.
 
-Use `zpq-blake2-160` for standard Bonsai and [`zpq-blake2-144`](lite/README.md) for Bonsai Lite.
-Both crates depend directly on [`zpq-blake2-core`](core/README.md) and can be released independently.
+Use [`zpq-blake2-160`](crates/bonsai/README.md) for standard Bonsai and [`zpq-blake2-144`](crates/bonsai-lite/README.md) for Bonsai Lite.
+Both crates depend directly on [`zpq-blake2-core`](crates/core/README.md) and can be released independently.
 The optional `zpq_blake2_160::lite` module remains available for existing callers.
 The `verify` command continues to use standard Bonsai.
 
@@ -38,10 +40,10 @@ The command prints `Signature verified.` The library verifier takes byte slices 
 zpq-blake2-160 = "=0.5.0-alpha.2"
 ```
 
-To try Bonsai Lite from this checkout, depend on the `lite` directory. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
+To try Bonsai Lite from this checkout, depend on the `crates/bonsai-lite` directory. Regenerate any Lite keys and signatures from 0.5.0-alpha.1 because the parameters changed.
 
 ```toml
-zpq-blake2-144 = { path = "lite" }
+zpq-blake2-144 = { path = "crates/bonsai-lite" }
 ```
 
 The following example signs with a public test key using standard Bonsai in either build.
@@ -69,6 +71,10 @@ cargo test --locked
 cargo test --locked --workspace --features lite
 python3 -m unittest discover -s host
 ```
+
+To test the release archives locally, run `cargo fetch --locked` and then
+`python3 tests/release.py` with Python 3.12 or newer and stable Cargo. The
+checks run offline and simulate each profile adopting a newer core first.
 
 ## Documentation
 

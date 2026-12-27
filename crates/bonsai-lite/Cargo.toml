@@ -16,4 +16,4 @@ trace = ["zpq-blake2-core/trace"]
 simd = ["std", "zpq-blake2-core/simd"]
 
 [dependencies]
-zpq-blake2-core = { path = "../core", version = "=0.1.0-alpha.1", default-features = false, features = ["lite"] }
+zpq-blake2-core = { path = "../core", version = "0.1.0-alpha.1", default-features = false, features = ["lite"] }

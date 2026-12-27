@@ -219,7 +219,7 @@ fn lite_wipes_both_seed_boxes_and_the_signature_buffer() {
     use zpq_blake2_160::lite;
     // The unit tests pin the derived seeds to the signer. Stale seeds here would let this test
     // pass without checking them.
-    let pinned = include_str!("../core/src/lite/tests.rs");
+    let pinned = include_str!("../crates/core/src/lite/tests.rs");
     for derived in &LITE_SECRETS[2..] {
         let hex: String = derived.iter().map(|byte| format!("{byte:02x}")).collect();
         assert!(pinned.contains(&hex), "{hex}");

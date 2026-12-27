@@ -180,6 +180,7 @@ fn the_cli_accepts_only_standard_bonsai_even_with_lite_enabled() {
 
     let cli = || Command::new(env!("CARGO_BIN_EXE_verify"));
     let standard = cli()
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args(["vectors/pk.bin", "vectors/130.msg", "vectors/130.sig"])
         .output()
         .unwrap();
