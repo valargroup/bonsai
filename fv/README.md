@@ -90,7 +90,7 @@ The Lean specification implements the [Bonsai design](../docs/spec.md). The Lean
 | [`Refinement/Theorems.lean`](Refinement/Theorems.lean) | The refinement statements, each with its release theorem |
 | [`Audit.lean`](Audit.lean) | The release gate `#release`, the axioms of the main results, and the check that no file of `Extracted/` or `Refinement/` declares an axiom |
 | [`Vectors.lean`](Vectors.lean) | Writes `vectors/kat.json` from the specification, or checks the file against it |
-| [`scripts/extract.sh`](scripts/extract.sh) | Generates `Extracted/Types.lean` and `Extracted/Funs.lean` from `src/` with Charon and Aeneas, or checks them |
+| [`scripts/extract.sh`](scripts/extract.sh) | Generates `Extracted/Types.lean` and `Extracted/Funs.lean` from `core/src/` with Charon and Aeneas, or checks them |
 | [`scripts/ci_checks.py`](scripts/ci_checks.py), [`REVIEWED`](REVIEWED) | The source checks, and the hashes of the reviewed files |
 
 Each file opens with a docstring that lists its statements. The labels in the docstrings, such as L2, T6 or D14, name items of the roadmap.
@@ -130,7 +130,7 @@ Suppose you create a key, sign the message `b"pay 10"` with context `b"invoice"`
 
 ### Following a key from creation to verification
 
-Start in [`SigningKey::from_seed`](../src/common/sign.rs). Its one line calls `SigningKey::build` with two callbacks, one to choose the worker count and one to start a clock. **The proof starts inside `build`**, assumes both callbacks return, and covers the serial path for standard Bonsai in both regular and custody modes. A reviewer still needs to check the wrapper and its choice of callbacks.
+Start in [`SigningKey::from_seed`](../core/src/common/sign.rs). Its one line calls `SigningKey::build` with two callbacks, one to choose the worker count and one to start a clock. **The proof starts inside `build`**, assumes both callbacks return, and covers the serial path for standard Bonsai in both regular and custody modes. A reviewer still needs to check the wrapper and its choice of callbacks.
 
 Why prove anything about the inside of a key? The signer saves work by reusing a tree built during setup. Checking the root returned by `public_key()` alone would miss a wrong node in that cache. [`KeyBuilt`](Refinement/Statements.lean) describes the cached tree, prepared hash state and public seed the signer needs. The standalone signing proof assumes these agree. The key generation proof establishes that agreement from the original 40-byte secret, 20-byte public seed and mode.
 
@@ -140,7 +140,7 @@ Here is how to read the [released theorems](Refinement/Theorems.lean). Each row 
 | --- | --- | --- |
 | `key_gen_refines` | `SigningKey::build` → `key.public_key()` | The mode, derived seeds and root match the specification. The key satisfies `KeyBuilt`. The accessor returns the 20-byte public seed `S` followed by the 20-byte root `PK.root`. |
 | `sign_refines` | `key.sign(message, context)` | Given `KeyBuilt`, all 7,812 signature bytes match the specification on success. An overlong context gives an error and counter exhaustion gives a panic. |
-| `verify_refines` | [`verify(pk, message, context, signature)`](../src/common/verify.rs) | For any four byte slices, including malformed inputs, verification returns the specification's verdict without a modeled panic or divergence. |
+| `verify_refines` | [`verify(pk, message, context, signature)`](../core/src/common/verify.rs) | For any four byte slices, including malformed inputs, verification returns the specification's verdict without a modeled panic or divergence. |
 | `key_gen_sign_refines` | `SigningKey::build` → `key.sign(…)` | The signing result agrees with the specification starting from the original inputs. The caller no longer has to assume `KeyBuilt`. |
 | `key_gen_sign_verify` | `SigningKey::build` → `key.public_key()`, `key.sign(…)` → `verify(…)` | Whenever signing succeeds, verification accepts those signature and public key bytes for the same message and context. |
 
@@ -150,7 +150,7 @@ Why keep the individual results if we have the last row? Imagine a verifier that
 
 **Which Rust did we check?** [The extraction script](scripts/extract.sh) selects `--no-default-features --features sign` for standard Bonsai. The proofs cover both 32-bit and 64-bit `usize`. Even if the worker callback returns three, the extracted code fills the leaves on one thread. The default `std` custody path can share that work across threads. To see the difference, the Rust test `uneven_parallel_chunks_match_serial_leaves` gives three workers eight leaves. They should start at leaves 0, 3 and 6 and handle three, three and two leaves respectively. Starting every worker at zero breaks the test while leaving the serial proof untouched. A passing test covers one split. It leaves other offsets, worker counts and schedules to check.
 
-**What if the hash implementation changes?** Lean checks which bytes Rust feeds to BLAKE2. For example, [`parameter_block_spec`](Refinement/KeyGen.lean) checks the 171-byte [published Rust literal](../src/params.rs) against the specification and the model of the computed block. A [Rust compile-time assertion](../src/common/layout.rs) connects that literal to the actual computed block. The proof assumes that [the hash backend](../src/blake2_core.rs) computes the modeled BLAKE2 operations. Replacing its internals with AVX2 could leave every proof unchanged.
+**What if the hash implementation changes?** Lean checks which bytes Rust feeds to BLAKE2. For example, [`parameter_block_spec`](Refinement/KeyGen.lean) checks the 171-byte [published Rust literal](../core/src/params.rs) against the specification and the model of the computed block. A [Rust compile-time assertion](../core/src/common/layout.rs) connects that literal to the actual computed block. The proof assumes that [the hash backend](../core/src/blake2_core.rs) computes the modeled BLAKE2 operations. Replacing its internals with AVX2 could leave every proof unchanged.
 
 **How far is that from the executable?** [Charon](https://github.com/AeneasVerif/charon) reads Rust's intermediate representation (MIR) and [Aeneas](https://github.com/AeneasVerif/aeneas) translates it to Lean. The extraction script qualifies two names in `build` so Lean can tell the `mode` module apart from the argument of the same name. We rely on that translation, the [handwritten library models](Extracted/FunsExternal.lean), the [byte conversions](Refinement/Bytes.lean) and the Lean kernel.
 
@@ -167,6 +167,6 @@ In `fv/`:
 - `lake build --wfail` builds the three libraries and the executable `vectors`, and checks every `#release` line and the `#no_axiom_declared` line.
 - `lake exe vectors --check ../vectors/kat.json` recomputes [`vectors/kat.json`](../vectors/kat.json) from the specification with BLAKE2 and compares it byte for byte. The Rust tests write the same file from the Rust signer, so the two agree on its 36 cases: the keys, the intermediate values, ten honest signatures, and the verdict of `verify` on all 36, most of them altered signatures, messages or contexts. This is evidence for these fixtures only, not a proof that the Rust code is the specification.
 - `python3 -I scripts/ci_checks.py` checks the hashes in `REVIEWED` and rejects `sorry`, `axiom` declarations, `native_decide` and `bv_decide`. It also checks the *ROM line*: `Generic/`, `Numerics/`, `Scheme/`, `StandardModel/`, `Extracted/` and `Refinement/` never import the random-oracle declaration, so T6 holds for any hash function. The three files of `StandardModel/` that state T6 about the oracle experiment are listed as the only exception.
-- `scripts/extract.sh --check` generates the model from `src/` with the Aeneas release that it pins and fails if it differs from `Extracted/`. A change to the Rust code that changes the model fails this check until the model and the proofs follow it.
+- `scripts/extract.sh --check` generates the model from `core/src/` with the Aeneas release that it pins and fails if it differs from `Extracted/`. During extraction the shared crate uses the original Lean namespace `zpq_blake2_160`. Rust paths in the model are relative to `core/`. A change to the Rust code that changes the model fails this check until the model and the proofs follow it.
 
 The workflow [`fv.yml`](../.github/workflows/fv.yml) runs all four.

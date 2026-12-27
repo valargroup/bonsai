@@ -8,8 +8,8 @@ This file tracks `zpq-blake2-144`. Earlier Lite changes appear in the
 ### Added
 
 - The first Bonsai Lite crate exposes `SigningKey`, `verify` and `is_canonical`
-  at the crate root. It uses the same implementation as the `lite` module of
-  `zpq-blake2-160` 0.5.0-alpha.2.
+  at the crate root. It depends directly on `zpq-blake2-core` and can be
+  released independently of `zpq-blake2-160`.
 - Both regular and custody modes use 36-byte public keys and 8,954-byte signatures.
   The layout uses 17 FORS trees of height 10, five forced zero bits and
   hypertree layers of heights 9 and 12.

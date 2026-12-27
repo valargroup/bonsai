@@ -2,7 +2,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// The signing context is longer than [`MAX_CONTEXT_BYTES`](crate::MAX_CONTEXT_BYTES).
+    /// The signing context is longer than 255 bytes.
     ContextTooLong,
     /// The stored top tree leaves are the wrong number for the mode, aren't the secret's, or
     /// don't hash to the public key's root.

@@ -21,13 +21,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup toolchain install 1.87 --profile minimal
           rustup default stable
-      - run: cargo fmt --check
+      - run: cargo fmt --all --check
       - name: Check the standalone Bonsai Lite API
         run: |
-          cargo fmt --check -p zpq-blake2-144
+          cargo clippy --locked -p zpq-blake2-144 -p zpq-blake2-core --all-features -- -D warnings
           cargo +1.87 check --locked -p zpq-blake2-144 --no-default-features
           cargo +1.87 check --locked -p zpq-blake2-144 --no-default-features --features sign,trace
           cargo test --locked -p zpq-blake2-144 --all-features
@@ -84,8 +84,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
-      - run: cargo clippy --locked --all-targets ${{ matrix.flags }} -- -D warnings
-      - run: cargo test --locked ${{ matrix.flags }}
+      - run: cargo clippy --locked -p zpq-blake2-core -p zpq-blake2-160 --all-targets ${{ matrix.flags }} -- -D warnings
+      - run: cargo test --locked -p zpq-blake2-core -p zpq-blake2-160 ${{ matrix.flags }}
 
   # Hardware wallets build the crate for 32-bit ARM targets that have no standard library. A
   # dependency that pulls in `std` still builds on the host and fails only here.
@@ -111,3 +111,4 @@ jobs:
             cargo clippy "${flags[@]}" -- -D warnings
             cargo build "${flags[@]}"
           done
+          cargo build --locked --lib -p zpq-blake2-144 --target thumbv7em-none-eabihf --no-default-features --features sign

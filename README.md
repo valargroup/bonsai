@@ -11,7 +11,8 @@ Bonsai (`ZPQ-B2SB-160`) is a hash-based post-quantum signature scheme proposed f
 See the [standard Bonsai changelog](CHANGELOG.md) and the [Bonsai Lite changelog](lite/CHANGELOG.md) for each crate’s release history.
 
 Use `zpq-blake2-160` for standard Bonsai and [`zpq-blake2-144`](lite/README.md) for Bonsai Lite.
-The latter exposes the existing `zpq_blake2_160::lite` implementation at its crate root.
+Both crates depend directly on [`zpq-blake2-core`](core/README.md) and can be released independently.
+The optional `zpq_blake2_160::lite` module remains available for existing callers.
 The `verify` command continues to use standard Bonsai.
 
 | Profile | Public key | Signature | Signing modes |
@@ -65,7 +66,7 @@ Standard Bonsai in 0.5.0-alpha.2 can restore keys and verify signatures from 0.4
 
 ```sh
 cargo test --locked
-cargo test --locked --features lite
+cargo test --locked --workspace --features lite
 python3 -m unittest discover -s host
 ```
 

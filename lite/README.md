@@ -8,7 +8,7 @@ The name refers to the 144-bit nodes. Public keys are 36 bytes and signatures ar
 
 Disable default features for allocation-free verification. Enable `sign` for
 signing with an allocator. The default `std` feature includes signing.
-The optional `trace` and `simd` features forward to the shared implementation.
+The optional `trace` and `simd` features forward to `zpq-blake2-core`. Lite depends directly on that crate and can be released independently of standard Bonsai.
 
 ```rust
 # #[cfg(feature = "sign")] {

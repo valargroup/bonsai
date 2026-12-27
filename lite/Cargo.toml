@@ -10,10 +10,10 @@ categories = ["cryptography", "no-std"]
 
 [features]
 default = ["std"]
-std = ["sign", "bonsai/std"]
-sign = ["bonsai/sign"]
-trace = ["bonsai/trace"]
-simd = ["std", "bonsai/simd"]
+std = ["sign", "zpq-blake2-core/std"]
+sign = ["zpq-blake2-core/sign"]
+trace = ["zpq-blake2-core/trace"]
+simd = ["std", "zpq-blake2-core/simd"]
 
 [dependencies]
-bonsai = { package = "zpq-blake2-160", path = "..", version = "=0.5.0-alpha.2", default-features = false, features = ["lite"] }
+zpq-blake2-core = { path = "../core", version = "=0.1.0-alpha.1", default-features = false, features = ["lite"] }
