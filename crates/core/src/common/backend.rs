@@ -46,17 +46,6 @@ impl KeyedBlake2b {
 #[cfg(test)]
 mod tests {
     use super::KeyedBlake2b;
-    use blake2::{digest::block_api::Buffer, Blake2bVarCore, Blake2sVarCore};
-    use zeroize::ZeroizeOnDrop;
-
-    #[test]
-    fn signing_wipes_both_hash_states_and_their_input_buffers_on_drop() {
-        fn wipes_on_drop<T: ZeroizeOnDrop>() {}
-        wipes_on_drop::<Blake2bVarCore>();
-        wipes_on_drop::<Buffer<Blake2bVarCore>>();
-        wipes_on_drop::<Blake2sVarCore>();
-        wipes_on_drop::<Buffer<Blake2sVarCore>>();
-    }
 
     #[test]
     fn cloned_buffers_contain_only_the_message_suffix() {

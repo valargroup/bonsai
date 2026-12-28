@@ -16,7 +16,7 @@ use super::sign::derive_secrets;
 use super::{fors, is_canonical, verify, wots, Error, KeyMode, SigningKey};
 use blake2::{
     digest::{KeyInit, Mac},
-    Blake2b512, Blake2bMac512, Blake2s256, Digest,
+    Blake2b512, Blake2bMac512, Blake2s256,
 };
 use core::cell::Cell;
 use sha2::{Digest as _, Sha256};
@@ -529,7 +529,7 @@ fn randomizer_for(
     transcript.extend(counter.to_be_bytes());
     assert_eq!(transcript.len(), 26 + context.len() + message.len());
     let mut mac =
-        Blake2bMac512::new_with_salt_and_personal(Some(sk_prf), &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
+        Blake2bMac512::new_with_salt_and_personal(sk_prf, &[], b"ZPQRNDv1\0\0\0\0\0\0\0\0")
             .unwrap();
     mac.update(&transcript);
     mac.finalize().into_bytes()[..N].try_into().unwrap()
@@ -1227,11 +1227,11 @@ fn key_derivation_binds_the_published_parameter_block() {
             let mut message = vec![mode as u8, role];
             message.extend(Blake2b512::digest(PARAMETER_BLOCK));
             assert_eq!((key.len(), message.len()), (40, 66));
-            let mut mac = Blake2bMac512::new_from_slice(&key).unwrap();
+            let mut mac = <Blake2bMac512 as KeyInit>::new_from_slice(&key).unwrap();
             mac.update(&message);
             assert_eq!(secret[..], mac.finalize().into_bytes()[..N]);
             // Reconstruct the published 0.4.0-rc.1 derivation to check revision separation.
-            let mut old = Blake2bMac512::new_from_slice(&key).unwrap();
+            let mut old = <Blake2bMac512 as KeyInit>::new_from_slice(&key).unwrap();
             old.update(b"ZPQ-B2SB-160/key/v1");
             old.update(&[mode as u8, role]);
             old.update(&PREVIOUS_PARAMETER_HASH);
@@ -1486,7 +1486,7 @@ fn keyed_prefix_matches_rustcrypto_at_block_and_counter_boundaries() {
                     let mut attempt = prefix.clone();
                     attempt.update(&counter.to_be_bytes());
                     let mut reference =
-                        Blake2bMac512::new_with_salt_and_personal(Some(key), &[], personalization)
+                        Blake2bMac512::new_with_salt_and_personal(key, &[], personalization)
                             .unwrap();
                     reference.update(&message);
                     reference.update(&counter.to_be_bytes());

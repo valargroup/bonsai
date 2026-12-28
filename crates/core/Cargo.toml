@@ -13,7 +13,7 @@ standard = []
 lite = []
 std = ["sign"]
 # Key generation and signing. Verification alone needs no allocator.
-sign = ["dep:zeroize", "zeroize/alloc", "blake2/zeroize"]
+sign = ["dep:zeroize", "zeroize/alloc"]
 # Phase timing and hash-call counts for profiling on devices. See `src/common/trace.rs`.
 trace = []
 # Multi-lane BLAKE2s on AVX-512, AVX2, NEON or SVE2, chosen at run time. Needs Rust 1.95.
@@ -21,7 +21,9 @@ trace = []
 simd = ["std", "dep:commonware-simd", "commonware-simd/std"]
 
 [dependencies]
-blake2 = { version = "0.11.0", default-features = false }
+# Keystone's firmware holds digest at a 0.11 prerelease through bip32, so it can't link
+# blake2 0.11. The states of 0.10 aren't wiped on drop.
+blake2 = { version = "0.10.6", default-features = false }
 # Pinned exactly: every Commonware release may break its API.
 commonware-simd = { version = "=2026.11.0", default-features = false, optional = true }
 zeroize = { version = "1.8", default-features = false, optional = true }

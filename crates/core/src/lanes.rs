@@ -257,7 +257,7 @@ fn transpose_in(blocks: &mut Words<16>, lane: usize, block: &[u8; 64], len: usiz
 mod tests {
     use super::{available, Compress, Prefix, LANES};
     use blake2::{
-        digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
+        digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
         Blake2sVarCore,
     };
     use commonware_simd::{

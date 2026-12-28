@@ -1,7 +1,7 @@
 //! The BLAKE2 states that call the core API of the `blake2` crate directly. Everything that
 //! builds their blocks lives in the callers.
 use blake2::{
-    digest::block_api::{Buffer, UpdateCore, VariableOutputCore},
+    digest::core_api::{Buffer, UpdateCore, VariableOutputCore},
     Blake2bVarCore, Blake2sVarCore,
 };
 
