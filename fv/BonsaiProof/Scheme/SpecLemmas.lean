@@ -212,7 +212,7 @@ theorem chain_eq_pure (H : Hashes m) (S : Node) (p : Position) (i : Nat) (X : No
 
 /-- `subtree` above the leaves: the two subtrees, then the parent. The path is the path of the
 child selected by bit `h` of `x`, extended by the other child. -/
-theorem subtree_succ (leaf : Nat → m Node) (parent : Nat → Nat → Node → Node → m Node)
+theorem subtree_succ {α : Type} (leaf : Nat → m α) (parent : Nat → Nat → α → α → m α)
     (x h i : Nat) :
     subtree leaf parent x (h + 1) i =
       subtree leaf parent x h (2 * i) >>= fun l =>
@@ -221,8 +221,8 @@ theorem subtree_succ (leaf : Nat → m Node) (parent : Nat → Nat → Node → 
       pure (node, if x / 2 ^ h % 2 = 0 then l.2.push r.1 else r.2.push l.1) := rfl
 
 /-- `prunedSubtree` up to the built height is `subtree` at index 0. -/
-theorem prunedSubtree_of_le (leaf : Nat → m Node) (parent : Nat → Nat → Node → Node → m Node)
-    (sibling : Nat → m Node) (built x : Nat) {h : Nat} (hle : h ≤ built) :
+theorem prunedSubtree_of_le {α : Type} (leaf : Nat → m α) (parent : Nat → Nat → α → α → m α)
+    (sibling : Nat → m α) (built x : Nat) {h : Nat} (hle : h ≤ built) :
     prunedSubtree leaf parent sibling built x h = subtree leaf parent x h 0 := by
   cases h with
   | zero => rfl
@@ -234,8 +234,8 @@ theorem prunedSubtree_of_le (leaf : Nat → m Node) (parent : Nat → Nat → No
 
 /-- `prunedSubtree` above the built height: the leftmost node below, the sibling, then the
 parent. The sibling ends the path. -/
-theorem prunedSubtree_succ (leaf : Nat → m Node) (parent : Nat → Nat → Node → Node → m Node)
-    (sibling : Nat → m Node) (built x : Nat) {h : Nat} (hle : built ≤ h) :
+theorem prunedSubtree_succ {α : Type} (leaf : Nat → m α) (parent : Nat → Nat → α → α → m α)
+    (sibling : Nat → m α) (built x : Nat) {h : Nat} (hle : built ≤ h) :
     prunedSubtree leaf parent sibling built x (h + 1) =
       prunedSubtree leaf parent sibling built x h >>= fun l =>
       sibling h >>= fun r =>
@@ -251,7 +251,7 @@ end Unfold
 
 section Merkle
 
-variable (leaf : Nat → Id Node) (parent : Nat → Nat → Node → Node → Id Node)
+variable {α : Type} (leaf : Nat → Id α) (parent : Nat → Nat → α → α → Id α)
 
 /-- At height 0, `subtree` returns the leaf and the empty path. -/
 theorem subtree_zero (x i : Nat) : (subtree leaf parent x 0 i).run = ((leaf i).run, #v[]) := rfl
@@ -273,11 +273,11 @@ theorem subtree_fst_congr (x y h i : Nat) :
   rw [subtree_fst, subtree_fst]
 
 /-- Folding the empty path returns the node. -/
-theorem rootFromPath_nil (height index : Nat) (node : Node) :
+theorem rootFromPath_nil (height index : Nat) (node : α) :
     (rootFromPath parent height index node []).run = node := rfl
 
 /-- One step of `rootFromPath`: the low bit of the index orders the node and its sibling. -/
-theorem rootFromPath_cons (height index : Nat) (node sibling : Node) (rest : List Node) :
+theorem rootFromPath_cons (height index : Nat) (node sibling : α) (rest : List α) :
     (rootFromPath parent height index node (sibling :: rest)).run =
       (rootFromPath parent (height + 1) (index / 2)
         (if index % 2 = 0 then (parent (height + 1) (index / 2) node sibling).run
@@ -285,7 +285,7 @@ theorem rootFromPath_cons (height index : Nat) (node sibling : Node) (rest : Lis
   by_cases h : index % 2 = 0 <;> simp [rootFromPath, h]
 
 /-- `rootFromPath` is the fold of MerkleExtraction. -/
-theorem rootFromPath_run (height index : Nat) (node : Node) (path : List Node) :
+theorem rootFromPath_run (height index : Nat) (node : α) (path : List α) :
     (rootFromPath parent height index node path).run =
       MerkleExtraction.fold (fun h i L R => (parent h i L R).run) height index node path := by
   induction path generalizing height index node with
@@ -295,7 +295,7 @@ theorem rootFromPath_run (height index : Nat) (node : Node) (path : List Node) :
     split <;> exact ih _ _ _
 
 /-- Folding a path in two parts. -/
-theorem rootFromPath_append (height index : Nat) (node : Node) (l₁ l₂ : List Node) :
+theorem rootFromPath_append (height index : Nat) (node : α) (l₁ l₂ : List α) :
     (rootFromPath parent height index node (l₁ ++ l₂)).run =
       (rootFromPath parent (height + l₁.length) (index / 2 ^ l₁.length)
         (rootFromPath parent height index node l₁).run l₂).run := by
@@ -335,7 +335,7 @@ theorem rootFromPath_subtree (x h i : Nat) :
       have h3 : (2 * i + 1) / 2 = i := by omega
       simp [h2, h3]
 
-variable (sibling : Nat → Id Node) (built : Nat)
+variable (sibling : Nat → Id α) (built : Nat)
 
 /-- At height 0, `prunedSubtree` is `subtree` at index 0. -/
 theorem prunedSubtree_zero (x : Nat) :

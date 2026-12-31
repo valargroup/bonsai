@@ -23,12 +23,12 @@ counter 66 over the low bytes of a counter.
 A win of the second stage shows a target digest of an address as the value of G at this
 address with a first block that the table did not hold after the first stage, with both
 compressions in the table at the end. This file bounds its probability, for a second stage whose
-honest hashes make no compression of G, by `2^-160` times the class count of the finals of G
-and three terms of second order.
+honest hashes make no compression of G, by `2^-160` times the class count of the links and finals of G
+under the two numerical hypotheses of the generic bound.
 
 - `gLink`, `gOut`, `gFin`, `gTag`: G as a hash of two compressions; `digitQuery_addr`,
   `gLink_digitQuery`, `gFin_final`.
-- `gShape`, `gFinal`: the class of the compressions of G, and the class of its finals.
+- `gShape`: a class covering the links and finals of G.
 - `length_gFin_le`: at most `2^32` finals at one chaining value.
 - `safePt_g_F`, `safePt_g_H`, `safePt_g_blake2b`: the other roles make no compression of G.
 - `GCached`: the table holds the two compressions of G at a call, with its value.
@@ -132,9 +132,6 @@ def gShape : Security.Compression.Query → Bool
       (x.f && decide (x.t = counter 66))
   | .blake2b _ => false
 
-/-- The final compressions of G. -/
-noncomputable def gFinal (x : Security.Compression.Query) : Bool := (gFin x).isSome
-
 theorem gShape_of_gLink {S : Node} {x : Security.Compression.Query}
     (h : (gLink S x).isSome = true) : gShape x = true := by
   obtain ⟨A, V, c, rfl⟩ := exists_of_gLink h
@@ -227,6 +224,10 @@ theorem prEvent_gOut_le {S : Node} (x : Security.Compression.Query)
 /-- The bound of a win after the first stage, from the state `s₁` that it reaches. -/
 theorem prEvent_gWin_runO_le {β : Type} (ob : OracleComp xSpec β) (S : Node)
     (dig : Address → Option Node) (digs : List Node) (cvs : List (Vector UInt32 8)) {q : ℕ}
+    (hb : (1 / 2 ^ 256 : ℝ≥0∞) * q * digs.length ≤ 1)
+    (hpay : (1 / 2 ^ 160 : ℝ≥0∞) * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q) +
+      cvs.length * (1 / 2 ^ 256) + 1 / 2 ^ 256 * q * digs.length *
+        (1 / 2 ^ 160 * (2 ^ 32 : ℕ)) ≤ 1 / 2 ^ 160)
     (hsafe : AllQueriesSatisfy ob (SafeX gShape))
     (hq : IsQueryBoundP ob (isDirect · = true) q)
     (hdigs : ∀ A y, dig A = some y → y ∈ digs) {s₁ : OCache} (hlog : s₁.Logged)
@@ -238,13 +239,12 @@ theorem prEvent_gWin_runO_le {β : Type} (ob : OracleComp xSpec β) (S : Node)
         GCached z.2 S A V c d) :
     Pr{let z ← runO ob s₁}[W z.1] ≤
       1 / 2 ^ 160 * (∑' z, Pr{let y ← runO ob s₁}[y = z] *
-          (freshClassCount hon gFinal s₁ z.2 : ℝ≥0∞)) +
-        1 / 2 ^ 160 * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q * q) + cvs.length * (1 / 2 ^ 256) * q +
-        1 / 2 ^ 256 * q * (digs.length * (1 / 2 ^ 160) * q) := by
+          (freshClassCount hon gShape s₁ z.2 : ℝ≥0∞)) := by
   have h160 : (1 / 2 ^ 160 : ℝ≥0∞) ≠ ⊤ := by simp
   have h256 : (1 / 2 ^ 256 : ℝ≥0∞) ≠ ⊤ := by simp
   have hmain := prEvent_chainWin_le (honest := hon) (s₀ := s₁) (lk := gLink S) (out := gOut)
     (fin := gFin) (tag := gTag) (dig := dig) (digs := digs) (cvs := cvs) (K := 2 ^ 32) (q := q)
+    gShape (fun _ h => h.elim gShape_of_gLink gShape_of_gFin) hb hpay
     h160 h256 prEvent_gTag_le (fun x hx c => prEvent_gOut_le x hx c) length_gFin_le
     gFin_of_gLink
     (fun x c hx hc => by
@@ -263,27 +263,21 @@ theorem prEvent_gWin_runO_le {β : Type} (ob : OracleComp xSpec β) (S : Node)
   exact ⟨.blake2s (digitQuery S A V c), .blake2s ⟨cv, block (digitRest c) 0, counter 66, true⟩,
     A, cv, u, gLink_digitQuery S A V c, hn, hb, gFin_final cv c, hx, hd⟩
 
-/-- **A second stage charged to a class count and a constant.** If from every state after the
-first stage the win of the second stage has probability at most `ε` times the expected number of
-fresh compression queries of the class plus `C`, the win of the two stages has probability at
-most `ε` times the class count plus `C`. -/
-theorem prEvent_bind_le_classCount_add {α β : Type} (oa : OracleComp xSpec α)
-    (ob : α → OracleComp xSpec β) (cls : Security.Compression.Query → Bool) (ε C : ℝ≥0∞)
+/-- A bound by a class count after any setup also holds for the whole run. -/
+theorem prEvent_bind_le_classCount {α β : Type} (oa : OracleComp xSpec α)
+    (ob : α → OracleComp xSpec β) (cls : Security.Compression.Query → Bool) (ε : ℝ≥0∞)
     (W : α → β → Prop)
     (h : ∀ y ∈ support (runO oa OwnedCache.empty),
       Pr{let z ← runO (ob y.1) y.2}[W y.1 z.1] ≤
         ε * (∑' z, Pr{let u ← runO (ob y.1) y.2}[u = z] *
-          (freshClassCount hon cls y.2 z.2 : ℝ≥0∞)) + C) :
+          (freshClassCount hon cls y.2 z.2 : ℝ≥0∞))) :
     Pr{let z ← runO (oa >>= fun a => (fun b => (a, b)) <$> ob a) OwnedCache.empty}[
         W z.1.1 z.1.2] ≤
-      ε * classCount cls (oa >>= fun a => (fun b => (a, b)) <$> ob a) + C := by
+      ε * classCount cls (oa >>= fun a => (fun b => (a, b)) <$> ob a) := by
   rw [classCount, runO_bind, prEvent_bind_eq_tsum, tsum_prEvent_bind_mul,
     ← ENNReal.tsum_mul_left]
-  have hC : (∑' y, Pr{let u ← runO oa OwnedCache.empty}[u = y] * C) = C :=
-    tsum_prEvent_mul_of_const_on_support _ fun _ _ => rfl
-  rw [← hC, ← tsum_add]
   refine tsum_le_tsum fun y => ?_
-  rw [mul_left_comm, ← mul_add]
+  rw [mul_left_comm]
   by_cases hy : y ∈ support (runO oa OwnedCache.empty)
   · refine mul_le_mul_right ?_ _
     have e1 : Pr{let z ← runO ((fun b => (y.1, b)) <$> ob y.1) y.2}[W z.1.1 z.1.2] =
@@ -297,18 +291,8 @@ theorem prEvent_bind_le_classCount_add {α β : Type} (oa : OracleComp xSpec α)
       exact tsum_le_tsum fun z =>
         mul_le_mul_right (Nat.cast_le.mpr (freshClassCount_le_empty y.2 z.2)) _
     refine le_trans (le_of_eq e1) ((h y hy).trans ?_)
-    exact add_le_add (mul_le_mul_right h2 _) le_rfl
+    exact mul_le_mul_right h2 _
   · simp [prEvent_eq_zero_of_not_mem_support _ hy]
-
-/-- The terms of second order are monotone in the two counts of the first stage. -/
-theorem gConsts_le (X ε δ : ℝ≥0∞) (K q : ℕ) {a a' b b' : ℕ} (ha : a ≤ a') (hb : b ≤ b') :
-    ε * X + ε * K * (δ * q * q) + a * δ * q + δ * q * (b * ε * q) ≤
-      ε * X + (ε * K * (δ * q * q) + a' * δ * q + δ * q * (b' * ε * q)) := by
-  have ha' : (a : ℝ≥0∞) ≤ a' := Nat.cast_le.mpr ha
-  have hb' : (b : ℝ≥0∞) ≤ b' := Nat.cast_le.mpr hb
-  calc ε * X + ε * K * (δ * q * q) + a * δ * q + δ * q * (b * ε * q)
-      = ε * X + (ε * K * (δ * q * q) + a * δ * q + δ * q * (b * ε * q)) := by ring
-    _ ≤ _ := by gcongr
 
 /-- **A second preimage of the digit hash with a compression oracle.** Let the honest hashes of
 the second stage make no compression of G, and let the second stage make at most `q`
@@ -316,10 +300,13 @@ compression queries. Let the first stage fix at most `nT` target digests, by add
 at most `N₁` chaining values with a final compression of counter 66 in the table. Let a win show
 a target digest of an address as the value of G at this address, with both compressions in the
 table at the end and a first block that the table did not hold after the first stage. Then the
-probability of a win is at most `2^-160` times the class count of the finals of G, plus
-`2^32 q² / 2^416 + N₁ q / 2^256 + nT q² / 2^416`. -/
+probability of a win is at most `2^-160` times the class count of G. -/
 theorem prEvent_gWin_le {α β : Type} (oa : OracleComp xSpec α) (ob : α → OracleComp xSpec β)
     (S : α → Node) (dig : α → Address → Option Node) (digs : α → List Node) {q nT N₁ : ℕ}
+    (hb : (1 / 2 ^ 256 : ℝ≥0∞) * q * nT ≤ 1)
+    (hpay : (1 / 2 ^ 160 : ℝ≥0∞) * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q) +
+      N₁ * (1 / 2 ^ 256) + 1 / 2 ^ 256 * q * nT *
+        (1 / 2 ^ 160 * (2 ^ 32 : ℕ)) ≤ 1 / 2 ^ 160)
     (hsafe : ∀ a, AllQueriesSatisfy (ob a) (SafeX gShape))
     (hq : ∀ a, IsQueryBoundP (ob a) (isDirect · = true) q)
     (hdigs : ∀ a A y, dig a A = some y → y ∈ digs a) (hnT : ∀ a, (digs a).length ≤ nT)
@@ -332,23 +319,18 @@ theorem prEvent_gWin_le {α β : Type} (oa : OracleComp xSpec α) (ob : α → O
         y.2.cache (.blake2s (digitQuery (S y.1) A V c)) = none ∧ GCached z.2 (S y.1) A V c d) :
     Pr{let z ← runO (oa >>= fun a => (fun b => (a, b)) <$> ob a) OwnedCache.empty}[
         W z.1.1 z.1.2] ≤
-      1 / 2 ^ 160 * classCount gFinal (oa >>= fun a => (fun b => (a, b)) <$> ob a) +
-        (1 / 2 ^ 160 * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q * q) + N₁ * (1 / 2 ^ 256) * q +
-          1 / 2 ^ 256 * q * (nT * (1 / 2 ^ 160) * q)) := by
-  refine prEvent_bind_le_classCount_add oa ob gFinal (1 / 2 ^ 160)
-    (1 / 2 ^ 160 * (2 ^ 32 : ℕ) * (1 / 2 ^ 256 * q * q) + N₁ * (1 / 2 ^ 256) * q +
-      1 / 2 ^ 256 * q * (nT * (1 / 2 ^ 160) * q)) W fun y hy => ?_
+      1 / 2 ^ 160 * classCount gShape (oa >>= fun a => (fun b => (a, b)) <$> ob a) := by
+  refine prEvent_bind_le_classCount oa ob gShape (1 / 2 ^ 160) W fun y hy => ?_
   obtain ⟨cvs, hlen, hcvs⟩ := hN₁ y hy
   have hlog : y.2.Logged := logged_of_mem_support_run _ logged_empty hy
   have hcov : y.2.Covered := covered_of_mem_support_run _ covered_empty hy
   have hnd : (y.2.log.map Prod.snd).Nodup :=
     nodup_log_of_mem_support_run _ logged_empty List.nodup_nil hy
-  have h := prEvent_gWin_runO_le (ob y.1) (S y.1) (dig y.1) (digs y.1) cvs (hsafe y.1)
+  have hn := hnT y.1
+  refine prEvent_gWin_runO_le (ob y.1) (S y.1) (dig y.1) (digs y.1) cvs ?_ ?_ (hsafe y.1)
     (hq y.1) (hdigs y.1) hlog hcov hnd hcvs (W y.1) (hW y hy)
-  have hc := gConsts_le (∑' z, Pr{let u ← runO (ob y.1) y.2}[u = z] *
-    (freshClassCount hon gFinal y.2 z.2 : ℝ≥0∞)) (1 / 2 ^ 160) (1 / 2 ^ 256) (2 ^ 32) q hlen
-    (hnT y.1)
-  exact h.trans hc
+  · exact le_trans (by gcongr) hb
+  · exact le_trans (by gcongr) hpay
 
 /-! ## The trace of the verification at a point of G -/
 

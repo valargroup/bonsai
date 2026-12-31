@@ -16,6 +16,20 @@ import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.ROM.LeakageCount
 import BonsaiProof.Compression.Release
+import BonsaiProof.Compression.StandardScheme
+import BonsaiProof.Compression.ProfileTarget
+import BonsaiProof.Compression.LiteShort
+import BonsaiProof.Compression.LiteEndpointHit
+import BonsaiProof.Compression.LiteParentHit
+import BonsaiProof.Compression.LitePrivate
+import BonsaiProof.Compression.LitePrfCost
+import BonsaiProof.Compression.LiteBinary
+import BonsaiProof.Compression.LiteTargets
+import BonsaiProof.Compression.LiteSeed
+import BonsaiProof.Compression.LitePrepared
+import BonsaiProof.Compression.ProfileCommit
+import BonsaiProof.Compression.ProfileSearch
+import BonsaiProof.Compression.LiteFrontier
 import Extracted.Types
 import Extracted.TypesExternal
 import Extracted.FunsExternal
@@ -48,7 +62,8 @@ The internal audit of the development. The release theorems are declared in
 `BonsaiProof/Theorems.lean` and `Refinement/Theorems.lean`, each at its full type; this file
 checks them and declares no theorem. It defines the release gate, the command `#release`, which
 checks a release theorem against the release statements of `BonsaiSpec/Security/Statements.lean`,
-`BonsaiSpec/Security/Compression.lean` and `Refinement/Theorems.lean` and against the allowed
+`BonsaiSpec/Security/Compression.lean`, `BonsaiSpec/Security/CompressionScheme.lean` and
+`Refinement/Theorems.lean` and against the allowed
 axioms.
 
 - `#release thm` reads the declared type `Statement` of `thm` and fails unless all of the
@@ -56,7 +71,9 @@ axioms.
   - (a) `thm` is a theorem, and `Statement` is a proposition whose head is one of the release
     statements (`releaseStatements`: `Completeness`, `CustodyBound` and `RegularBound` of the
     module `BonsaiSpec.Security.Statements`, `CustodyBoundC` and `RegularBoundC` of the module
-    `BonsaiSpec.Security.Compression`, and `VerifyRefines`, `SignRefines`, `KeyGenRefines`,
+    `BonsaiSpec.Security.Compression`, `ByteScheme.SecurityLevelC` of the module
+    `BonsaiSpec.Security.CompressionScheme` applied to `BonsaiSpec.Security.Lite.scheme`,
+    and `VerifyRefines`, `SignRefines`, `KeyGenRefines`,
     `KeyGenSignRefines` and `KeyGenSignVerify` of the module `Refinement.Theorems`, each declared
     in its module), applied to closed arguments (no free
     variables, metavariables or `sorryAx`). The other definitions of the first two modules are
@@ -66,7 +83,7 @@ axioms.
     prints it again;
   - (b) `thm` has no hypotheses of its own: it has no universe parameters and its declared type
     is not a `∀` or an implication. The premises of a release statement, the signing budget
-    and the adversary's resources, are inside the `BonsaiSpec.Security.Statements` definition,
+    and the adversary's resources, are inside the corresponding security definition,
     and `BonsaiSpec/Security/Assumptions.lean` lists everything that a release statement assumes;
   - (c) every axiom that `thm` depends on (`Lean.collectAxioms`) is `propext`,
     `Classical.choice` or `Quot.sound`. This excludes `sorryAx`, every `axiom` of the project,
@@ -89,7 +106,8 @@ axioms.
   `regular_release_shared` (the shared-budget finish). The two finishes bound the events of one
   winning run in different ways and prove the same statements at different constants. The
   release theorems are declared in the namespace `BonsaiProof`, which this file opens.
-  `custody_releaseC` and `regular_releaseC` are the security theorems in the compression model.
+  `custody_releaseC` and `regular_releaseC` cover standard keys in the compression model.
+  Four Lite releases cover the target signing budgets and the two 140-bit limits.
 - The sections on the generic results, the numerics and the lemmas about the specification
   print the axioms of the main results with `#print axioms`. They are not release statements,
   and the lines are not checks: they put the axioms of each result in the build log.
@@ -114,15 +132,16 @@ open Lean Elab Command Meta
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 /-- The release statements, each with the module that declares it: the definitions of
-`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression` and `Refinement.Theorems` that
-a release theorem may state. `Bound`, `LowerOrder`, `SecurityLevel`, `Complete`, `BoundC` and
-`SecurityLevelC` are their parts. -/
+`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression`,
+`BonsaiSpec.Security.CompressionScheme` and `Refinement.Theorems` that
+a release theorem may state. The generic security predicate is accepted only for Lite. -/
 def releaseStatements : List (Name × Name) :=
   [(``BonsaiSpec.Security.Statements.Completeness, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Statements.CustodyBound, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Statements.RegularBound, `BonsaiSpec.Security.Statements),
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
     (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
+    (``BonsaiSpec.Security.Compression.ByteScheme.SecurityLevelC, `BonsaiSpec.Security.CompressionScheme),
     (``Refinement.VerifyRefines, `Refinement.Theorems),
     (``Refinement.SignRefines, `Refinement.Theorems),
     (``Refinement.KeyGenRefines, `Refinement.Theorems),
@@ -138,7 +157,8 @@ def moduleOf? (env : Environment) (c : Name) : Option Name := do
 def names (ns : Array Name) : String := ", ".intercalate (ns.toList.map toString)
 
 /-- `#release thm` checks that `thm` is a theorem whose declared type is a release statement of
-`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression` or `Refinement.Theorems`
+`BonsaiSpec.Security.Statements`, `BonsaiSpec.Security.Compression`,
+`BonsaiSpec.Security.CompressionScheme` or `Refinement.Theorems`
 applied to closed arguments, with no hypotheses of its own, and that `thm` depends only on the
 axioms `propext`, `Classical.choice` and `Quot.sound`. It fails unless all checks pass. -/
 syntax (name := release) "#release " ident : command
@@ -173,6 +193,11 @@ def elabRelease : CommandElab := fun stx => do
           unless moduleOf? env head == some mod do
             errors := errors.push
               m!"(a) the head {.ofConstName head} of the statement is not declared in {mod}"
+        -- The generic predicate also accepts arbitrary byte schemes. Only the
+        -- reviewed Lite instance is a release statement here.
+        if head == ``BonsaiSpec.Security.Compression.ByteScheme.SecurityLevelC then
+          unless stmt.getAppArgs[0]?.any (·.isConstOf ``BonsaiSpec.Security.Lite.scheme) do
+            errors := errors.push m!"(a) expected BonsaiSpec.Security.Lite.scheme in {stmt}"
     if stmt.hasFVar || stmt.hasMVar || stmt.hasSorry then
       errors := errors.push
         m!"(a) the arguments of the statement {stmt} are not closed (free variables, metavariables or sorryAx)"
@@ -225,11 +250,15 @@ says how each is proven. -/
 
 /-! ## Security in the compression model
 
-The security theorems of the two key modes in the model of
-`BonsaiSpec/Security/Compression.lean`: `custody_releaseC` and `regular_releaseC`. -/
+Both modes of standard Bonsai and both signing limits per mode for Lite. -/
 
 #release custody_releaseC
 #release regular_releaseC
+
+#release lite_custody_releaseC
+#release lite_regular_releaseC
+#release lite_custody_140_releaseC
+#release lite_regular_140_releaseC
 
 /-! ## Generic results and numerics (not release statements)
 
@@ -408,10 +437,14 @@ bound. It is not part of the security theorems. -/
 
 The main results of `BonsaiProof/Compression/`: an adversary of cost zero; the weights of the
 classes of compression queries; the split of a win into the events of `game3`, with every event
-bounded, among them the hidden chain values; and the bounds that `custody_releaseC` and
+bounded, including the two-block target bound and the hidden chain values; and the bounds that `custody_releaseC` and
 `regular_releaseC` state. -/
 
 #print axioms BonsaiProof.Compression.advantage_eq_zero
+#print axioms BonsaiProof.ROM.chain_budget
+#print axioms BonsaiProof.ROM.prEvent_chainWin_le
+#print axioms BonsaiProof.Compression.digit_budget
+#print axioms BonsaiProof.Compression.avg_digitColl_le
 #print axioms BonsaiProof.Compression.weightsEv_le
 #print axioms BonsaiProof.Compression.advantage_le_of_events
 #print axioms BonsaiProof.Compression.events_of
@@ -419,6 +452,108 @@ bounded, among them the hidden chain values; and the bounds that `custody_releas
 #print axioms BonsaiProof.Compression.walkErr_le
 #print axioms BonsaiProof.Compression.custodyBoundIcm
 #print axioms BonsaiProof.Compression.regularBoundIcm
+
+/-! ## The compression experiment of a byte-level scheme
+
+The experiment of `BonsaiSpec/Security/CompressionScheme.lean`: at `standard` its statement is the
+release statement of the compression model, and for every scheme the advantage is a probability
+on the run that records the source of each fresh compression. -/
+
+#print axioms BonsaiProof.Compression.standard_securityLevelC_iff
+#print axioms BonsaiProof.Compression.SchemeGame.project
+#print axioms BonsaiProof.Compression.SchemeGame.budget
+#print axioms BonsaiProof.Compression.SchemeGame.advantage_eq_zero_of_reject
+#print axioms BonsaiProof.Compression.SchemeGame.run_eq_tables
+#print axioms BonsaiProof.Compression.SchemeGame.standard_at
+#print axioms BonsaiProof.Compression.SchemeGame.project_transcript
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_real
+#print axioms BonsaiProof.Compression.SchemeGame.precompute_le
+#print axioms BonsaiProof.Compression.ProfileTables.keyGen_at
+#print axioms BonsaiProof.Compression.ProfileTables.sign_at
+#print axioms BonsaiProof.Compression.ProfileTables.verify_at
+#print axioms BonsaiProof.Scheme.ProfileExtraction.extract_keyGen
+#print axioms BonsaiProof.Compression.ProfileT.keeps
+#print axioms BonsaiProof.Compression.ProfileT.new_of_call
+#print axioms BonsaiProof.Compression.ProfileT.new_le
+#print axioms BonsaiProof.Compression.ProfileT.target_le
+
+/-! ## Bonsai Lite in the compression model (intermediate results) -/
+
+#print axioms BonsaiProof.Compression.Lite.keep_tag
+#print axioms BonsaiProof.Compression.Lite.fresh_acceptance
+#print axioms BonsaiProof.Compression.Lite.outer_fresh
+#print axioms BonsaiProof.Compression.Lite.charge_mono
+#print axioms BonsaiProof.Compression.Lite.security_curve
+#print axioms BonsaiProof.Compression.Lite.frontier_140
+#print axioms BonsaiProof.Compression.Lite.target_charge
+#print axioms BonsaiProof.Scheme.ProfileExtraction.signed_unique
+#print axioms BonsaiProof.Compression.ProfileT.roots_unique
+#print axioms BonsaiProof.Compression.ProfileT.ends_unique
+#print axioms BonsaiProof.Compression.ProfileT.new_of_changed
+#print axioms BonsaiProof.Compression.ProfileT.planted
+#print axioms BonsaiProof.Compression.ProfileT.plant_cost_profiles
+#print axioms BonsaiProof.Compression.ProfileB.outer_length
+#print axioms BonsaiProof.Compression.ProfileT.known
+#print axioms BonsaiProof.Compression.ProfileVisits.verify_calls
+#print axioms BonsaiProof.Compression.ProfileVisits.loop
+#print axioms BonsaiProof.Compression.ProfileT.hit_le
+#print axioms BonsaiProof.Compression.ProfileT.lite_hit_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_short
+#print axioms BonsaiProof.Compression.Resample.paid_le
+#print axioms BonsaiProof.Compression.ProfilePaid.public_le
+#print axioms BonsaiProof.Compression.ProfileStable.sign
+#print axioms BonsaiProof.Compression.Lite.matches_le
+#print axioms BonsaiProof.Compression.Lite.digit_hit_le
+#print axioms BonsaiProof.Compression.Lite.split_fg
+#print axioms BonsaiProof.Compression.Lite.fg_hit_le
+#print axioms BonsaiProof.Compression.TreeStable.full_eq
+#print axioms BonsaiProof.Compression.TreeStable.pruned_eq
+#print axioms BonsaiProof.Compression.ProfileVisits.path_step
+#print axioms BonsaiProof.Compression.Lite.parent_public
+#print axioms BonsaiProof.Compression.Lite.short_hit_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_private
+#print axioms BonsaiProof.Compression.Lite.Master.capture_le
+#print axioms BonsaiProof.Compression.Lite.Receipt.prepared_le
+#print axioms BonsaiProof.Compression.Lite.advantage_le_expanded
+#print axioms BonsaiProof.Compression.OwnedKey.compare
+#print axioms BonsaiProof.Compression.Lite.Prf.risk_le
+#print axioms BonsaiProof.Compression.Lite.Prf.advantage_le_ideal
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.real
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.transcript
+#print axioms BonsaiProof.Compression.Lite.issued_unique
+#print axioms BonsaiProof.Compression.Lite.fors_hidden
+#print axioms BonsaiProof.Compression.Lite.wots_hidden
+#print axioms BonsaiProof.Compression.Lite.Disclosure.program
+#print axioms BonsaiProof.Compression.Lite.changed_or_guess
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.ownership
+#print axioms BonsaiProof.Compression.Lite.DigestTrace.prior_collision
+#print axioms BonsaiProof.Compression.ProfileB.length
+#print axioms BonsaiProof.Compression.Lite.wide_bound
+#print axioms BonsaiProof.Compression.Lite.advantage_le_residual
+#print axioms BonsaiProof.Compression.Lite.Disclosure.adaptive
+#print axioms BonsaiProof.Compression.Lite.Prepared.prepared_le
+#print axioms BonsaiProof.Compression.Lite.security_140
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.search
+#print axioms BonsaiProof.Compression.OutsideDigest.signAt
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.keyGen
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.sign
+#print axioms BonsaiProof.Compression.Lite.SearchBudget.space
+#print axioms BonsaiProof.Compression.Lite.trial_floor
+#print axioms BonsaiProof.Compression.Lite.extract_binary
+#print axioms BonsaiProof.Compression.Lite.extract_leaf
+#print axioms BonsaiProof.Compression.Lite.endpoint_fields
+#print axioms BonsaiProof.Compression.Lite.missing_of_uncovered
+#print axioms BonsaiProof.Compression.Lite.cases_of_win
+#print axioms BonsaiProof.Compression.Lite.uncovered_le_cases
+#print axioms BonsaiProof.Compression.Lite.Candidate.ideal_le
+#print axioms BonsaiProof.Compression.Lite.Disclosure.opening_le
+#print axioms BonsaiProof.Compression.Lite.antichain
+#print axioms BonsaiProof.Compression.Lite.digit_compression
+#print axioms BonsaiProof.Compression.Lite.digest_compression
+#print axioms BonsaiProof.Compression.Lite.tree_compression
+#print axioms BonsaiProof.Compression.Lite.advantage_eq_zero
+#print axioms BonsaiProof.Compression.Lite.coverage_sharp
+#print axioms BonsaiProof.Compression.Lite.estimate
 
 /-! ## The serial standard Bonsai model
 

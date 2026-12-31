@@ -4,12 +4,13 @@ import BonsaiProof.StandardModel.GamesBound
 import BonsaiProof.ROM.DirectAssembly
 import BonsaiProof.ROM.SharedAssembly
 import BonsaiProof.Compression.Release
+import BonsaiProof.Compression.LiteFrontier
 
 /-!
 # Theorems
 
 The theorems that the development releases about the specification. Each is stated here at its
-full type: a statement of `BonsaiSpec/Security/Statements.lean` applied to explicit arguments,
+full type, a statement from `BonsaiSpec/Security/` applied to explicit arguments,
 which are part of the claim. The proof of each is one line that names the theorem that carries
 the proof, and the docstring says in which file that theorem is. A reviewer reads the statements
 in `BonsaiSpec/Security/` and the types in this file, and needs no proof file.
@@ -18,7 +19,9 @@ in `BonsaiSpec/Security/` and the types in this file, and needs no proof file.
 statement applied to closed arguments, it has no hypotheses of its own, and it depends on no axiom
 other than `propext`, `Classical.choice` and `Quot.sound`. The standard-model theorem T6 is
 stated here too. It is not a release statement: its form `Statements.StandardModel` is an
-inequality between advantages, not a security level. `Audit.lean` prints its axioms.
+inequality between advantages. `Audit.lean` prints the axioms of T6. The four Lite theorems
+instantiate `ByteScheme.SecurityLevelC` at the specific experiment in
+`BonsaiSpec/Security/Lite.lean`. Each states the mode, signature budget and constant directly.
 -/
 
 namespace BonsaiProof
@@ -180,5 +183,70 @@ The proof is `regularBoundIcm` of `BonsaiProof/Compression/Release.lean`. -/
 theorem regular_releaseC :
     BonsaiSpec.Security.Compression.RegularBoundC (41 / 16) 0 fun _ _ => 0 :=
   BonsaiProof.Compression.regularBoundIcm
+
+/-! ## Bonsai Lite in the ideal compression model
+
+The four statements use `ByteScheme.SecurityLevelC` from `BonsaiSpec/Security/CompressionScheme.lean`
+with the Lite experiment, a 144-bit denominator, zero setup cost and zero additive term.
+The model and cost convention agree with the standard statements above via
+`Compression.standard_securityLevelC_iff`. Both compression functions are ideal. For a
+single key a classical adaptive adversary wins by submitting an accepted signature on
+a context and message pair absent from its signing log.
+
+The proof in `BonsaiProof/Compression/LiteRelease.lean` charges six units of `q / 2^144`.
+Two cover public hash targets, one covers the keyed function used for randomizers and
+siblings, two cover digests prepared before signing and one covers a guess of the seed
+or an unopened start. The remaining costs are the FORS coverage moment rounded up in
+units of `1/1024` and one such unit for full-width errors. `LiteFrontier.lean` proves
+the exact 140-bit crossing of this estimate. A sharper proof could certify larger budgets.
+-/
+
+/-- **Security of Lite custody keys at one million signatures.** For a single key and every
+adversary making at most `q` compression queries including repeats and final verification,
+and at most `qs ≤ 1,000,000` signing requests with a context of at most 255 bytes, each on
+a message with its context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `(3215/512) · q / 2^144`.
+
+The security level `144 − log₂(3215/512)` is about 141.35 bits. Custody has `2^21` live
+positions. Its five forced zero bits give acceptance probability `2^-5`, and coverage
+costs at most `285/1024` of a query unit. The proof is `security_target` in
+`BonsaiProof/Compression/LiteRelease.lean`. -/
+theorem lite_custody_releaseC :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .custody 1000000 (3215 / 512) 0 fun _ _ => 0 :=
+  Compression.Lite.security_target .custody
+
+/-- **Security of Lite regular keys at one hundred thousand signatures.** For a single key and
+every adversary making at most `q` compression queries including repeats and final verification,
+and at most `qs ≤ 100,000` signing requests with a context of at most 255 bytes, each on
+a message with its context of fewer than `2^64` bytes, the EU-CMA advantage is at most
+
+  `(1629/256) · q / 2^144`.
+
+The security level `144 − log₂(1629/256)` is about 141.33 bits. Regular keys have `2^17`
+live positions. Four additional position bits give acceptance probability `2^-9`, and
+coverage costs at most `371/1024` of a query unit. The proof is `security_target` in
+`BonsaiProof/Compression/LiteRelease.lean`. -/
+theorem lite_regular_releaseC :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .regular 100000 (1629 / 256) 0 fun _ _ => 0 :=
+  Compression.Lite.security_target .regular
+
+/-- **140-bit security of Lite custody keys.** Under the single-key query and message
+conventions of `lite_custody_releaseC`, increasing the signing limit to `1,732,869`
+gives EU-CMA advantage at most `16 · q / 2^144 = q / 2^140`. This is the last integer
+budget whose rounded coverage cost fits in `10239/1024` units. The proof is
+`security_140` in `BonsaiProof/Compression/LiteFrontier.lean`. -/
+theorem lite_custody_140_releaseC :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .custody 1732869 16 0 fun _ _ => 0 :=
+  Compression.Lite.security_140 .custody
+
+/-- **140-bit security of Lite regular keys.** Under the single-key query and message
+conventions of `lite_regular_releaseC`, increasing the signing limit to `158,881`
+gives EU-CMA advantage at most `16 · q / 2^144 = q / 2^140`. This is the last integer
+budget whose rounded coverage cost fits in `10239/1024` units. The proof is
+`security_140` in `BonsaiProof/Compression/LiteFrontier.lean`. -/
+theorem lite_regular_140_releaseC :
+    BonsaiSpec.Security.Lite.scheme.SecurityLevelC .regular 158881 16 0 fun _ _ => 0 :=
+  Compression.Lite.security_140 .regular
 
 end BonsaiProof

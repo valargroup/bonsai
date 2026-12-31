@@ -124,21 +124,21 @@ theorem pairCount_linkB_le (l : List (Bool × Security.Compression.Query)) :
 /-- **The bad event of the 512-bit chaining values.** A program that logs at most `N`
 compressions of BLAKE2b, those of its honest hashes included, reaches a bad state with
 probability at most `(3 N² + N) / 2^512`. -/
-theorem prEvent_bad512_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
-    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ N) :
-    Pr{let z ← runO oa OwnedCache.empty}[Bad512 z.2] ≤
+theorem prEvent_bad512_owned_le {α : Type} (oa : OracleComp oSpec α) {N : ℕ}
+    (hL : ∀ z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty), (bLog z.2.log).length ≤ N) :
+    Pr{let z ← (simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty}[Bad512 z.2] ≤
       (N * N : ℕ) * (1 / 2 ^ 512) + ((1 : ℕ) * (1 / 2 ^ 512) * N +
         ((N * N : ℕ) * (1 / 2 ^ 512) + (N * N : ℕ) * (1 / 2 ^ 512))) := by
-  have hN : ∀ z ∈ support (runO oa OwnedCache.empty), pairCount linkB z.2.log ≤ N * N :=
+  have hN : ∀ z ∈ support ((simulateQ (ownedRomImpl Bool compSpec) oa).run OwnedCache.empty), pairCount linkB z.2.log ≤ N * N :=
     fun z hz => (pairCount_linkB_le z.2.log).trans (Nat.mul_le_mul (hL z hz) (hL z hz))
   have h1 := prEvent_pairHit_le (link := linkB) (hit := hitEq)
-    (fun e e' _ u' => prEvent_hitEq_le e e' u') (simulateQ rhoO oa) hN
-  have h2 := prEvent_hitIv_le (iv := fun _ : Unit => ivI) [ivI] (fun _ => List.mem_singleton_self _)
+    (fun e e' _ u' => prEvent_hitEq_le e e' u') oa hN
+  have h2 := prEvent_hitIv_owned_le (iv := fun _ : Unit => ivI) [ivI] (fun _ => List.mem_singleton_self _)
     prEvent_cvB_eq_le hL
   have h3 := prEvent_pairHit_le (link := linkB) (hit := hitH)
-    (fun e e' _ u' => prEvent_hitH_le e e' u') (simulateQ rhoO oa) hN
+    (fun e e' _ u' => prEvent_hitH_le e e' u') oa hN
   have h4 := prEvent_pairHit_le (link := linkB) (hit := hitDI)
-    (fun e e' _ u' => prEvent_hitDI_le e e' u') (simulateQ rhoO oa) hN
+    (fun e e' _ u' => prEvent_hitDI_le e e' u') oa hN
   refine (prEvent_mono_of_support _ _ (fun z => PairHit linkB hitEq z.2 ∨
     (HitIv (fun _ : Unit => ivI) z.2 ∨ (PairHit linkB hitH z.2 ∨ PairHit linkB hitDI z.2)))
     fun z hz hb => ?_).trans ?_
@@ -150,5 +150,13 @@ theorem prEvent_bad512_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
   · refine (prEvent_or_le _ _ _).trans (add_le_add h1 ?_)
     refine (prEvent_or_le _ _ _).trans (add_le_add h2 ?_)
     exact (prEvent_or_le _ _ _).trans (add_le_add h3 h4)
+
+/-- The standard experiment first interprets its extended oracle calls. -/
+theorem prEvent_bad512_le {α : Type} (oa : OracleComp xSpec α) {N : ℕ}
+    (hL : ∀ z ∈ support (runO oa OwnedCache.empty), (bLog z.2.log).length ≤ N) :
+    Pr{let z ← runO oa OwnedCache.empty}[Bad512 z.2] ≤
+      (N * N : ℕ) * (1 / 2 ^ 512) + ((1 : ℕ) * (1 / 2 ^ 512) * N +
+        ((N * N : ℕ) * (1 / 2 ^ 512) + (N * N : ℕ) * (1 / 2 ^ 512))) :=
+  prEvent_bad512_owned_le (simulateQ rhoO oa) hL
 
 end BonsaiProof.Compression

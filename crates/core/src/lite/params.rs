@@ -7,7 +7,7 @@ macro_rules! profile_doc {
         "A public key is 36 bytes and a signature 8,954 bytes."
     };
     (budget) => {
-        "No budget is established for Bonsai Lite: see `docs/lite.md`."
+        "See `docs/lite.md` for the Lite specification's per-key signing limits in the ideal compression model."
     };
     (canonical_cost) => {
         "That is about 4,600 digit hashes for an average signature."

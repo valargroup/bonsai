@@ -7,7 +7,7 @@ A final compression of BLAKE2b that an honest hash samples is on a chain of T (`
 is the final of an honest call of T, unless the state is bad (`BadT`). This file has that fact as
 an invariant of the runs, and the honest hashes that keep it.
 
-- `TCtr`: the final counters of T over 18 and over 53 nodes.
+- `TCtr`: a range containing the final counters of both T families.
 - `InvH Ok s`: the state is bad, or every honest final of BLAKE2b with a counter of T that is on
   a chain of T satisfies `Ok`.
 - `invH_record`: a fresh sample keeps the invariant if, when it is an honest final, it satisfies
@@ -30,8 +30,9 @@ open BonsaiSpec BonsaiSpec.Scheme BonsaiSpec.Concrete.Blake2 BonsaiSpec.Security
 
 /-! ## The invariant -/
 
-/-- The final counters of T over 18 and over 53 nodes. -/
-def TCtr (t : Fin (2 ^ (2 * Word.w UInt64))) : Prop := t = counter 510 ∨ t = counter 1210
+/-- Track every final beyond two blocks. This includes the T calls of both profiles
+and excludes the short parameter-block hash that starts at the same IV. -/
+def TCtr (t : Fin (2 ^ (2 * Word.w UInt64))) : Prop := 2 * bb UInt64 < t.val
 
 /-- **The invariant**: the state is bad, or every honest final of BLAKE2b with a counter of T that
 is on a chain of T satisfies `Ok`. -/
@@ -111,7 +112,7 @@ theorem cleanH_of_clean {s : OCache} {x : Input UInt64} {u : CvB}
     (hx : bTab s.cache x = some u) (hc : CleanPt s.cache x) (hb : ¬ BadT s) : CleanH s.cache u := by
   intro x' hx'
   refine ⟨fun hon => ?_, fun S e => hb (.inr (.inl ⟨x, ?_⟩))⟩
-  · obtain ⟨S, d, n, hd, -, -, -, hch⟩ := hon
+  · obtain ⟨S, d, n, hd, hnext, -, -, hch⟩ := hon
     rw [hx'] at hch
     have hinj : TableInj (bTab s.cache) := fun a b v ha hb' => by
       by_contra hne
@@ -137,8 +138,10 @@ theorem cleanH_of_clean {s : OCache} {x : Input UInt64} {u : CvB}
       have hlen : (L₁ ++ [b₁]).length = d''.length + 1 := by rw [hL₁]; rfl
       have hlen' : (L₁ ++ [b₁] ++ [bl]).length = d.length + 1 := by rw [← hL]; rfl
       simp only [List.length_append, List.length_singleton] at hlen hlen'
-      refine hc.1 ⟨S, d'', 0 + (L₁ ++ [b₁]).length * bb UInt64 + bb UInt64, by omega, ?_, ?_, rfl,
+      refine hc.1 ⟨S, d'', 0 + (L₁ ++ [b₁]).length * bb UInt64 + bb UInt64, ?_, ?_, ?_, rfl,
         by rw [← hL₁]; exact hL₀⟩
+      · simp only [List.length_append, List.length_singleton, show bb UInt64 = 128 by rfl]
+        omega
       · simp only [List.length_append, List.length_singleton]
         show 128 * (d''.length + 1) < 0 + (L₁.length + 1) * 128 + 128
         omega
