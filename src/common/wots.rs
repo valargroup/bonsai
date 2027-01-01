@@ -89,10 +89,10 @@ pub(crate) fn chain_ends_in_lanes(
     let mut chains = [0; WOTS_CHAINS];
     for step in 0..WOTS_MAX_DIGIT {
         let mut count = 0;
-        for (chain, value) in values.iter().enumerate() {
+        for chain in 0..WOTS_CHAINS {
             if digits[chain] <= step {
                 let address = key.address(Kind::WotsChain, [key.leaf, chain as u32, step]);
-                write_input(&mut inputs[count], &address, &[&value[..]]);
+                write_input(&mut inputs[count], &address, &[&values[chain][..]]);
                 chains[count] = chain;
                 count += 1;
             }

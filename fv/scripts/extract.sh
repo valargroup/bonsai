@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Regenerates the standard Bonsai model from src/common/ with just the sign feature.
+# Regenerates the standard Bonsai model from src/common/ with sign (default) or simd.
 # The roots below include verification, key generation, the public accessor and signing.
+# With --simd the only root is the verifier, including its scalar fallback.
 #
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh           # rewrite the generated files
 #   AENEAS_BIN=/path/to/aeneas-bin fv/scripts/extract.sh --check   # fail if they are out of date
@@ -15,8 +16,8 @@
 #
 # The committed output is GENERATED. Aeneas also writes two templates, TEMPLATES, which declare
 # each item it leaves opaque (OPAQUE below, and the items of other crates without a body) as an
-# axiom. fv/Extracted/TypesExternal.lean and fv/Extracted/FunsExternal.lean define these items by
-# hand, so the templates are not committed: both modes write them to target/aeneas, which git
+# axiom. TypesExternal.lean and FunsExternal.lean in each model directory define these by
+# hand. The templates go to target/aeneas (target/aeneas/simd with --simd), which git
 # ignores, for a reviewer who compares the hand-written definitions with the declarations they
 # replace.
 set -euo pipefail
@@ -123,28 +124,38 @@ CHARON_FLAGS=(--remove-unused-clauses)
 # signer fills the leaves of a tree on one thread, and its stopwatch is `trace::NoClock`, a unit
 # struct whose laps are the unit struct `trace::Nanos`, so the model measures no time.
 CARGO_ARGS=(--no-default-features --features sign --lib)
-# -filter-trait-methods drops the methods of a trait impl that the trait's model in the Aeneas
-# Lean library has no field for (`zip`, `fold`, `sum` and `find_map` of `Iterator`). The model
-# calls these methods directly, not through the impl.
-AENEAS_ARGS=(-backend lean -split-files -use-lean-modules false -subdir Extracted
-  -filter-trait-methods -no-progress-bar -abort-on-error)
-
-usage() {
-  echo "usage: AENEAS_BIN=<dir> $0 [--check]" >&2
-  exit 2
-}
-
+model=Extracted
+regen=extract.sh
 check=0
-case "${1-}" in
-  "") ;;
-  --check) check=1 ;;
-  *) usage ;;
-esac
-[ $# -le 1 ] || usage
+for arg in "$@"; do
+  case "$arg" in
+    --check) check=1 ;;
+    --simd) model=Refinement/Extracted/Simd ;;
+    *) echo "usage: AENEAS_BIN=<dir> $0 [--simd] [--check]" >&2; exit 2 ;;
+  esac
+done
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-dest="$repo/fv/Extracted"
+dest="$repo/fv/$model"
+templates="$repo/target/aeneas"
+
+# -filter-trait-methods drops the methods of a trait impl that the trait's model in the Aeneas
+# Lean library has no field for (`zip`, `fold`, `sum` and `find_map` of `Iterator`). The model
+# calls these methods directly, not through the impl.
+AENEAS_ARGS=(-backend lean -split-files -use-lean-modules false -subdir "$model"
+  -filter-trait-methods -no-progress-bar -abort-on-error)
+
+if [ "$model" = Refinement/Extracted/Simd ]; then
+  regen="extract.sh --simd"
+  START_FROM=('zpq_blake2_160::verify::verify')
+  # Trust CPU detection and the multi-lane BLAKE2s kernel. Keep the callers,
+  # including write_input and all verifier loops, in the translation.
+  OPAQUE=('zpq_blake2_160::blake2_core' 'zpq_blake2_160::lanes')
+  CARGO_ARGS=(--no-default-features --features simd --lib)
+  AENEAS_ARGS+=(-namespace zpq_blake2_160.Simd)
+  templates+=/simd
+fi
 
 fail() {
   echo "extract.sh: $*" >&2
@@ -206,12 +217,22 @@ if sed 's/\x1b\[[0-9;]*m//g' "$work/aeneas.log" | grep -q '^\[Error'; then
   fail "aeneas reported errors"
 fi
 
-# In SigningKey::build the argument named mode shadows the Rust module of the same
-# name. Qualify the equality function and the Custody constructor so Lean resolves
-# them as module names instead of field projections on the argument.
-sed '/^def sign\.SigningKey\.build$/,/^$/s/mode\.KeyMode\./zpq_blake2_160.&/g' \
-  "$work/out/Extracted/Funs.lean" >"$work/qualified.lean"
-mv "$work/qualified.lean" "$work/out/Extracted/Funs.lean"
+if [ "$model" = Refinement/Extracted/Simd ]; then
+  python3 -I "$here/share_simd.py" "$work/out/$model/Types.lean" "$work/out/$model/Funs.lean"
+  # Give lanes.available a single arbitrary, stable result (Rust uses OnceLock).
+  # Lean threads this parameter only through functions that depend on it.
+  # Qualify Prefix::absorb where the local named lanes shadows the module.
+  sed -e '/^namespace zpq_blake2_160\.Simd$/a set_option linter.concreteInstances false\nvariable [Dispatch]' \
+    -e 's/lanes\.Prefix\.absorb/zpq_blake2_160.Simd.&/g' \
+    "$work/out/$model/Funs.lean" >"$work/qualified.lean"
+else
+  # In SigningKey::build the argument named mode shadows the Rust module of the same
+  # name. Qualify the equality function and the Custody constructor so Lean resolves
+  # them as module names instead of field projections on the argument.
+  sed '/^def sign\.SigningKey\.build$/,/^$/s/mode\.KeyMode\./zpq_blake2_160.&/g' \
+    "$work/out/$model/Funs.lean" >"$work/qualified.lean"
+fi
+mv "$work/qualified.lean" "$work/out/$model/Funs.lean"
 
 header="-- Generated by fv/scripts/extract.sh from src/ with Aeneas $AENEAS_RELEASE (Charon $CHARON_VERSION):
 --   charon cargo --preset=aeneas --sysroot default ${CHARON_FLAGS[*]} \\
@@ -222,18 +243,17 @@ $(printf -- "--     --exclude '%s' \\\\\n" "${EXCLUDE[@]}")
 --     --dest-file bonsai.llbc \\
 --     -- ${CARGO_ARGS[*]}
 --   aeneas ${AENEAS_ARGS[*]} -dest . bonsai.llbc
--- Do not edit; rerun extract.sh."
+-- Do not edit; rerun $regen."
 
 mkdir -p "$work/final"
 for file in "${GENERATED[@]}" "${TEMPLATES[@]}"; do
-  [ -f "$work/out/Extracted/$file" ] || fail "aeneas did not write Extracted/$file"
-  { printf '%s\n' "$header"; cat "$work/out/Extracted/$file"; } >"$work/final/$file"
+  [ -f "$work/out/$model/$file" ] || fail "aeneas did not write $model/$file"
+  { printf '%s\n' "$header"; cat "$work/out/$model/$file"; } >"$work/final/$file"
   if grep -qw sorry "$work/final/$file"; then
-    fail "aeneas wrote a sorry in Extracted/$file"
+    fail "aeneas wrote a sorry in $model/$file"
   fi
 done
 
-templates="$repo/target/aeneas"
 mkdir -p "$templates"
 for file in "${TEMPLATES[@]}"; do
   cp "$work/final/$file" "$templates/$file"
@@ -246,11 +266,12 @@ if [ "$check" = 1 ]; then
       stale=1
     fi
   done
-  [ "$stale" = 0 ] || fail "fv/Extracted/ is out of date with src/; rerun fv/scripts/extract.sh"
-  echo "fv/Extracted/ matches src/; wrote ${TEMPLATES[*]} to target/aeneas/"
+  [ "$stale" = 0 ] || fail "fv/$model/ is out of date with src/; rerun fv/scripts/$regen"
+  echo "fv/$model/ matches src/; wrote ${TEMPLATES[*]} to ${templates#"$repo/"}"
 else
+  mkdir -p "$dest"
   for file in "${GENERATED[@]}"; do
     cp "$work/final/$file" "$dest/$file"
   done
-  echo "wrote ${GENERATED[*]} to fv/Extracted/ and ${TEMPLATES[*]} to target/aeneas/"
+  echo "wrote ${GENERATED[*]} to fv/$model/ and ${TEMPLATES[*]} to ${templates#"$repo/"}"
 fi

@@ -40,6 +40,10 @@ import Refinement.Sign
 import Refinement.KeyGen
 import Refinement.Statements
 import Refinement.Theorems
+import Refinement.Simd.Hash
+import Refinement.Simd.Wots
+import Refinement.Simd.Fors
+import Refinement.Simd.Verify
 
 /-!
 # Audit
@@ -79,9 +83,8 @@ axioms.
   roots `rᵢ` declares an `axiom`, and otherwise logs one info line with these modules. The
   templates that `scripts/extract.sh` writes to `target/aeneas/` declare the opaque items of the
   Rust code as axioms; they are not in `fv/`, and the definitions of
-  `Extracted/TypesExternal.lean` and `Extracted/FunsExternal.lean` replace them. This file imports
-  every module of `Extracted/` and `Refinement/` that the build has; a new module is added to the
-  imports.
+  `TypesExternal.lean` and `FunsExternal.lean` in each model replace them. Import every module of
+  both extractions and their refinement proofs here.
 - The `#release` lines follow the machinery in this file, one for each release theorem of
   `BonsaiProof/Theorems.lean`: `completeness` (both key modes), and the security theorems of the
   two key modes in the classical random-oracle model. These are `custody_release` and
@@ -99,11 +102,9 @@ axioms.
   security level, so it has no `#release` line.
 - A section prints the axioms of the bounds of the random-oracle model that the security
   theorems add up, and the next section those of the main results of the compression model.
-- The last section checks the refinement of the Rust verifier, the Rust signer and Rust key
-  generation: the `#release` lines of `Refinement.verify_refines`, `Refinement.sign_refines`,
-  `Refinement.key_gen_refines`, `Refinement.key_gen_sign_refines` and
-  `Refinement.key_gen_sign_verify` (`Refinement/Theorems.lean`), and `#no_axiom_declared` for the
-  modules of `Extracted/` and `Refinement/`.
+- The last sections check the release statements of `Refinement/Theorems.lean` for serial key
+  generation, signing and verification, verifier equivalence and SIMD verification. The final
+  `#no_axiom_declared` covers both models and their refinement proofs.
 -/
 
 namespace Audit
@@ -124,6 +125,8 @@ def releaseStatements : List (Name × Name) :=
     (``BonsaiSpec.Security.Compression.CustodyBoundC, `BonsaiSpec.Security.Compression),
     (``BonsaiSpec.Security.Compression.RegularBoundC, `BonsaiSpec.Security.Compression),
     (``Refinement.VerifyRefines, `Refinement.Theorems),
+    (``Refinement.VerifySimdEq, `Refinement.Theorems),
+    (``Refinement.VerifySimdRefines, `Refinement.Theorems),
     (``Refinement.SignRefines, `Refinement.Theorems),
     (``Refinement.KeyGenRefines, `Refinement.Theorems),
     (``Refinement.KeyGenSignRefines, `Refinement.Theorems),
@@ -431,6 +434,11 @@ parallel dispatch, erasure and generated machine code. -/
 #release Refinement.key_gen_refines
 #release Refinement.key_gen_sign_refines
 #release Refinement.key_gen_sign_verify
+
+/-! ## Standard Bonsai verifier with SIMD enabled -/
+
+#release Refinement.verify_simd_eq
+#release Refinement.verify_simd_refines
 #no_axiom_declared Extracted Refinement
 
 end Audit

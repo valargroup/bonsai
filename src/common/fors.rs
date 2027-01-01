@@ -35,31 +35,31 @@ pub(crate) fn public_key_in_lanes(
     signature: &mut Reader,
 ) -> Node {
     use super::hash::{truncate, write_input};
+    use super::params::FORS_PROOF_BYTES;
     let key = Position::new(0, digest.index);
     let mut inputs = [[0; 64]; FORS_TREES];
     let mut digests = [[0; 32]; FORS_TREES];
     let mut indices = [0; FORS_TREES];
-    let mut paths = [&[][..]; FORS_TREES];
-    for (tree, input) in inputs.iter_mut().enumerate() {
+    let proofs = signature.take(FORS_TREES * FORS_PROOF_BYTES);
+    for tree in 0..FORS_TREES {
         indices[tree] = first_leaf(tree) + digest.fors_leaves[tree];
-        write_input(
-            input,
-            &key.fors_node(0, indices[tree]),
-            &[signature.take(N)],
-        );
-        paths[tree] = signature.take(FORS_HEIGHT * N);
+        let start = tree * FORS_PROOF_BYTES;
+        let address = key.fors_node(0, indices[tree]);
+        write_input(&mut inputs[tree], &address, &[&proofs[start..start + N]]);
     }
     hashes.f_many(&inputs, &mut digests);
-    for (height, offset) in (1..).zip((0..FORS_HEIGHT * N).step_by(N)) {
-        for (tree, input) in inputs.iter_mut().enumerate() {
+    for (height, offset) in (1..).zip((N..FORS_PROOF_BYTES).step_by(N)) {
+        for tree in 0..FORS_TREES {
             let node = &digests[tree][..N];
-            let sibling = &paths[tree][offset..offset + N];
+            let start = tree * FORS_PROOF_BYTES + offset;
+            let sibling = &proofs[start..start + N];
             let pair = if indices[tree] & 1 == 0 {
                 [node, sibling]
             } else {
                 [sibling, node]
             };
             indices[tree] >>= 1;
+            let input = &mut inputs[tree];
             write_input(input, &key.fors_node(height, indices[tree]), &pair);
         }
         hashes.h_many(&inputs, &mut digests);
